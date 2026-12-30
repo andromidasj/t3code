@@ -18,18 +18,15 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { buildFileReviewComment } from "~/reviewCommentContext";
 
 import { appendBoardReplyDraft } from "./BoardItemAnswer";
-import { boardPanelShortcutAction, type BoardPanelSelection } from "./boardPanel.logic";
-import {
-  BoardRightPanel,
-  boardPanelHostRef,
-  boardShortcutContext,
-  IconAction,
-  useBoardPanelModel,
-} from "./boardPanels";
-import { InboxFileTab } from "./InboxFileTab";
+import { panelShortcutAction } from "./panelKeys.logic";
+import { type BoardPanelSelection } from "./boardPanel.logic";
+import { BoardRightPanel, boardPanelHostRef, useBoardPanelModel } from "./boardPanels";
+import { panelShortcutContext, IconAction } from "./panelTabs";
+import { OwnedFileTab } from "./OwnedFileTab";
 import type { ReadOnlySourceQuoteSelection } from "~/components/files/ReadOnlySourcePreview";
 import { useInboxUiStore } from "./inboxUiStore";
-import { useActiveSpaceViewKey, useInboxSplit } from "./inboxView";
+import { useActiveSpaceViewKey } from "./activeSpace";
+import { useInboxSplit } from "./inboxView";
 
 // Lazy as beside a thread (RightPanelSurfaceContent), so asks' links don't load the Board tab.
 const BoardRightPanelTab = lazy(() =>
@@ -207,9 +204,9 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: stri
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isCommandPaletteOpen() || event.defaultPrevented) return;
     const command = resolveShortcutCommand(event, keybindings, {
-      context: { ...boardShortcutContext(), rightPanelOpen: shown },
+      context: { ...panelShortcutContext(), rightPanelOpen: shown },
     });
-    const action = boardPanelShortcutAction(command, {
+    const action = panelShortcutAction(command, {
       open: shown,
       canOpen: model.tabIds.length > 0,
       tabIds: model.tabIds,
@@ -258,7 +255,7 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: stri
         }
         if (surface?.kind === "file") {
           return (
-            <InboxFileTab
+            <OwnedFileTab
               hostRef={hostRef}
               surface={surface}
               keybindings={keybindings}

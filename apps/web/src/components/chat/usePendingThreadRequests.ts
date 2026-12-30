@@ -1,6 +1,6 @@
 import { useMessages, msg } from "gt-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { useStatusPillStore } from "~/fork/statusPill";
+import { useStatusPillStore } from "~/fork/statusPillStore";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";

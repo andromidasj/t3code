@@ -57,6 +57,12 @@ import {
   sidebarThreadKey,
 } from "./sidebarHierarchy";
 import { isForkListedLineage, type LauncherEdges } from "./sidebarLineage";
+import {
+  requestCardWaits,
+  threadRequest,
+  type PendingEntry,
+  type ThreadRequestKind,
+} from "./threadRequest.logic";
 
 /** The Inbox's tabs, in header order. */
 export const INBOX_TABS = ["needs", "running", "snoozed", "projects", "closed"] as const;
@@ -96,24 +102,18 @@ export interface InboxReplyEntry {
   readonly at: string | null;
 }
 
-/**
- * What a thread waiting on the user asks for: a secret or a machine link (cards only the user can
- * answer), an approval, a provider question, a plan to review, or work only the user can finish.
- */
-export type InboxRequestKind = "secret" | "link" | "approval" | "question" | "plan" | "action";
-
 /** A thread of the Space waiting on the user's own answer, live from its shell, not the Board. */
 export interface InboxRequestEntry {
   readonly kind: "request";
   /**
-   * The thread's key (sidebarThreadKey) and the request's own (inboxThreadRequest's `id`): the
+   * The thread's key (sidebarThreadKey) and the request's own (threadRequest's `id`): the
    * thread's current request, its oldest pending; the next one is another row once it resolves.
    */
   readonly key: string;
   /** The runtime request whose card it opens to; null for a plan or work with no request. */
   readonly requestId: string | null;
   readonly thread: EnvironmentThreadShell;
-  readonly request: InboxRequestKind;
+  readonly request: ThreadRequestKind;
   /** The card's own title (a secret's label, an approval's prompt, the question), once read. */
   readonly title: string | null;
   /** When it started waiting; null when the shell doesn't say. */
@@ -292,86 +292,6 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
   });
 }
 
-/** What a thread request is, its id among the thread's, and when it started waiting. */
-interface InboxThreadRequest {
-  readonly kind: InboxRequestKind;
-  /** The runtime request's id (a secret or link card's item id); null for a plan, or work with no request to name. */
-  readonly requestId: string | null;
-  /** What this request is among the thread's: its request id, or the run whose plan it is. */
-  readonly id: string;
-  readonly at: string | null;
-  /** How many more of the thread's requests wait behind it. */
-  readonly more: number;
-}
-
-type PendingEntry = NonNullable<EnvironmentThreadShell["source"]["pendingRequests"]>[number];
-
-const pendingKind = (kind: PendingEntry["kind"]): InboxRequestKind | null => {
-  switch (kind) {
-    case "secret":
-    case "link":
-      return kind;
-    case "user_input":
-      return "question";
-    case "auth_refresh":
-    case "dynamic_tool_call":
-      return null;
-    default:
-      return "approval";
-  }
-};
-
-/**
- * A thread's current request as its sidebar badges read it, or null: the oldest of the shell's
- * `pendingRequests`, the rest `more`, else the one request a server without that set names. A
- * subagent's roll-up doesn't count; provider-native subagents ask on their parent.
- */
-export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadRequest | null {
-  const named = shellThreadRequest(thread);
-  if (named === null) return null;
-  const queue =
-    named.requestId === null || named.kind === "action"
-      ? []
-      : (thread.source.pendingRequests ?? []).flatMap((entry) => {
-          const kind = pendingKind(entry.kind);
-          return kind === null ? [] : [{ kind, requestId: entry.id, id: entry.id, at: entry.at }];
-        });
-  return { ...(queue[0] ?? named), more: Math.max(0, queue.length - 1) };
-}
-
-const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
-
-export const firstLine = (text: string | null | undefined): string | null =>
-  text?.trim().split("\n")[0]?.trim() || null;
-
-/** A turn item the user answers on its own card: no runtime request waits behind it. */
-export type RequestCardItem = Extract<
-  ThreadStructure["turnItems"][number],
-  { readonly type: "secret_request" | "link_request" | "handoff_request" | "feedback_request" }
->;
-
-/**
- * Whether a request card still waits, as the server judges a secret or link card: a secret while
- * its run is live, the others until the user writes on or a later run completes.
- */
-export function requestCardWaits(
-  item: RequestCardItem,
-  loaded: Pick<ThreadStructure, "runs">,
-  movedOnAt: string | null,
-): boolean {
-  if (item.status !== "waiting") return false;
-  if (item.type === "secret_request") {
-    return loaded.runs.some((run) => run.id === item.runId && LIVE_RUN_STATUSES.has(run.status));
-  }
-  const asked = item.startedAt ?? item.updatedAt;
-  return (
-    (movedOnAt === null || time(movedOnAt) <= DateTime.toEpochMillis(asked)) &&
-    !loaded.runs.some(
-      (run) => run.status === "completed" && DateTime.isGreaterThan(run.requestedAt, asked),
-    )
-  );
-}
-
 /**
  * The thread's shell with the pending set its loaded history shows, in the order the composer
  * takes it: the approvals and questions it can act on, and the secret and link cards still waiting
@@ -413,53 +333,16 @@ export function withLoadedRequests(
   return { ...thread, source: { ...source, pendingRequests } };
 }
 
-/** The request a thread's shell names: an approval first, else its newest (inboxThreadRequest). */
-function shellThreadRequest(
-  thread: EnvironmentThreadShell,
-): Omit<InboxThreadRequest, "more"> | null {
-  if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
-  if (thread.settledOverride === "settled") return null;
-  const { source } = thread;
-  if (source.lineage.relationshipToParent === "subagent" && source.creationSource === "provider") {
-    return null;
-  }
-  const pending = source.pendingRuntimeRequest;
-  const requestId = pending?.id ?? null;
-  const asked = (kind: InboxRequestKind, at: string | null) => ({
-    kind,
-    requestId,
-    id: requestId ?? kind,
-    at,
-  });
-  const pendingAt = pending === null ? null : DateTime.formatIso(pending.createdAt);
-  if (thread.hasPendingApprovals) return asked("approval", pendingAt);
-  if (pending?.kind === "user_input") {
-    return asked(pending.userOnly === true ? "secret" : "question", pendingAt);
-  }
-  if (thread.hasPendingUserInput) return asked("action", thread.pendingUserInputAt ?? null);
-  const planReady =
-    thread.interactionMode === "plan" &&
-    thread.hasActionableProposedPlan &&
-    !isThreadRunning(thread);
-  if (!planReady) return null;
-  return {
-    kind: "plan",
-    requestId: null,
-    id: `plan:${thread.latestRun?.runId ?? ""}`,
-    at: thread.latestRun?.completedAt ?? null,
-  };
-}
-
 /** A pending request's card as read from its thread (useInboxRequestCards). */
 export interface InboxRequestCard {
-  readonly kind: InboxRequestKind;
+  readonly kind: ThreadRequestKind;
   /** Its first line. */
   readonly title: string | null;
   /** All it asks, when that is more than its first line. */
   readonly text?: string;
 }
 
-/** A thread request's key: its thread's (sidebarThreadKey), then its own (inboxThreadRequest). */
+/** A thread request's key: its thread's (sidebarThreadKey), then its own (threadRequest). */
 export const inboxRequestKey = (
   thread: Pick<EnvironmentThreadShell, "environmentId" | "id">,
   requestId: string,
@@ -857,7 +740,7 @@ function inboxLanes(input: {
       }
       const status: InboxLaneStatus = snoozed
         ? "snoozed"
-        : inboxThreadRequest(thread) !== null
+        : threadRequest(thread) !== null
           ? "waiting"
           : isThreadRunning(thread)
             ? "working"
@@ -948,7 +831,7 @@ export function buildInbox(input: {
     .toSorted((a, b) => time(b.at) - time(a.at));
   const requests = (input.requestThreads ?? input.threads).flatMap(
     (thread): InboxRequestEntry[] => {
-      const request = inboxThreadRequest(thread);
+      const request = threadRequest(thread);
       if (request === null) return [];
       const key = inboxRequestKey(thread, request.id);
       const card = input.requestCards?.get(key);
@@ -1196,7 +1079,7 @@ export function inboxThreadWaits(
   const thread = threads.find(
     (candidate) => candidate.environmentId === ref.environmentId && candidate.id === ref.threadId,
   );
-  return thread !== undefined && inboxThreadRequest(thread) !== null;
+  return thread !== undefined && threadRequest(thread) !== null;
 }
 
 /** The thread request Needs you lists by its key, or null. */

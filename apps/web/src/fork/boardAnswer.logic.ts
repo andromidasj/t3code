@@ -32,9 +32,6 @@ export function boardItemAnswers(
 export const boardAnswerMessage = (itemId: string, answer: string) =>
   `Board ${itemId}: ${answer.trim()}`;
 
-/** What an answer that is only attachments says, so it still names the item. */
-export const ATTACHED_ANSWER = "(see attached)";
-
 /**
  * An answer as text to read, not the links it went out as: each quote in it as “its words” (its
  * comment), each image as [image], and any other attachment, file or thread by its name.

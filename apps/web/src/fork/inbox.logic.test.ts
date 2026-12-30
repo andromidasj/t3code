@@ -36,7 +36,7 @@ import {
 import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxMoveFingerprint, type InboxMoveRecords } from "./inboxMoves.logic";
 import { inboxRuns } from "./inboxRuns.logic";
-import { shownPillItem } from "./statusPill";
+import { shownPillItem } from "./statusPillStore";
 
 const NOW = Date.parse("2026-12-18T20:00:00Z");
 /** Every Board answered. */

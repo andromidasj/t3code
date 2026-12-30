@@ -45,7 +45,7 @@ import {
   buildAttachmentVideoPreview,
   type ExpandedImagePreview,
 } from "~/components/chat/ExpandedImagePreview";
-import { notifyIfDraftWorkPending, pendingDraftWork } from "~/components/chat/pendingDraftWork";
+import { notifyIfDraftWorkPending } from "~/components/chat/pendingDraftWork";
 import { usePreparingComposerImages } from "~/components/chat/preparingComposerImages";
 import { useComposerAttachmentIntake } from "~/components/chat/useComposerAttachmentIntake";
 import {
@@ -77,8 +77,8 @@ import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachmen
 import { useEnvironment } from "~/state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
 
-import { boardAnswerSending } from "./boardAnswerSend";
-import { askDraftKeys, hasWords, replyAttachmentsDraftId, saveReplyImages } from "./inboxReply";
+import { answerFilesDraftId, hasWords, saveAnswerImages } from "./answerFiles";
+import { answerSending } from "./answerSend";
 
 /** The intake reports its errors by thread; the field's have only its own error line. */
 const FIELD_THREAD_ID = ThreadId.make("board-reply");
@@ -100,7 +100,7 @@ const NO_SNAPSHOTS: [] = [];
  * store, on a draft of the ask's own. The field's text stays apart (REPLY_DRAFT_KEY), so a file
  * never puts a chip in it.
  */
-export function useBoardReplyAttachments(input: {
+export function useAnswerAttachments(input: {
   readonly itemKey: string;
   /** The machine the answer goes to, which takes the uploads; null while it has none. */
   readonly environmentId: EnvironmentId | null;
@@ -115,7 +115,7 @@ export function useBoardReplyAttachments(input: {
   const gt = useGT();
   const m = useMessages();
   const { itemKey, environmentId, shown, accepting, onError } = input;
-  const draftId = replyAttachmentsDraftId(itemKey);
+  const draftId = answerFilesDraftId(itemKey);
   const draftKey = composerTargetKey(draftId);
   const { images, files, nonPersistedImageIds } = useComposerThreadDraft(draftId);
   const preparing = usePreparingComposerImages(draftKey);
@@ -152,7 +152,7 @@ export function useBoardReplyAttachments(input: {
   useEffect(() => {
     if (!shown || environmentId === null || !supportsAttachmentUploads || !canOperate) return;
     // An answer going out uploads for itself; a bot that moves its ask meanwhile sends no file on.
-    if (boardAnswerSending(itemKey)) return;
+    if (answerSending(itemKey)) return;
     for (const attachment of [...images, ...files]) {
       if (
         attachment.type === "file" &&
@@ -178,21 +178,15 @@ export function useBoardReplyAttachments(input: {
   const store = useComposerDraftStore.getState;
   /** What goes out can't change under the send, even from a card opened again meanwhile. */
   const sending = () => {
-    if (!boardAnswerSending(itemKey)) return false;
+    if (!answerSending(itemKey)) return false;
     toastManager.add({ type: "info", title: gt`This answer is still sending.` });
     return true;
   };
   /** Says why the reply can't go out or move yet: it is sending, or still taking in a file. */
   const busy = () => sending() || notifyIfDraftWorkPending(draftKey, m);
-  /** busy, for a move, which a copied file still downloading over a thread would miss. */
-  const busyToMove = () =>
-    busy() ||
-    askDraftKeys(itemKey).some(
-      (key) => pendingDraftWork.has(key) && notifyIfDraftWorkPending(key, m),
-    );
   const addImages = (added: ComposerImageAttachment[], addition?: AttachmentAddition) => {
     const taken = store().addImages(draftId, added, addition ? { addition } : undefined);
-    void saveReplyImages(draftId);
+    void saveAnswerImages(draftId);
     return taken;
   };
   const removeImage = (imageId: string) => {
@@ -366,7 +360,7 @@ export function useBoardReplyAttachments(input: {
     if (sending()) return null;
     releaseAttachmentUpload(imageId);
     if (!store().replaceImageFile(draftId, imageId, prepared.file)) return null;
-    void saveReplyImages(draftId);
+    void saveAnswerImages(draftId);
     const stored = store()
       .getComposerDraft(draftId)
       ?.images.find((image) => image.id === imageId);
@@ -460,7 +454,6 @@ export function useBoardReplyAttachments(input: {
     strip,
     button,
     busy,
-    busyToMove,
     dragActive,
     formRef,
     bindForm,

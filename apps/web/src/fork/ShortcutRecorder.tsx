@@ -6,7 +6,7 @@ import { keybindingFromKeyboardEvent } from "~/components/settings/KeybindingsSe
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 
-import { shortcutGlyphLabel } from "./inboxShortcuts.logic";
+import { shortcutGlyphLabel } from "./shortcutLabel";
 
 const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "AltGraph", "OS"]);
 

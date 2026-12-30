@@ -82,7 +82,7 @@ import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
 import { unspentThreadTasks } from "~/fork/spentUserActions";
 import { useThreadsInboxSpace } from "~/fork/threadsInboxMode";
-import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
+import { openPillRequest, useStatusPillStore } from "~/fork/statusPillStore";
 import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
 import { selectPillRows } from "~/fork/pillRows";

@@ -20,9 +20,9 @@ import {
   legacySourceEnvironment,
   mergeBoards,
   orderEnvironments,
-  parseBoardDeclaration,
   resolveBoardLinkDesk,
 } from "./boardDiscovery";
+import { parseDeskFolders } from "./deskFolders.logic";
 import { boardAskState, boardForEnvironment, findBoardItem } from "./board.logic";
 import { formatBoardItemLink, matchComposerBoardItems, resolveBoardAsk } from "./boardLinks";
 
@@ -73,10 +73,10 @@ function desk(slug: string, items: BoardItem[], overrides: Partial<BoardDesk> = 
 
 const data = (built: string, ...desks: BoardDesk[]): BoardData => ({ built, desks });
 
-describe("parseBoardDeclaration", () => {
+describe("parseDeskFolders", () => {
   it("reads a list of absolute folders, each once, trimming data.json and slashes", () => {
     expect(
-      parseBoardDeclaration(
+      parseDeskFolders(
         JSON.stringify({
           version: 1,
           boards: [
@@ -90,13 +90,13 @@ describe("parseBoardDeclaration", () => {
   });
 
   it("accepts a single folder and ignores relative, empty or malformed entries", () => {
-    expect(parseBoardDeclaration('{"folder":"/srv/board"}')).toEqual(["/srv/board"]);
+    expect(parseDeskFolders('{"folder":"/srv/board"}')).toEqual(["/srv/board"]);
     expect(
-      parseBoardDeclaration(
+      parseDeskFolders(
         JSON.stringify({ boards: [{ folder: "relative/.board" }, { folder: "/" }, 3, null, {}] }),
       ),
     ).toEqual([]);
-    expect(parseBoardDeclaration('{"version":1,"boards":[]}')).toEqual([]);
+    expect(parseDeskFolders('{"version":1,"boards":[]}')).toEqual([]);
   });
 
   it("takes invalid JSON or a top level that isn't a declaration for unreadable (r2 #6)", () => {
@@ -108,7 +108,7 @@ describe("parseBoardDeclaration", () => {
       "{}",
       '{"boards":{"folder":"/srv/board"}}',
     ]) {
-      expect(parseBoardDeclaration(text)).toBe("unreadable");
+      expect(parseDeskFolders(text)).toBe("unreadable");
     }
   });
 });
@@ -425,7 +425,7 @@ describe("loading each environment's Boards", () => {
             environmentId === BOTS
               ? text === null
                 ? []
-                : parseBoardDeclaration(text)
+                : parseDeskFolders(text)
               : ["/Users/me/hub/.board"],
         },
         () => {},

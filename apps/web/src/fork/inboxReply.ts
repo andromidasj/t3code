@@ -1,21 +1,12 @@
-import {
-  type ComposerContextReference,
-  ensureInlineContextReferences,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  collectComposerContextReferences,
-  replaceComposerContextReferences,
-  toKindScopedComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
+import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import * as Schema from "effect/Schema";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import { useGT } from "gt-react";
 import { useEffect } from "react";
 
-import { serializeComposerImages } from "~/components/chat/composerImagePersistence";
 import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import {
   movePreparingComposerImagesToThread,
@@ -29,7 +20,6 @@ import {
   DraftId,
   queuedRunEditDraftId,
   useComposerDraftStore,
-  type ComposerThreadTarget,
 } from "~/composerDraftStore";
 import {
   readLocalStorageValue,
@@ -37,8 +27,6 @@ import {
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { fileContextReference } from "~/lib/composerContextRecords";
-import { countDraftAttachments, moveDraftAttachments } from "~/questionAttachments";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   readThreadShell,
@@ -47,69 +35,21 @@ import {
 } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 
+import {
+  answerFilesDraftId,
+  hasWords,
+  moveAttachments,
+  saveAnswerImages,
+  splitPrompt,
+} from "./answerFiles";
+import { answerSending } from "./answerSend";
 import type { BoardItemRow } from "./board.logic";
-import { boardAnswerSending } from "./boardAnswerSend";
 import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
 import { sharedResult } from "./sharedResult";
 
 /** Where the Board's reply field, and an ask's card alone, keep what is typed for an item. */
 export const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 export const ReplyDraft = Schema.NullOr(Schema.String);
-
-/**
- * That field's attachments: a composer draft of the ask's own, whichever machine the answer goes
- * to. Its prompt holds only the chips of files that came from a thread, for when they go back.
- */
-export const replyAttachmentsDraftId = (itemKey: string) =>
-  // No colon, or the store would read a thread.
-  DraftId.make(`fork-board-reply-${encodeURIComponent(itemKey)}`);
-
-/** Saves the field's images as data URLs for a reload, whether or not its card still shows. */
-export async function saveReplyImages(target: ComposerThreadTarget): Promise<void> {
-  const { appendPersistedAttachments, getComposerDraft } = useComposerDraftStore.getState();
-  const draft = getComposerDraft(target);
-  if (!draft || draft.images.length === 0) return;
-  const saved = await serializeComposerImages(draft.images, draft.persistedAttachments);
-  await appendPersistedAttachments(target, draft.images, saved);
-}
-
-/**
- * Moves a draft's files and images to another, as many as its message has room for, chips and all;
- * true when some had none. A preview annotation's screenshot stays with it.
- */
-function moveAttachments(from: DraftId, to: ComposerThreadTarget): boolean {
-  const store = useComposerDraftStore.getState();
-  const draft = store.getComposerDraft(from);
-  const annotations = new Set(draft?.previewAnnotations.map(({ id }) => id));
-  const images = draft?.images.filter(({ id }) => !annotations.has(id)) ?? [];
-  const held = [...images, ...(draft?.files ?? [])];
-  const room = Math.max(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS - countDraftAttachments(to));
-  const moving = held.slice(0, room);
-  moveDraftAttachments(from, to, new Set(moving.map(({ id }) => id)), { allowDuplicates: true });
-  movePreparingComposerImagesToThread(composerTargetKey(from), to);
-  const moved = new Set<string>(
-    moving.map(({ type, id }) => toKindScopedComposerContextId(type, id)),
-  );
-  const chips: ComposerContextReference[] = [];
-  const prompt = replaceComposerContextReferences(draft?.prompt ?? "", (chip) => {
-    if (!moved.has(chip.contextId)) return chip.source;
-    chips.push(chip);
-    return "";
-  });
-  if (chips.length > 0) store.setPrompt(from, prompt.trim());
-  // A composer drops a file its text doesn't name at the next edit.
-  const files = moving.filter((attachment) => attachment.type === "file");
-  const named = [...chips, ...files.map(fileContextReference)];
-  if (named.length > 0) {
-    const text = store.getComposerDraft(to)?.prompt ?? "";
-    store.setPrompt(to, ensureInlineContextReferences(text, named));
-  }
-  return held.length > room;
-}
-
-/** Moves the reply field's attachments to a message being written; true when some had no room. */
-export const moveReplyAttachments = (itemKey: string, to: ComposerThreadTarget): boolean =>
-  moveAttachments(replyAttachmentsDraftId(itemKey), to);
 
 /** Says that a message had no room for every file that was to come along. */
 export function toastMessageFull(gt: ReturnType<typeof useGT>) {
@@ -122,17 +62,6 @@ export function toastMessageFull(gt: ReturnType<typeof useGT>) {
 /** Kept for this session even when the browser's storage is full, which attached images can do. */
 export const saveReply = (itemKey: string, text: string | null) =>
   writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, text, null, ReplyDraft, { keepRejected: true });
-
-/** Whether a text says anything besides its chips. */
-export const hasWords = (prompt: string) =>
-  replaceComposerContextReferences(prompt, () => "").trim() !== "";
-
-/** A prompt as the reply field takes it, a chip read as its label, and the chips on their own. */
-export function splitPrompt(prompt: string) {
-  const chips = collectComposerContextReferences(prompt).map(({ source }) => source);
-  const text = replaceComposerContextReferences(prompt, ({ label }) => label).trim();
-  return { text, chips: chips.join(" ") };
-}
 
 /** Undoes splitPrompt: each chip back over its label, in front when the text no longer has it. */
 function joinPrompt(text: string, chips: string) {
@@ -208,7 +137,7 @@ export function useHasInboxReply(itemKey: string): boolean {
     askDraftSuffixes(state.draftsByThreadKey).has(askDraftSuffix(itemKey)),
   );
   const attached = useComposerDraftStore((state) =>
-    composerDraftHasUserContent(state.draftsByThreadKey[replyAttachmentsDraftId(itemKey)]),
+    composerDraftHasUserContent(state.draftsByThreadKey[answerFilesDraftId(itemKey)]),
   );
   const onCard = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
   return overThread || attached || onCard;
@@ -224,8 +153,7 @@ function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
   const nothing = { moved: false, context: false, full: false, kept: false };
   // What is going out can't also move on to a second message, nor what is still downloading move.
   const typedKeys = askDraftKeys(itemKey);
-  if (boardAnswerSending(itemKey) || typedKeys.some((key) => pendingDraftWork.has(key)))
-    return nothing;
+  if (answerSending(itemKey) || typedKeys.some((key) => pendingDraftWork.has(key))) return nothing;
   const shell = target === null ? null : readThreadShell(target);
   if (target !== null && shell === null) return nothing;
   // An ask over a thread that is deleted, or that the app hides, shows as its card alone.
@@ -238,7 +166,7 @@ function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
   const drafts = store.draftsByThreadKey;
   const promptOf = (key: DraftId) =>
     useComposerDraftStore.getState().draftsByThreadKey[key]?.prompt ?? "";
-  const card = replyAttachmentsDraftId(itemKey);
+  const card = answerFilesDraftId(itemKey);
   const saved = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
   const here = thread === null ? null : queuedRunEditDraftId(thread, `inbox:${itemKey}`);
   const others = typedKeys.filter((key) => key !== here);
@@ -253,7 +181,7 @@ function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
     for (const key of moving) {
       full = moveAttachments(key, card) || full;
     }
-    void saveReplyImages(card);
+    void saveAnswerImages(card);
     const moved = saved === null && hasWords(typed);
     if (moved && elsewhere !== undefined) {
       saveReply(itemKey, splitPrompt(typed).text);

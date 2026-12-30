@@ -121,20 +121,19 @@ import {
   BOARD_CHAT_TAB,
   BOARD_DETAILS_TAB,
   BOARD_THREAD_TAB,
-  boardOverlayOpen,
-  boardPanelShortcutAction,
   boardYieldsKeyTo,
   shouldEscapeCloseBoardPanel,
   type BoardPanelSelection,
 } from "./boardPanel.logic";
+import { overlayOpen } from "./overlays";
+import { panelShortcutAction } from "./panelKeys.logic";
 import {
   BoardRightPanel,
   BoardSideThread,
-  IconAction,
   boardPanelHostRef,
-  boardShortcutContext,
   useBoardPanelModel,
 } from "./boardPanels";
+import { IconAction, panelShortcutContext } from "./panelTabs";
 import {
   closeBoardPanel,
   openBoardPanel,
@@ -427,9 +426,9 @@ function BoardPageView() {
   const onPageKeyDown = (event: KeyboardEvent) => {
     if (isCommandPaletteOpen() || event.defaultPrevented) return;
     const command = resolveShortcutCommand(event, keybindings, {
-      context: { ...boardShortcutContext(), rightPanelOpen: panelOpen },
+      context: { ...panelShortcutContext(), rightPanelOpen: panelOpen },
     });
-    const action = boardPanelShortcutAction(command, {
+    const action = panelShortcutAction(command, {
       open: panelOpen,
       canOpen: panelAvailable,
       tabIds: panelModel.tabIds,
@@ -443,7 +442,7 @@ function BoardPageView() {
         shouldEscapeCloseBoardPanel(
           event,
           event.target instanceof Element ? event.target : null,
-          boardOverlayOpen(document),
+          overlayOpen(document),
         )
       ) {
         event.preventDefault();

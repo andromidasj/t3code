@@ -13,7 +13,7 @@ import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { RepeatedErrorsContext, repeatedErrorIds } from "~/fork/errorRow";
-import { PillRequestsContext, type PillRequests } from "~/fork/statusPill";
+import { PillRequestsContext, type PillRequests } from "~/fork/statusPillStore";
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet

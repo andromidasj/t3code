@@ -24,7 +24,7 @@ import { serverEnvironment } from "~/state/server";
 import { readEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { IconAction } from "./boardPanels";
+import { IconAction } from "./panelTabs";
 import {
   boardJobHealth,
   buildBoardJobs,

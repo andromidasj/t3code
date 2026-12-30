@@ -15,7 +15,7 @@ import { hostRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
-import { InboxFileOwner } from "../fork/boardLinks";
+import { FileOwnerContext } from "../fork/fileOwner";
 import { FileMarkdownPreview } from "./files/FileMarkdownPreview";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
@@ -1168,7 +1168,7 @@ describe("ChatMarkdown in a file an ask opened", () => {
     );
     using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
     await using screen = await render(
-      <InboxFileOwner
+      <FileOwnerContext
         value={{
           owner,
           mediaThreadRef: { environmentId: desk, threadId: ThreadId.make("desk-thread") },
@@ -1181,7 +1181,7 @@ describe("ChatMarkdown in a file an ask opened", () => {
           threadRef={threadRef}
           workspaceMutationId={null}
         />
-      </InboxFileOwner>,
+      </FileOwnerContext>,
     );
     const choose = async (element: Element, choice: string) => {
       contextMenuChoice.value = choice;

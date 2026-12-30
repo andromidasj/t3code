@@ -8,7 +8,8 @@ import { cn } from "~/lib/utils";
 import { ARTIFACTS_PATH } from "./artifactsView";
 import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
-import { focusInboxList, useSpacePeeked } from "./inboxView";
+import { focusInboxList } from "./inboxView";
+import { useSpacePeeked } from "./activeSpace";
 import { useArtifacts } from "./useArtifacts";
 
 /** The Artifacts page's row, with how many of the Space's changed since the user looked. */

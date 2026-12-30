@@ -11,12 +11,8 @@ import {
   restoreRequestPlace,
   type Artifact,
 } from "./artifacts.logic";
-import {
-  onBoardRead,
-  readLatestBoardSnapshot,
-  withTimeout,
-  type BoardDataSnapshot,
-} from "./boardData";
+import { onBoardRead, readLatestBoardSnapshot, type BoardDataSnapshot } from "./boardData";
+import { withTimeout } from "./withTimeout";
 import { parseBoardFile } from "./boardSource";
 
 /** One machine's `.artifacts` folder as last read. */

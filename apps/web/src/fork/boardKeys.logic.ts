@@ -1,11 +1,6 @@
 import type { BoardItemGroup, BoardItemLists, BoardItemRow } from "./board.logic";
-import {
-  isFreeBoardKey,
-  OPEN_DIALOGS,
-  OPEN_MENUS,
-  type BoardKeyEvent,
-  type BoardKeyTarget,
-} from "./boardPanel.logic";
+import { isFreeBoardKey, type BoardKeyEvent, type BoardKeyTarget } from "./boardPanel.logic";
+import { OPEN_DIALOGS, OPEN_MENUS } from "./overlays";
 
 /**
  * The items prev/next steps through: ready items in the order their groups show, then the In

@@ -15,8 +15,8 @@ import {
   tryAsks,
 } from "./askPanelStore";
 import { holdAsks } from "./askSend";
-import { releaseBoardAnswer, reserveBoardAnswer, sendableAttachments } from "./boardAnswerSend";
-import { replyAttachmentsDraftId } from "./inboxReply";
+import { releaseAnswer, reserveAnswer, sendableAttachments } from "./answerSend";
+import { answerFilesDraftId } from "./answerFiles";
 import { readAsksToAnswer } from "./threadAskStore";
 import { askAnswerMessage, askVersion } from "./threadAsks.logic";
 import { readThreadsInboxSpace } from "./threadsInboxMode";
@@ -74,9 +74,9 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
   setAskProblem(key, null);
   // The field for words lets no file come or go meanwhile.
   const items = asks.map((ask) => askFilesItem(key, askVersion(ask)));
-  for (const item of items) reserveBoardAnswer(item);
+  for (const item of items) reserveAnswer(item);
   const parts = answers.map(({ ask, answer, inWords }, index) => {
-    const draft = replyAttachmentsDraftId(items[index]!);
+    const draft = answerFilesDraftId(items[index]!);
     return {
       ask,
       answer,
@@ -159,7 +159,7 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
       void hold.sent(messageId);
     },
     end: () => {
-      for (const item of items) releaseBoardAnswer(item);
+      for (const item of items) releaseAnswer(item);
       if (!out) hold.release();
     },
   };

@@ -43,7 +43,7 @@ import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import type { BoardData, BoardDesk, BoardDoneItem } from "./boardData";
 import type { BoardItemStep } from "./boardKeys.logic";
-import { IconAction } from "./boardPanels";
+import { IconAction } from "./panelTabs";
 
 /**
  * A Board item's Details tab: who it belongs to, its id, a way into the desk's bot thread, and

@@ -11,7 +11,8 @@ import type { DraftId } from "~/composerDraftStore";
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
 import { useQuietThreadShells } from "~/state/entities";
 
-import { BoardItemCardsAllowed, InboxFileOwner } from "./boardLinks";
+import { BoardItemCardsAllowed } from "./boardLinks";
+import { FileOwnerContext } from "./fileOwner";
 
 const FilePreviewPanel = lazy(() => import("~/components/files/FilePreviewPanel"));
 
@@ -46,7 +47,7 @@ export function openInboxFile(
  * goes to the composer beside it: over a thread, the open ask's own draft while one shows;
  * `onQuote` instead takes it, or none with null (on the Inbox page, the open ask's reply).
  */
-export function InboxFileTab(props: {
+export function OwnedFileTab(props: {
   hostRef: ScopedThreadRef;
   surface: Extract<RightPanelSurface, { kind: "file" }>;
   keybindings: ResolvedKeybindingsConfig;
@@ -72,7 +73,7 @@ export function InboxFileTab(props: {
   const reopen = (path: string) => (isHostPath(path) ? path : `${owner.root}/${path}`);
   return (
     <BoardItemCardsAllowed value={false}>
-      <InboxFileOwner value={{ owner, mediaThreadRef }}>
+      <FileOwnerContext value={{ owner, mediaThreadRef }}>
         <Suspense fallback={null}>
           <FilePreviewPanel
             key={`${owner.environmentId}:${owner.root}`}
@@ -106,7 +107,7 @@ export function InboxFileTab(props: {
             workspaceMutationId={null}
           />
         </Suspense>
-      </InboxFileOwner>
+      </FileOwnerContext>
     </BoardItemCardsAllowed>
   );
 }

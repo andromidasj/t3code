@@ -38,13 +38,8 @@ import { STATE_DOT, useOpenInboxRun, useRunStateLabels } from "./InboxRuns";
 import { SearchHighlight, useInboxRowsQuery } from "./inboxSearch";
 import { inboxThreadTitle } from "./InboxSidebar";
 import { countSplitOpen, inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
-import {
-  INBOX_PATH,
-  inboxTabSearch,
-  readActiveSpaceViewKey,
-  useActiveSpaceViewKey,
-  useInboxFilter,
-} from "./inboxView";
+import { INBOX_PATH, inboxTabSearch, useInboxFilter } from "./inboxView";
+import { readActiveSpaceViewKey, useActiveSpaceViewKey } from "./activeSpace";
 import { useInboxRowDrawn } from "./inboxRowDrawing";
 import { systemTimeZone } from "./inboxZero.logic";
 import { ProjectRing } from "./ProjectRing";

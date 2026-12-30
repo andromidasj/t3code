@@ -16,7 +16,7 @@ import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { TimelineRowCtx, type TimelineRowSharedState } from "./timelineRowContext";
 import { PillRequestLine } from "~/fork/PillRequestLine";
-import { usePillRequest } from "~/fork/statusPill";
+import { usePillRequest } from "~/fork/statusPillStore";
 
 const APPROVAL_PRESENTATION = {
   command: {

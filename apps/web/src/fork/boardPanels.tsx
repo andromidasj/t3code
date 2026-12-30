@@ -1,5 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   FileTextIcon,
@@ -10,21 +10,14 @@ import {
 } from "lucide-react";
 import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
 import { useGT } from "gt-react";
-import { lazy, Suspense, type MouseEvent, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
-import { loadPullRequestDetailPanel } from "~/components/chat/rightPanelSurfacePreload";
 import SideThreadPane from "~/components/chat/SideThreadPane";
 import { PreviewPanelShell } from "~/components/preview/PreviewPanelShell";
-import { PullRequestDetailGhost } from "~/components/pullRequest/PullRequestGhosts";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { PullRequestMarkdownPanelContext } from "~/components/pullRequest/PullRequestMarkdown";
-import { Button } from "~/components/ui/button";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isElectron } from "~/env";
-import { trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";
-import { isTerminalFocused } from "~/lib/terminalFocus";
 import { useDiffPanelStore, type ToolCallDiffTarget } from "~/diffPanelStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
@@ -43,57 +36,8 @@ import {
   type BoardPanelSelection,
 } from "./boardPanel.logic";
 import type { BoardDataHandle } from "./boardData";
+import { IconAction, PanelPullRequestTab, PanelTab, type PanelTabLabel } from "./panelTabs";
 import { chooseBoardTab, useBoardPanelStore } from "./boardPanelStore";
-
-// Lazy as beside a thread (RightPanelSurfaceContent): it is a tenth of the app's startup code.
-const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
-
-export type BoardPullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
-
-export function boardShortcutContext() {
-  return {
-    terminalFocus: isTerminalFocused(),
-    terminalOpen: false,
-    previewFocus: false,
-    previewOpen: false,
-    modelPickerOpen: false,
-    isWeb: !isElectron,
-    isDesktop: isElectron,
-  };
-}
-
-export function IconAction(props: {
-  "data-acts"?: boolean;
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-  disabled?: boolean;
-  /** Sized and bordered as a page toolbar's buttons. */
-  outlined?: boolean;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            data-acts={props["data-acts"]}
-            variant={props.outlined ? "outline" : "ghost"}
-            size={props.outlined ? "icon" : "icon-xs"}
-            aria-label={props.label}
-            disabled={props.disabled}
-            onClick={(event: MouseEvent) => {
-              event.stopPropagation();
-              props.onClick();
-            }}
-          />
-        }
-      >
-        {props.children}
-      </TooltipTrigger>
-      <TooltipPopup side="bottom">{props.label}</TooltipPopup>
-    </Tooltip>
-  );
-}
 
 // Side panes and pull request tabs need a stable ref per selection; a new object each render
 // would re-host the side chat on every render.
@@ -183,12 +127,6 @@ export function useBoardPanelModel(
   return { selection, hostRef, tabIds, surfaces, activeTabId, activate, closeTab };
 }
 
-export interface BoardTabLabel {
-  readonly title: string;
-  readonly tooltip?: string;
-  readonly icon: ReactNode;
-}
-
 /**
  * The Board's right panel, drawn like T3's own: a tab strip in the title bar row, then the
  * active tab. `labels` and `renderTab` cover the selection's own tabs; pull request tabs render
@@ -197,14 +135,14 @@ export interface BoardTabLabel {
 export function BoardRightPanel(props: {
   model: BoardPanelModel;
   open: boolean;
-  labels: Readonly<Record<string, BoardTabLabel>>;
+  labels: Readonly<Record<string, PanelTabLabel>>;
   actions: ReactNode;
   renderTab: (tabId: string) => ReactNode;
 }) {
   const gt = useGT();
   const { model } = props;
   const activeSurface = model.surfaces.find((surface) => surface.id === model.activeTabId) ?? null;
-  const tabLabel = (tabId: string): BoardTabLabel => {
+  const tabLabel = (tabId: string): PanelTabLabel => {
     const own = props.labels[tabId];
     if (own !== undefined) return own;
     const surface = model.surfaces.find((entry) => entry.id === tabId);
@@ -245,7 +183,7 @@ export function BoardRightPanel(props: {
             const label = tabLabel(tabId);
             const closable = !(tabId in props.labels);
             return (
-              <BoardPanelTab
+              <PanelTab
                 key={tabId}
                 label={label}
                 active={tabId === model.activeTabId}
@@ -270,110 +208,12 @@ export function BoardRightPanel(props: {
           </div>
         )}
         {activeSurface?.kind === "pull-request" && model.hostRef !== null ? (
-          <BoardPullRequestTab surface={activeSurface} hostRef={model.hostRef} />
+          <PanelPullRequestTab surface={activeSurface} hostRef={model.hostRef} />
         ) : model.activeTabId === null || model.activeTabId === BOARD_DETAILS_TAB ? null : (
           props.renderTab(model.activeTabId)
         )}
       </div>
     </PreviewPanelShell>
-  );
-}
-
-function BoardPanelTab(props: {
-  label: BoardTabLabel;
-  active: boolean;
-  onActivate: () => void;
-  onClose: (() => void) | null;
-}) {
-  const gt = useGT();
-  const { label, onClose } = props;
-  return (
-    <div
-      data-active-tab={props.active}
-      onAuxClick={(event) => {
-        if (event.button !== 1 || onClose === null) return;
-        event.preventDefault();
-        onClose();
-      }}
-      className={cn(
-        "group/tab flex h-6 max-w-44 shrink-0 cursor-pointer items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs [-webkit-app-region:no-drag]",
-        props.active
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-      )}
-    >
-      {onClose === null ? (
-        <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-3">
-          {label.icon}
-        </span>
-      ) : (
-        <PanelTabCloseButton label={gt`Close ${{ title: label.title }}`} onClick={onClose}>
-          <span className="flex items-center justify-center [&_svg]:size-3">{label.icon}</span>
-        </PanelTabCloseButton>
-      )}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              role="tab"
-              aria-selected={props.active}
-              className="flex min-w-0 cursor-pointer items-center outline-none"
-              onClick={props.onActivate}
-            />
-          }
-        >
-          <span className="truncate">{label.title}</span>
-        </TooltipTrigger>
-        <TooltipPopup>{label.tooltip ?? label.title}</TooltipPopup>
-      </Tooltip>
-    </div>
-  );
-}
-
-export function BoardPullRequestTab(props: {
-  surface: BoardPullRequestSurface;
-  hostRef: ScopedThreadRef;
-}) {
-  const { surface, hostRef } = props;
-  const environmentId =
-    surface.environmentId === undefined
-      ? hostRef.environmentId
-      : EnvironmentId.make(surface.environmentId);
-  return (
-    <PullRequestMarkdownPanelContext value={hostRef}>
-      <Suspense fallback={<PullRequestDetailGhost number={surface.number} />}>
-        <PullRequestDetailPanel
-          key={`${environmentId}:${surface.id}`}
-          getShortcutContext={boardShortcutContext}
-          shortcutsEnabled
-          environmentId={environmentId}
-          reference={{
-            projectId: surface.projectId as ProjectId,
-            repository: surface.repository,
-            number: surface.number,
-            ...(surface.host === undefined ? {} : { host: surface.host }),
-          }}
-          initialTab={surface.detailTab ?? "summary"}
-          revealUrl={surface.revealUrl}
-          onRevealSettled={(revealUrl) =>
-            useRightPanelStore.getState().settlePullRequestReveal(hostRef, surface.id, revealUrl)
-          }
-          onTabChange={(tab) =>
-            useRightPanelStore.getState().setPullRequestDetailTab(hostRef, surface.id, tab)
-          }
-          onSelectPullRequest={(reference) =>
-            useRightPanelStore.getState().openPullRequest(hostRef, {
-              environmentId,
-              projectId: reference.projectId,
-              repository: reference.repository,
-              number: reference.number,
-              ...(reference.host === undefined ? {} : { host: reference.host }),
-            })
-          }
-        />
-      </Suspense>
-    </PullRequestMarkdownPanelContext>
   );
 }
 

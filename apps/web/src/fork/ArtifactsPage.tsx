@@ -50,7 +50,8 @@ import {
 import { inboxKeyActs } from "./inboxKeys";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { inboxSearchKey, setInboxSearch } from "./inboxUiStore";
-import { focusInboxList, inboxFirstRow, useActiveSpaceViewKey, useInboxFilter } from "./inboxView";
+import { focusInboxList, inboxFirstRow, useInboxFilter } from "./inboxView";
+import { useActiveSpaceViewKey } from "./activeSpace";
 import { spaceTintColor } from "./spaceLook";
 import { resolveSpaces } from "./spaces.logic";
 import { useArtifacts } from "./useArtifacts";

@@ -29,7 +29,7 @@ import {
 import { useQuietThreadVisibleTurnItems } from "~/state/entities";
 
 import { errorHasOwnAction } from "./errorRow";
-import { firstLine, requestCardWaits } from "./inbox.logic";
+import { firstLine, requestCardWaits } from "./threadRequest.logic";
 import { useFailedMoves } from "./moveAttempt";
 import {
   CARD_KIND,
@@ -46,7 +46,7 @@ import {
   shownPillItem,
   useStatusPillStore,
   type PillRequests,
-} from "./statusPill";
+} from "./statusPillStore";
 
 type VisibleTurnItem = ThreadStructureVisibleTurnItem;
 

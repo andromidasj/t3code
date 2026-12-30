@@ -9,7 +9,7 @@ import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { readEnvironmentScope } from "~/state/session";
 
-import { BOARD_DECLARATION_PATH, parseBoardDeclaration } from "./boardDiscovery";
+import { DESK_FOLDERS_PATH, parseDeskFolders } from "./deskFolders.logic";
 import type { MetricsIo } from "./homeMetricsFile";
 
 export type BoardFile =
@@ -74,12 +74,12 @@ export async function readBoardDeclaration(
     projectEnvironment.readFile({
       environmentId: id,
       // The server expands `~/` to its own account's home; cwd only frames errors.
-      input: { cwd: "/", relativePath: BOARD_DECLARATION_PATH, allowMissing: true },
+      input: { cwd: "/", relativePath: DESK_FOLDERS_PATH, allowMissing: true },
     }),
     { label: "Read Board declaration", reportFailure: false, refresh: true },
   );
   if (result._tag === "Failure" || result.value.truncated) return null;
-  return result.value.exists === false ? [] : parseBoardDeclaration(result.value.contents);
+  return result.value.exists === false ? [] : parseDeskFolders(result.value.contents);
 }
 
 /**

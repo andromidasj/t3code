@@ -8,7 +8,7 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/
 import { cn } from "~/lib/utils";
 
 import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
-import { useSpacePeeked } from "./inboxView";
+import { useSpacePeeked } from "./activeSpace";
 import { SidebarArtifactsRow } from "./SidebarArtifactsRow";
 import type { SidebarSpace } from "./spaces.logic";
 import { useThreadsInboxSpace } from "./threadsInboxMode";

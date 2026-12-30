@@ -15,7 +15,7 @@ import { useThreadPopout } from "~/threadPopoutStore";
 import { isThreadRouteSnapshotAuthoritative, resolveThreadRouteRenderState } from "~/threadRoutes";
 
 import { showToolDiffInThread } from "./boardPanels";
-import { useOpenThread } from "./useInbox";
+import { useOpenThread } from "./openThread";
 
 /**
  * The thread of an ask or a request in the Split layout's panel: the app's own chat, told which one

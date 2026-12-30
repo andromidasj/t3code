@@ -4,7 +4,8 @@
  * stay too long but never vanish.
  */
 
-import { ATTACHED_ANSWER } from "./boardAnswer.logic";
+/** What an answer that is only attachments says, so it still names the item. */
+export const ATTACHED_ANSWER = "(see attached)";
 
 export interface AskChoice {
   readonly label: string;

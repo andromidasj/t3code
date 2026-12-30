@@ -1,7 +1,6 @@
-import {
-  RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
-  type KeybindingCommand,
-} from "@t3tools/contracts/keybindings";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
+
+import { OPEN_LAYERS } from "./overlays";
 
 /**
  * What the Board's right panel shows: a Board item, a live thread, or only the pull requests
@@ -85,66 +84,7 @@ export function resolveBoardActiveTab(input: {
   return tabIds[0] ?? null;
 }
 
-/** The tab `step` places from the active one, wrapping; null without another tab. */
-export function adjacentBoardTab(
-  tabIds: ReadonlyArray<string>,
-  activeId: string | null,
-  step: 1 | -1,
-): string | null {
-  if (activeId === null || tabIds.length < 2) return null;
-  const index = tabIds.indexOf(activeId);
-  if (index < 0) return null;
-  return tabIds[(index + step + tabIds.length) % tabIds.length] ?? null;
-}
-
-/** The tab at 1-based `position`, with 9 meaning the last tab like browser tabs. */
-export function boardTabAt(tabIds: ReadonlyArray<string>, position: number): string | null {
-  return (position === 9 ? tabIds.at(-1) : tabIds[position - 1]) ?? null;
-}
-
-export type BoardPanelAction =
-  | { readonly type: "toggle" }
-  | { readonly type: "close" }
-  | { readonly type: "activate"; readonly tabId: string };
-
-const JUMP_COMMANDS: ReadonlyArray<KeybindingCommand> = RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS;
-
-/**
- * What a right panel command does on the Board, or null to let it through. Tab commands need
- * the panel open, as they do beside a thread.
- */
-export function boardPanelShortcutAction(
-  command: KeybindingCommand | null,
-  panel: {
-    readonly open: boolean;
-    readonly canOpen: boolean;
-    readonly tabIds: ReadonlyArray<string>;
-    readonly activeId: string | null;
-  },
-): BoardPanelAction | null {
-  if (command === "rightPanel.toggle") {
-    return panel.open || panel.canOpen ? { type: "toggle" } : null;
-  }
-  if (!panel.open) return null;
-  if (command === "rightPanel.close") return { type: "close" };
-  let tabId: string | null = null;
-  if (command === "rightPanel.nextTab") tabId = adjacentBoardTab(panel.tabIds, panel.activeId, 1);
-  else if (command === "rightPanel.previousTab") {
-    tabId = adjacentBoardTab(panel.tabIds, panel.activeId, -1);
-  } else if (command !== null && JUMP_COMMANDS.includes(command)) {
-    tabId = boardTabAt(panel.tabIds, JUMP_COMMANDS.indexOf(command) + 1);
-  }
-  return tabId === null ? null : { type: "activate", tabId };
-}
-
 const TYPING_TARGETS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-// Base UI keeps some closed popups mounted (the mobile sidebar, the PR composer); match only open
-// or closing ones, as upstream's TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR does.
-const OPEN = ":is([data-open],[data-ending-style])";
-export const OPEN_DIALOGS = `[role="dialog"]${OPEN}, [role="alertdialog"]${OPEN}`;
-export const OPEN_MENUS = `[role="menu"]${OPEN}, [role="listbox"]${OPEN}`;
-const OPEN_LAYERS = `${OPEN_DIALOGS}, ${OPEN_MENUS}`;
-
 export type BoardKeyEvent = Pick<
   KeyboardEvent,
   "key" | "defaultPrevented" | "isComposing" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
@@ -179,12 +119,4 @@ export function shouldEscapeCloseBoardPanel(
 ): boolean {
   if (event.key !== "Escape" || event.metaKey || event.ctrlKey || layerOpen) return false;
   return isFreeBoardKey(event, target) && target?.closest(OPEN_LAYERS) == null;
-}
-
-/** Whether a dialog, popover or menu other than `except` is open anywhere in the document. */
-export function boardOverlayOpen(
-  root: Pick<Document, "querySelectorAll">,
-  except: Element | null = null,
-): boolean {
-  return [...root.querySelectorAll(OPEN_LAYERS)].some((layer) => layer !== except);
 }

@@ -3,7 +3,7 @@ import { composerRequiresModifier } from "@t3tools/client-runtime/composer-short
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowUpIcon,
   CheckIcon,
@@ -71,8 +71,8 @@ import {
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 
 import { matchDeskProjects } from "./board.logic";
+import { ATTACHED_ANSWER } from "./threadAsks.logic";
 import {
-  ATTACHED_ANSWER,
   BOARD_FALLBACK_ENVIRONMENT,
   boardAnswerChoices,
   boardAnswerMessage,
@@ -90,7 +90,7 @@ import {
 import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import { BoardNewThreadControls } from "./BoardNewThreadControls";
-import { useBoardReplyAttachments } from "./BoardReplyAttachments";
+import { useAnswerAttachments } from "./useAnswerAttachments";
 import { useBoardThreads } from "./boardThreads";
 import {
   boardSentAsk,
@@ -111,10 +111,11 @@ import {
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
+import { notifyIfDraftWorkPending, pendingDraftWork } from "~/components/chat/pendingDraftWork";
+import { moveAnswerFiles, answerFilesDraftId } from "./answerFiles";
 import {
-  moveReplyAttachments,
+  askDraftKeys,
   REPLY_DRAFT_KEY,
-  replyAttachmentsDraftId,
   ReplyDraft,
   saveReply,
   toastMessageFull,
@@ -147,7 +148,7 @@ export function hasBoardReplyDraft(itemKey: string): boolean {
   const { getComposerDraft } = useComposerDraftStore.getState();
   return (
     readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null ||
-    composerDraftHasUserContent(getComposerDraft(replyAttachmentsDraftId(itemKey)))
+    composerDraftHasUserContent(getComposerDraft(answerFilesDraftId(itemKey)))
   );
 }
 
@@ -201,6 +202,7 @@ export function BoardItemAnswer({
   onPickDestination?: (destination: BoardAnswerDestination | null) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { item, itemKey } = props;
   const composerRef = useComposerHandleContext();
   const { environments } = useEnvironments();
@@ -243,7 +245,14 @@ export function BoardItemAnswer({
   const readChoices = () =>
     boardAnswerChoices(routing, matchDeskProjects(props.desk, projects), threads);
   const pickDestination = (destination: BoardAnswerDestination | null) => {
-    if (attached.busyToMove()) return;
+    // A copied file still downloading over a thread would miss the move too.
+    if (
+      attached.busy() ||
+      askDraftKeys(itemKey).some(
+        (key) => pendingDraftWork.has(key) && notifyIfDraftWorkPending(key, m),
+      )
+    )
+      return;
     const same =
       destination !== null &&
       (defaultTarget.kind === "thread" || defaultTarget.kind === "new") &&
@@ -267,7 +276,7 @@ export function BoardItemAnswer({
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
   const replyShown =
     !props.oneLine && (docked ? props.dock != null : !collapsed && !props.optionsOnly);
-  const attached = useBoardReplyAttachments({
+  const attached = useAnswerAttachments({
     itemKey,
     environmentId: targetEnvironmentId,
     shown: replyShown,
@@ -575,7 +584,7 @@ export function BoardItemAnswer({
   const addReply = () => {
     if (replyDisabled || attached.busy()) return;
     const added = addToMessage(replyText, (draft) => {
-      if (moveReplyAttachments(itemKey, draft)) toastMessageFull(gt);
+      if (moveAnswerFiles(itemKey, draft)) toastMessageFull(gt);
     });
     if (added) setReply("");
   };

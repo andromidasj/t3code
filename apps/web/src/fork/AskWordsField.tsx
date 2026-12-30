@@ -12,7 +12,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { askFilesItem } from "./askFiles";
 import { hasWritten, type AskPanelRow } from "./askPanel.logic";
 import { askSendKey } from "./askSendKey";
-import { useBoardReplyAttachments } from "./BoardReplyAttachments";
+import { useAnswerAttachments } from "./useAnswerAttachments";
 
 /** An ask's answer in the user's words, which takes images and files as the message box does. */
 export function AskWordsField(props: {
@@ -39,7 +39,7 @@ export function AskWordsField(props: {
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const { row, onClose } = props;
   const { ask, version } = row;
-  const attached = useBoardReplyAttachments({
+  const attached = useAnswerAttachments({
     itemKey: askFilesItem(props.panelKey, version),
     environmentId: props.environmentId,
     shown: true,

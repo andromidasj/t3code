@@ -8,7 +8,7 @@ import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
-import { inboxThreadRequest } from "./inbox.logic";
+import { threadRequest } from "./threadRequest.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import { mergeWork, waitsForItsWork, type OutsideWork } from "./outsideWork.logic";
 import {
@@ -352,7 +352,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       isUnread(thread);
     // A request waits in its root thread's Space only, as its Needs you lists it.
     const requestSpace =
-      spentMark || (needs && inboxThreadRequest(thread) !== null)
+      spentMark || (needs && threadRequest(thread) !== null)
         ? requestSpaceId(
             thread,
             lineage,

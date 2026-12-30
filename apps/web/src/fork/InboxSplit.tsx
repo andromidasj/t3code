@@ -17,14 +17,14 @@ import { useBoardThreads } from "./boardThreads";
 import { InboxHeaderPathSegment } from "./InboxHeaderPath";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { useInboxRequestLabels } from "./InboxRequestBar";
-import { inboxThreadRequest } from "./inbox.logic";
+import { threadRequest } from "./threadRequest.logic";
 import { useInboxRequestThread } from "./inboxRequests";
 import { useInboxReplyHere } from "./inboxReply";
 import { inboxThreadTitle } from "./InboxSidebar";
 import { InboxSplitChat } from "./InboxSplitChat";
 import { InboxSplitPanel, type InboxSplitOpen } from "./InboxSplitPanel";
 import { useInboxUiStore } from "./inboxUiStore";
-import { useOpenThread } from "./useInbox";
+import { useOpenThread } from "./openThread";
 
 /** What the Inbox page's route has open, for the Split layout to show beside the list. */
 export type InboxSplitSelection =
@@ -119,7 +119,7 @@ export function InboxSplit(props: {
     threadRef !== null && itemKey !== null
       ? queuedRunEditDraftId(threadRef, `inbox:${itemKey}`)
       : threadRef;
-  const request = requestThread === null ? null : inboxThreadRequest(requestThread);
+  const request = requestThread === null ? null : threadRequest(requestThread);
   const open: InboxSplitOpen = {
     kind,
     key,

@@ -60,15 +60,11 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useThreadPopout } from "~/threadPopoutStore";
 
 import { appendBoardReplyDraft } from "./BoardItemAnswer";
-import { boardPanelShortcutAction } from "./boardPanel.logic";
-import {
-  boardShortcutContext,
-  BoardPullRequestTab,
-  BoardSideThread,
-  showToolDiffInThread,
-} from "./boardPanels";
+import { panelShortcutAction } from "./panelKeys.logic";
+import { panelShortcutContext, PanelPullRequestTab } from "./panelTabs";
+import { BoardSideThread, showToolDiffInThread } from "./boardPanels";
 import { useForkSettings } from "./forkSettings";
-import { InboxFileTab } from "./InboxFileTab";
+import { OwnedFileTab } from "./OwnedFileTab";
 import { inboxKeyActs } from "./inboxKeys";
 import { inboxFileQuote } from "./InboxRightPanel";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
@@ -196,7 +192,7 @@ export function useInboxSplitToggleKeys(input: {
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || isCommandPaletteOpen()) return;
     const command = resolveShortcutCommand(event, keybindings, {
-      context: { ...boardShortcutContext(), rightPanelOpen: open },
+      context: { ...panelShortcutContext(), rightPanelOpen: open },
     });
     if (command !== "rightPanel.toggle" && command !== "rightPanel.toggleMaximized") return;
     if (isRightPanelShortcutBlockedByContextMenu(command)) return;
@@ -317,13 +313,13 @@ export function InboxSplitPanel(props: {
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || isCommandPaletteOpen()) return;
     const command = resolveShortcutCommand(event, keybindings, {
-      context: { ...boardShortcutContext(), rightPanelOpen: true },
+      context: { ...panelShortcutContext(), rightPanelOpen: true },
     });
     if (command === "rightPanel.toggle" || isRightPanelShortcutBlockedByContextMenu(command)) {
       return;
     }
     if (command === "rightPanel.close" && floatingLayerOpen()) return;
-    const action = boardPanelShortcutAction(command, {
+    const action = panelShortcutAction(command, {
       open: true,
       canOpen: true,
       tabIds: surfaces.map((surface) => surface.id),
@@ -379,7 +375,7 @@ export function InboxSplitPanel(props: {
         // The row the list would select, as the one it opened from may be answered and gone.
         restoreFocusOnUnmount={selectedInboxRow}
         keybindings={keybindings}
-        getShortcutContext={boardShortcutContext}
+        getShortcutContext={panelShortcutContext}
         maximized={maximizedPick}
         layoutControls={
           <div className="mr-px flex items-center gap-1">
@@ -507,11 +503,11 @@ function InboxSplitLink(props: {
     );
   }
   if (threadRef === null && surface.kind === "pull-request") {
-    return <BoardPullRequestTab surface={surface} hostRef={hostRef} />;
+    return <PanelPullRequestTab surface={surface} hostRef={hostRef} />;
   }
   if (threadRef === null && surface.kind === "file") {
     return (
-      <InboxFileTab
+      <OwnedFileTab
         hostRef={hostRef}
         surface={surface}
         keybindings={keybindings}
@@ -545,7 +541,7 @@ function InboxSplitLink(props: {
       previewScripts={undefined}
       workspaceMutationId={null}
       workspaceRevision={null}
-      getShortcutContext={boardShortcutContext}
+      getShortcutContext={panelShortcutContext}
       onSendAnnotation={() =>
         toastManager.add({
           type: "info",

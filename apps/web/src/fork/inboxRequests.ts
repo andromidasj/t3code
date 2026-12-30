@@ -22,13 +22,8 @@ import { environmentThreadDetails, environmentThreadShells } from "~/state/threa
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 
-import {
-  firstLine,
-  inboxRequestKey,
-  inboxThreadRequest,
-  withLoadedRequests,
-  type InboxRequestCard,
-} from "./inbox.logic";
+import { firstLine, threadRequest } from "./threadRequest.logic";
+import { inboxRequestKey, withLoadedRequests, type InboxRequestCard } from "./inbox.logic";
 import { useRouteInboxRequest } from "./inboxView";
 import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
@@ -111,7 +106,7 @@ export function retryInboxRequestCards(): void {
   useRequestCardStore.setState((state) => ({ visits: state.visits + 1 }));
 }
 
-type ThreadRequest = NonNullable<ReturnType<typeof inboxThreadRequest>>;
+type ThreadRequest = NonNullable<ReturnType<typeof threadRequest>>;
 /** A card as read; null when the read failed, which leaves the row on its kind alone. */
 type CardRead = { readonly card: InboxRequestCard | null } | null;
 
@@ -232,7 +227,7 @@ export function useInboxRequestThreadRef(): ScopedThreadRef | null {
 
 /**
  * The thread whose request the Inbox shows, as Needs you, the bar, the header path and the
- * composer all read its current request (inboxThreadRequest); null outside a request view.
+ * composer all read its current request (threadRequest); null outside a request view.
  */
 export function useInboxRequestThread(): EnvironmentThreadShell | null {
   const key = useInboxRequestThreadKey();
@@ -286,7 +281,7 @@ export function useInboxRequestCards(
   const cards = useRequestCardStore((state) => state.cards);
   const visits = useRequestCardStore((state) => state.visits);
   const requests = threads.flatMap((thread) => {
-    const request = inboxThreadRequest(thread);
+    const request = threadRequest(thread);
     return request === null || (request.kind !== "plan" && request.requestId === null)
       ? []
       : [{ thread, request }];
@@ -327,7 +322,7 @@ export function useInboxRequestCards(
 
 /** The key a thread's current request is read under; null when it waits on nothing with a card. */
 export function threadRequestKey(thread: EnvironmentThreadShell): string | null {
-  const request = inboxThreadRequest(thread);
+  const request = threadRequest(thread);
   return request === null || (request.kind !== "plan" && request.requestId === null)
     ? null
     : inboxRequestKey(thread, request.id);
@@ -352,7 +347,7 @@ export function useThreadRequestCard(thread: EnvironmentThreadShell): InboxReque
     return appAtomRegistry.subscribe(
       shellAtom({ environmentId, id }),
       (live) => {
-        const request = live === null ? null : inboxThreadRequest(live);
+        const request = live === null ? null : threadRequest(live);
         if (live !== null && request !== null && threadRequestKey(live) === missing)
           void readRequestCard(live, request);
       },

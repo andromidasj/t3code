@@ -112,10 +112,10 @@ import {
 import {
   BoardItemCardsAllowed,
   hastTextHasBoardLink,
-  InboxFileOwner,
   parseBoardLinkHref,
   standaloneBoardLink,
 } from "~/fork/boardLinks";
+import { FileOwnerContext } from "~/fork/fileOwner";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
   decodeMarkdownLinkEscapes,
@@ -813,7 +813,7 @@ function useChatMarkdownState(
   const gt = useGT();
   const boardItemCardsAllowed = use(BoardItemCardsAllowed);
   const boardItemCards = boardItemCardsProp && boardItemCardsAllowed;
-  const inboxFile = use(InboxFileOwner);
+  const inboxFile = use(FileOwnerContext);
   const inboxFileOwner = inboxFile?.owner;
   const filesEnvironmentId =
     ownFilesEnvironmentId ??

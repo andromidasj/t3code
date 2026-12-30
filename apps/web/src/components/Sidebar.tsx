@@ -281,7 +281,7 @@ import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
 import { InboxSections } from "~/fork/InboxSidebar";
 import { useForkSettings } from "~/fork/forkSettings";
 import { useInboxShown } from "~/fork/InboxItemScope";
-import { overlayOwnsKey } from "~/fork/inboxKeys";
+import { overlayOwnsKey } from "~/fork/overlays";
 import { inboxDigitChordLabels } from "~/fork/inboxShortcuts.logic";
 import { groupNeed } from "~/fork/threadsInbox.logic";
 import { planThreadsInboxAdvance } from "~/fork/threadsInboxAdvance";

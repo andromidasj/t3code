@@ -15,22 +15,18 @@ import {
   nextInboxAsk,
   type InboxItemEntry,
   type InboxRequestEntry,
-  type InboxRequestKind,
 } from "./inbox.logic";
+import { type ThreadRequestKind } from "./threadRequest.logic";
 import { InboxDetailToolbar } from "./InboxDetailToolbar";
 import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
-import { dropSecondPress } from "./inboxSecondPress";
+import { dropSecondPress } from "./secondPress";
 import { sidebarThreadKey } from "./sidebarHierarchy";
-import { openPillRequest } from "./statusPill";
+import { openPillRequest } from "./statusPillStore";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
-import {
-  INBOX_PATH,
-  inboxTabSearch,
-  readActiveSpaceViewKey,
-  useActiveSpaceViewKey,
-} from "./inboxView";
+import { INBOX_PATH, inboxTabSearch } from "./inboxView";
+import { readActiveSpaceViewKey, useActiveSpaceViewKey } from "./activeSpace";
 import {
   useBackToInboxList,
   useInboxModel,
@@ -40,7 +36,7 @@ import {
 } from "./useInbox";
 
 /** How a thread request's row and bar name what it asks for. */
-export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, string>> {
+export function useInboxRequestLabels(): Readonly<Record<ThreadRequestKind, string>> {
   const gt = useGT();
   return {
     secret: gt({ context: "a thread waiting on the user to enter a secret" })`Asking for a secret`,
@@ -73,7 +69,7 @@ let listedRequest: {
  * key would press. A card coming after a key or pointer press leaves focus there; the composer's
  * autofocus doesn't.
  */
-function revealRequestCard(kind: InboxRequestKind, requestId: string | null): () => void {
+function revealRequestCard(kind: ThreadRequestKind, requestId: string | null): () => void {
   const selector =
     kind === "plan"
       ? '[data-proposed-plan="active"]'
@@ -243,7 +239,7 @@ export function InboxRequestBar(props: {
 
 function InboxRequestSummary(props: {
   readonly entry: InboxRequestEntry;
-  readonly labels: Readonly<Record<InboxRequestKind, string>>;
+  readonly labels: Readonly<Record<ThreadRequestKind, string>>;
 }) {
   const { entry } = props;
   return (

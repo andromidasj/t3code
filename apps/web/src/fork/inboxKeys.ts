@@ -2,21 +2,16 @@ import type { AnyRouter } from "@tanstack/react-router";
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
-import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import {
   isComposerEditorElement,
   pendingQuestionShortcutDigit,
 } from "~/components/chat/ComposerPendingUserInputPanel";
-import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
 import { shortcutKeyFromEvent } from "~/keybindings";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
-import { isModelPickerOpen } from "~/modelPickerVisibility";
-import { blockConfirmationShortcut, isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
 
-import { boardOverlayOpen } from "./boardPanel.logic";
 import {
   inboxKeyAllowed,
   inboxShortcut,
@@ -24,8 +19,9 @@ import {
   type InboxShortcutId,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
+import { MENUS, overlayHasKeyboard } from "./overlays";
 import { inAnotherInboxRow } from "./inboxRow";
-import { focusInboxEdge, INBOX_SEARCH_INPUT, INBOX_SPLIT_PANE, moveInboxFocus } from "./inboxView";
+import { focusInboxEdge, INBOX_SEARCH_INPUT, moveInboxFocus } from "./inboxView";
 
 /** Where an Inbox key handler lives, for the gate (see inboxKeyAllowed). */
 export interface InboxKeyScope {
@@ -43,10 +39,6 @@ const inboxPendingQuestionShown = () =>
   (document.querySelector("[data-inbox-request-bar]") !== null &&
     document.querySelector("[data-pending-user-input-toggle]") !== null);
 
-const MENUS = '[role="menu"], [role="listbox"]';
-// Dialogs outside Base UI (the preview's Browser dialog) carry no open marker to look for.
-const DIALOGS = '[role="dialog"], [role="alertdialog"]';
-
 /** The chord `event` presses, to gate a key the app's bindings resolved rather than the Inbox's. */
 export const pressedShortcut = (event: KeyboardEvent): KeybindingShortcut => ({
   key: shortcutKeyFromEvent(event, navigator.platform),
@@ -56,34 +48,6 @@ export const pressedShortcut = (event: KeyboardEvent): KeybindingShortcut => ({
   altKey: event.altKey,
   modKey: false,
 });
-
-/**
- * Whether something over the app has the keyboard as `event` goes down: a dialog, the Board's
- * overlay, the command palette, model picker, context menu, stash drawer, a keybinding recorder
- * or a confirmation (which then claims the key).
- */
-function inboxInputOwned(event: KeyboardEvent): boolean {
-  // On a narrow window the Split layout's panel is a dialog over its list, whose keys are its ask's.
-  const splitSheet = document.querySelector(INBOX_SPLIT_PANE)?.closest(DIALOGS) ?? null;
-  const dialog = event.target instanceof Element ? event.target.closest(DIALOGS) : null;
-  // The stash drawer keeps focus in the editor, so its being open is what counts.
-  // blockConfirmationShortcut runs last: inside a confirmation it also claims the key.
-  return (
-    boardOverlayOpen(document, splitSheet) ||
-    isCommandPaletteOpen() ||
-    isModelPickerOpen() ||
-    isContextMenuOpen() ||
-    (dialog !== null && dialog !== splitSheet) ||
-    document.querySelector("[data-composer-stash-drawer]") !== null ||
-    isInsideKeybindingCapture(event.target) ||
-    blockConfirmationShortcut(event)
-  );
-}
-
-/** inboxInputOwned, or focus in an open menu or list box. */
-export const overlayOwnsKey = (event: KeyboardEvent): boolean =>
-  inboxInputOwned(event) ||
-  (event.target instanceof Element && event.target.closest(MENUS) !== null);
 
 /**
  * inboxKeyAllowed, read from the document at the moment `event` goes down, for `shortcut`: the
@@ -112,7 +76,7 @@ export function inboxKeyActs(
     (surface === undefined || (surface !== null && isWorkspaceElementVisible(surface)));
   return inboxKeyAllowed(id, shortcut, {
     surfaceActive,
-    inputOwned: inboxInputOwned(event),
+    inputOwned: overlayHasKeyboard(event),
     terminalFocused: isTerminalFocused(),
     focus: isComposerEditorElement(event.target)
       ? "composer"

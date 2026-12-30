@@ -145,7 +145,7 @@ import { useInboxOpened } from "./inboxOpened";
 import { useInboxReplyHere } from "./inboxReply";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
-import { askFileFolder, openInboxFile } from "./InboxFileTab";
+import { askFileFolder, openInboxFile } from "./OwnedFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
 import {
   inboxMessageBlock,
@@ -163,9 +163,9 @@ import {
   useMoveInboxAsk,
   useOpenInboxEntry,
   useOpenInboxItem,
-  useOpenThread,
   useOpenLastAnswerKey,
 } from "./useInbox";
+import { useOpenThread } from "./openThread";
 
 /** The composer's handle, as far as the Inbox uses it. */
 interface InboxComposerHandle {

@@ -4,16 +4,14 @@ import {
   BOARD_CHAT_TAB,
   BOARD_DETAILS_TAB,
   BOARD_THREAD_TAB,
-  adjacentBoardTab,
   boardBaseTabs,
   boardPanelHostThreadId,
-  boardPanelShortcutAction,
-  boardTabAt,
   resolveBoardActiveTab,
   boardYieldsKeyTo,
   sameBoardPanelSelection,
   shouldEscapeCloseBoardPanel,
 } from "./boardPanel.logic";
+import { adjacentPanelTab, panelShortcutAction, panelTabAt } from "./panelKeys.logic";
 
 const item = { kind: "item", key: "eagle-eye/EER-12" } as const;
 const thread = { kind: "thread", environmentId: "env-1", threadId: "t-1" } as const;
@@ -98,60 +96,60 @@ describe("board tab navigation", () => {
   const tabIds = [BOARD_DETAILS_TAB, BOARD_CHAT_TAB, PR, PR2];
 
   it("cycles to the next and previous tab, wrapping", () => {
-    expect(adjacentBoardTab(tabIds, BOARD_DETAILS_TAB, 1)).toBe(BOARD_CHAT_TAB);
-    expect(adjacentBoardTab(tabIds, PR2, 1)).toBe(BOARD_DETAILS_TAB);
-    expect(adjacentBoardTab(tabIds, BOARD_DETAILS_TAB, -1)).toBe(PR2);
-    expect(adjacentBoardTab([BOARD_DETAILS_TAB], BOARD_DETAILS_TAB, 1)).toBeNull();
-    expect(adjacentBoardTab(tabIds, null, 1)).toBeNull();
+    expect(adjacentPanelTab(tabIds, BOARD_DETAILS_TAB, 1)).toBe(BOARD_CHAT_TAB);
+    expect(adjacentPanelTab(tabIds, PR2, 1)).toBe(BOARD_DETAILS_TAB);
+    expect(adjacentPanelTab(tabIds, BOARD_DETAILS_TAB, -1)).toBe(PR2);
+    expect(adjacentPanelTab([BOARD_DETAILS_TAB], BOARD_DETAILS_TAB, 1)).toBeNull();
+    expect(adjacentPanelTab(tabIds, null, 1)).toBeNull();
   });
 
   it("jumps by position, with 9 meaning the last tab", () => {
-    expect(boardTabAt(tabIds, 1)).toBe(BOARD_DETAILS_TAB);
-    expect(boardTabAt(tabIds, 3)).toBe(PR);
-    expect(boardTabAt(tabIds, 9)).toBe(PR2);
-    expect(boardTabAt(tabIds, 5)).toBeNull();
+    expect(panelTabAt(tabIds, 1)).toBe(BOARD_DETAILS_TAB);
+    expect(panelTabAt(tabIds, 3)).toBe(PR);
+    expect(panelTabAt(tabIds, 9)).toBe(PR2);
+    expect(panelTabAt(tabIds, 5)).toBeNull();
   });
 });
 
-describe("boardPanelShortcutAction", () => {
+describe("panelShortcutAction", () => {
   const open = { open: true, canOpen: true, tabIds: [BOARD_DETAILS_TAB, PR], activeId: PR };
   const closed = { ...open, open: false };
 
   it("toggles the panel, but only reopens when there is something to show", () => {
-    expect(boardPanelShortcutAction("rightPanel.toggle", open)).toEqual({ type: "toggle" });
-    expect(boardPanelShortcutAction("rightPanel.toggle", closed)).toEqual({ type: "toggle" });
-    expect(boardPanelShortcutAction("rightPanel.toggle", { ...closed, canOpen: false })).toBeNull();
+    expect(panelShortcutAction("rightPanel.toggle", open)).toEqual({ type: "toggle" });
+    expect(panelShortcutAction("rightPanel.toggle", closed)).toEqual({ type: "toggle" });
+    expect(panelShortcutAction("rightPanel.toggle", { ...closed, canOpen: false })).toBeNull();
   });
 
   it("closes an open panel and lets the shortcut through otherwise", () => {
-    expect(boardPanelShortcutAction("rightPanel.close", open)).toEqual({ type: "close" });
-    expect(boardPanelShortcutAction("rightPanel.close", closed)).toBeNull();
+    expect(panelShortcutAction("rightPanel.close", open)).toEqual({ type: "close" });
+    expect(panelShortcutAction("rightPanel.close", closed)).toBeNull();
   });
 
   it("cycles and jumps between tabs of an open panel", () => {
-    expect(boardPanelShortcutAction("rightPanel.nextTab", open)).toEqual({
+    expect(panelShortcutAction("rightPanel.nextTab", open)).toEqual({
       type: "activate",
       tabId: BOARD_DETAILS_TAB,
     });
-    expect(boardPanelShortcutAction("rightPanel.previousTab", open)).toEqual({
+    expect(panelShortcutAction("rightPanel.previousTab", open)).toEqual({
       type: "activate",
       tabId: BOARD_DETAILS_TAB,
     });
-    expect(boardPanelShortcutAction("rightPanel.jump.1", open)).toEqual({
+    expect(panelShortcutAction("rightPanel.jump.1", open)).toEqual({
       type: "activate",
       tabId: BOARD_DETAILS_TAB,
     });
-    expect(boardPanelShortcutAction("rightPanel.jump.9", open)).toEqual({
+    expect(panelShortcutAction("rightPanel.jump.9", open)).toEqual({
       type: "activate",
       tabId: PR,
     });
-    expect(boardPanelShortcutAction("rightPanel.jump.3", open)).toBeNull();
-    expect(boardPanelShortcutAction("rightPanel.nextTab", closed)).toBeNull();
+    expect(panelShortcutAction("rightPanel.jump.3", open)).toBeNull();
+    expect(panelShortcutAction("rightPanel.nextTab", closed)).toBeNull();
   });
 
   it("ignores other commands", () => {
-    expect(boardPanelShortcutAction("chat.new", open)).toBeNull();
-    expect(boardPanelShortcutAction(null, open)).toBeNull();
+    expect(panelShortcutAction("chat.new", open)).toBeNull();
+    expect(panelShortcutAction(null, open)).toBeNull();
   });
 });
 

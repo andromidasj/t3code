@@ -18,7 +18,7 @@ import {
 } from "./inboxShortcuts.logic";
 import { useInboxSplit } from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
-import { useOpenThread } from "./useInbox";
+import { useOpenThread } from "./openThread";
 
 /** The card an open ask's, closed ask's or job's text sits on. */
 export const INBOX_CARD_CLASS =

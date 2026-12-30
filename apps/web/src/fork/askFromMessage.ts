@@ -26,12 +26,7 @@ import {
   readAskWords,
   writeAsk,
 } from "./askPanelStore";
-import {
-  moveReplyAttachments,
-  replyAttachmentsDraftId,
-  saveReplyImages,
-  splitPrompt,
-} from "./inboxReply";
+import { moveAnswerFiles, answerFilesDraftId, saveAnswerImages, splitPrompt } from "./answerFiles";
 import type { ThreadAsk } from "./threadAsks.logic";
 
 const REFUSED = {
@@ -75,7 +70,7 @@ export function moveMessageToAsk(
   version: string,
 ): string | null {
   const key = askPanelKey(ref);
-  const answer = replyAttachmentsDraftId(askFilesItem(key, version));
+  const answer = answerFilesDraftId(askFilesItem(key, version));
   const draft = useComposerDraftStore.getState().getComposerDraft(ref);
   if (draft === null) return null;
   if (isTaking(ref) || isTaking(answer)) return REFUSED.adding;
@@ -100,7 +95,7 @@ export function moveMessageToAsk(
   moveDraftAttachments(ref, answer, files, { allowDuplicates: true });
   useComposerDraftStore.getState().setPrompt(ref, "");
   writeAsk(key, ask, words);
-  void saveReplyImages(answer);
+  void saveAnswerImages(answer);
   useMovedStore.setState({
     [nameOf(key, version)]: {
       prompt: draft.prompt,
@@ -141,11 +136,11 @@ const addToBox = (ref: ScopedThreadRef, text: string) => {
 export function moveUnsentToBox(ref: ScopedThreadRef, unsent: UnsentPick): string | null {
   const key = askPanelKey(ref);
   const item = askFilesItem(key, unsent.version);
-  const refused = refusal(ref, replyAttachmentsDraftId(item), unsent.files);
+  const refused = refusal(ref, answerFilesDraftId(item), unsent.files);
   if (refused !== null) return refused;
   addToBox(ref, unsent.answer);
-  moveReplyAttachments(item, ref);
-  void saveReplyImages(ref);
+  moveAnswerFiles(item, ref);
+  void saveAnswerImages(ref);
   dropUnsent(key, unsent);
   return null;
 }
@@ -155,12 +150,12 @@ export function moveMessageBack(ref: ScopedThreadRef, version: string): string |
   const key = askPanelKey(ref);
   const moved = useMovedStore.getState()[nameOf(key, version)];
   if (moved?.mark !== readAskDraftMark(key, version)) return null;
-  const answer = replyAttachmentsDraftId(askFilesItem(key, version));
+  const answer = answerFilesDraftId(askFilesItem(key, version));
   const refused = refusal(ref, answer, moved.files.size);
   if (refused !== null) return refused;
   moveDraftAttachments(answer, ref, moved.files, { allowDuplicates: true });
   addToBox(ref, moved.prompt);
-  void saveReplyImages(ref);
+  void saveAnswerImages(ref);
   putAskDraft(key, version, moved.before);
   useMovedStore.setState(({ [nameOf(key, version)]: _back, ...others }) => others, true);
   return null;

@@ -3,7 +3,7 @@ import { useGT } from "gt-react";
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
 import { useBoardData } from "./boardData";
-import { BOARD_DECLARATION_PATH } from "./boardDiscovery";
+import { DESK_FOLDERS_PATH } from "./deskFolders.logic";
 import { parseBoardFile } from "./boardSource";
 
 /** Read-only: the Boards the connected environments declare, which this client shows merged. */
@@ -20,7 +20,7 @@ export function BoardSourcesStatus() {
           board.loading ? (
             gt`Looking for Boards…`
           ) : (
-            gt`No Boards found. A machine lists its Board folders in ${{ path: BOARD_DECLARATION_PATH }}.`
+            gt`No Boards found. A machine lists its Board folders in ${{ path: DESK_FOLDERS_PATH }}.`
           )
         ) : (
           <ul className="flex flex-col gap-0.5">

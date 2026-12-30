@@ -23,6 +23,7 @@ import {
 import { legacyBoardSource, parseBoardFile, useBoardFile } from "./boardSource";
 import { useForkSettings } from "./forkSettings";
 import { readerScore, type ReaderScore } from "./readerScores";
+import { withTimeout } from "./withTimeout";
 
 /** One open item from a desk's open/*.md, as bot-desk board.py's page_data writes it. */
 export interface BoardItem {
@@ -756,23 +757,6 @@ export interface BoardScope {
   readonly primary: string | null;
 }
 
-// One machine that stops answering mustn't hold up every other machine's Board.
-const READ_TIMEOUT_MS = 10_000;
-
-export function withTimeout<T>(
-  promise: Promise<T>,
-  fallback: T,
-  ms: number = READ_TIMEOUT_MS,
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) => {
-      timer = setTimeout(() => resolve(fallback), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
 // Each Board's last good read, so a failed read keeps showing what was there.
 const lastGood = new Map<string, { readonly data: BoardData; readonly readAt: number }>();
 // Each environment's latest Boards, so a new scope (an environment connecting) starts from them.
@@ -1176,7 +1160,7 @@ function useBoardScope(): BoardScope {
 }
 
 /**
- * Every Board the connected environments declare (BOARD_DECLARATION_PATH), merged into one,
+ * Every Board the connected environments declare (DESK_FOLDERS_PATH), merged into one,
  * reloaded every 30 seconds while the window is visible and when it regains focus. An
  * environment that disconnects drops out with its Board. Callers share one poller.
  */

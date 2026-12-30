@@ -6,7 +6,7 @@ import {
 import { composerTargetKey, useComposerDraftStore } from "~/composerDraftStore";
 import { releaseDraftAttachments } from "~/lib/attachmentUploadQueue";
 
-import { replyAttachmentsDraftId } from "./inboxReply";
+import { answerFilesDraftId } from "./answerFiles";
 
 /** Names the field for words of one ask as asked, in one thread, to the reply field's code. */
 export const askFilesItem = (key: string, version: string) => `thread-ask:${key}:${version}`;
@@ -23,7 +23,7 @@ const revisionOf = (file: { readonly id: string; readonly sizeBytes?: number }) 
 
 /** The files attached to an ask's words, those still being prepared too. */
 export function readAskFiles(key: string, version: string): readonly AskFile[] {
-  const draftId = replyAttachmentsDraftId(askFilesItem(key, version));
+  const draftId = answerFilesDraftId(askFilesItem(key, version));
   const draft = useComposerDraftStore.getState().getComposerDraft(draftId);
   const preparing = getPreparingComposerImages(composerTargetKey(draftId));
   return [
@@ -35,7 +35,7 @@ export function readAskFiles(key: string, version: string): readonly AskFile[] {
 
 /** Lets go of their uploads once those went out; the files stay for an answer that comes back. */
 export function releaseAskFiles(key: string, version: string): void {
-  const target = composerTargetKey(replyAttachmentsDraftId(askFilesItem(key, version)));
+  const target = composerTargetKey(answerFilesDraftId(askFilesItem(key, version)));
   const draft = useComposerDraftStore.getState().draftsByThreadKey[target];
   if (draft === undefined) return;
   releaseDraftAttachments([...draft.images, ...draft.files]);
@@ -58,7 +58,7 @@ export interface Discarded {
 
 /** Takes the files off the ask. */
 export function discardAskFiles(key: string, version: string): Discarded {
-  const draftId = replyAttachmentsDraftId(askFilesItem(key, version));
+  const draftId = answerFilesDraftId(askFilesItem(key, version));
   const target = composerTargetKey(draftId);
   cancelPreparingComposerImages(target);
   const draft = useComposerDraftStore.getState().draftsByThreadKey[target];
@@ -87,7 +87,7 @@ export function useAskFileRevisions(
   versions: readonly string[],
 ): (version: string) => readonly string[] {
   const targets = versions.map((version) =>
-    composerTargetKey(replyAttachmentsDraftId(askFilesItem(key, version))),
+    composerTargetKey(answerFilesDraftId(askFilesItem(key, version))),
   );
   // As text, so typing in any composer, which changes the store too, renders nothing here.
   const drafted = useComposerDraftStore(({ draftsByThreadKey }) =>

@@ -21,7 +21,7 @@ import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
-import { dropSecondPress } from "./inboxSecondPress";
+import { dropSecondPress } from "./secondPress";
 import { KeptFieldsContext } from "./keptFields";
 import {
   pillKeptFields,
@@ -29,7 +29,7 @@ import {
   setPillOpen,
   showPillItem,
   useStatusPillStore,
-} from "./statusPill";
+} from "./statusPillStore";
 
 interface StatusPillItemBase {
   readonly id: string;

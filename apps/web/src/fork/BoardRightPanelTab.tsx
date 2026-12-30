@@ -63,7 +63,8 @@ import {
 } from "./boardKeys.logic";
 import { boardYieldsKeyTo } from "./boardPanel.logic";
 import { countFailedBoardJobs } from "./boardJobs";
-import { BoardRefreshStatus, IconAction } from "./boardPanels";
+import { BoardRefreshStatus } from "./boardPanels";
+import { IconAction } from "./panelTabs";
 import { openBoardPanel } from "./boardPanelStore";
 import {
   BoardGroupHeader,
@@ -84,7 +85,7 @@ import {
 } from "./boardRows";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { BOARD_PATH } from "./boardNavigation";
-import { askFileFolder, openInboxFile } from "./InboxFileTab";
+import { askFileFolder, openInboxFile } from "./OwnedFileTab";
 import { INBOX_PATH, useInboxMode } from "./inboxView";
 
 const BOARD_TAB_VIEWS = ["needs-me", "all", "today", "jobs"] as const;

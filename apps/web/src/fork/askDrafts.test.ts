@@ -57,13 +57,13 @@ async function load(log: readonly AskLogEntry[], listed = true) {
   const store = await import("./askPanelStore");
   const { discardThreadDraft } = await import("./askDrafts");
   const { askFilesItem } = await import("./askFiles");
-  const { replyAttachmentsDraftId } = await import("./inboxReply");
+  const { answerFilesDraftId } = await import("./answerFiles");
   const { readAsksToAnswer, threadAskCache } = await import("./threadAskStore");
   const { moveMessageBack, moveMessageToAsk, moveUnsentToBox } = await import("./askFromMessage");
   if (listed) threadAskCache.request([], new Set([KEY]));
   const asks = readAsksToAnswer(KEY);
   const version = "ship\nm1";
-  const files = replyAttachmentsDraftId(askFilesItem(KEY, version));
+  const files = answerFilesDraftId(askFilesItem(KEY, version));
   return {
     ...store,
     ship: asks[0]!,

@@ -54,15 +54,11 @@ import {
 } from "./InboxDetailToolbar";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
-import {
-  INBOX_PATH,
-  inboxTabSearch,
-  readActiveSpaceViewKey,
-  rememberInboxFocus,
-  useInboxSplit,
-} from "./inboxView";
+import { INBOX_PATH, inboxTabSearch, rememberInboxFocus, useInboxSplit } from "./inboxView";
+import { readActiveSpaceViewKey } from "./activeSpace";
 import { countSplitOpen, type InboxListId } from "./inboxUiStore";
-import { showMessageInThread, useOpenThread } from "./useInbox";
+import { showMessageInThread } from "./useInbox";
+import { useOpenThread } from "./openThread";
 
 /** Opens a closed ask in the main panel, or Recently closed's list with none. */
 export function useOpenClosedAsk() {

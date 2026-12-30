@@ -11,7 +11,7 @@ import { environmentThreadShells } from "~/state/threads";
 
 import { isLiveThread } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
-import { inboxThreadRequest } from "./inbox.logic";
+import { threadRequest } from "./threadRequest.logic";
 import {
   isAgentLaunched,
   launcherLookupTargets,
@@ -108,7 +108,7 @@ function unansweredLaunchers(
   now: string,
 ): readonly LaunchedLaneRef[] {
   const waiting = threads.filter(
-    (thread) => isLiveThread(thread, now) || inboxThreadRequest(thread) !== null,
+    (thread) => isLiveThread(thread, now) || threadRequest(thread) !== null,
   );
   return launcherLookupTargets(waiting, threads, senders);
 }

@@ -6,7 +6,9 @@ import {
 } from "@t3tools/shared/keybindingMatching";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 
-import { formatShortcutKeyLabel, formatShortcutLabel, shortcutConflictKey } from "~/keybindings";
+import { formatShortcutLabel, shortcutConflictKey } from "~/keybindings";
+
+import { ariaKeyShortcut, shortcutGlyphLabel } from "./shortcutLabel";
 
 export const INBOX_SHORTCUT_IDS = [
   "openInbox",
@@ -247,13 +249,6 @@ export function inboxKeyAllowed(
   return context.focus === "composer" && id === "back" && escape;
 }
 
-const ARROW_GLYPHS: Readonly<Record<string, string>> = {
-  arrowup: "↑",
-  arrowdown: "↓",
-  arrowleft: "←",
-  arrowright: "→",
-};
-
 /** How hints show an action's key, as T3 shows its own; a digit key reads ⌘1–9. Null when unbound. */
 export function inboxShortcutLabel(
   shortcuts: InboxShortcuts,
@@ -264,14 +259,6 @@ export function inboxShortcutLabel(
   if (shortcut === null) return null;
   const label = shortcutGlyphLabel(shortcut, platform);
   return isDigitId(id) ? `${label}–9` : label;
-}
-
-/** T3's shortcut label with arrows as glyphs, as the Board's own key hints show them. */
-export function shortcutGlyphLabel(shortcut: KeybindingShortcut, platform: string): string {
-  const arrow = ARROW_GLYPHS[shortcut.key];
-  return formatShortcutLabel(shortcut, platform).replace(/(Up|Down|Left|Right)$/, (name) =>
-    arrow === undefined ? name : arrow,
-  );
 }
 
 /**
@@ -293,31 +280,6 @@ export function inboxDigitChordLabels(shortcuts: InboxShortcuts, platform: strin
 export function inboxAnswerLabel(shortcuts: InboxShortcuts, digit: number, platform: string) {
   const shortcut = inboxShortcut(shortcuts, "answer", digit);
   return shortcut === null ? null : formatShortcutLabel(shortcut, platform);
-}
-
-const ARIA_KEY_NAMES: Readonly<Record<string, string>> = {
-  escape: "Escape",
-  enter: "Enter",
-  tab: "Tab",
-  space: "Space",
-  backspace: "Backspace",
-  delete: "Delete",
-  arrowup: "ArrowUp",
-  arrowdown: "ArrowDown",
-  arrowleft: "ArrowLeft",
-  arrowright: "ArrowRight",
-};
-
-/** An `aria-keyshortcuts` value for a shortcut, such as `Meta+Shift+G`. */
-function ariaKeyShortcut(shortcut: KeybindingShortcut, platform: string): string {
-  const mac = isMacPlatform(platform);
-  const parts: string[] = [];
-  if (shortcut.ctrlKey || (shortcut.modKey && !mac)) parts.push("Control");
-  if (shortcut.altKey) parts.push("Alt");
-  if (shortcut.shiftKey) parts.push("Shift");
-  if (shortcut.metaKey || (shortcut.modKey && mac)) parts.push("Meta");
-  parts.push(ARIA_KEY_NAMES[shortcut.key] ?? formatShortcutKeyLabel(shortcut.key));
-  return parts.join("+");
 }
 
 /** The `aria-keyshortcuts` for an action, or for one answer's digit; undefined when unbound. */

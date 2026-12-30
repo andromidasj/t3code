@@ -43,7 +43,8 @@ import {
   type FindBoardThread,
 } from "./boardAnswer.logic";
 import type { HeldThread } from "./boardAnswer.logic";
-import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
+import { answerSending } from "./answerSend";
+import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import { boardRunStepStatuses, type BoardData, type BoardDesk } from "./boardData";
 import { boardThreadsKnown, readBoardThread, useBoardThreads } from "./boardThreads";
 import { boardProjectEntries } from "./homeProjects.logic";
@@ -63,7 +64,8 @@ import {
 import { useForkSettings } from "./forkSettings";
 import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { useBringInboxReply } from "./inboxReply";
-import { dropSecondPress } from "./inboxSecondPress";
+import { useOpenThread } from "./openThread";
+import { dropSecondPress } from "./secondPress";
 import { inboxDigitFromEvent, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
   buildInbox,
@@ -105,16 +107,15 @@ import {
   INBOX_SPLIT_PANE,
   inboxTabSearch,
   locationInboxTab,
-  readActiveSpaceViewKey,
   readInboxShown,
   readInboxSplit,
-  useActiveSpaceViewKey,
   useInboxFilter,
   useInboxSplit,
   useRouteInboxItem,
   useRouteInboxRequest,
   useRouteInboxTab,
 } from "./inboxView";
+import { readActiveSpaceViewKey, useActiveSpaceViewKey } from "./activeSpace";
 import { useInboxRequestCards, useInboxRequestThread } from "./inboxRequests";
 import { countSplitOpen, useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
@@ -423,7 +424,7 @@ export function inboxMessageBlock(
   threadRef: ScopedThreadRef | null,
   context: InboxBlockContext,
 ): InboxMessageBlock | null {
-  if (context.ownSend !== true && boardAnswerSending(row.key)) return "sending";
+  if (context.ownSend !== true && answerSending(row.key)) return "sending";
   const standing = threadRef === null ? null : standingAnswer(row, context.sent);
   if (
     standing !== null &&
@@ -665,16 +666,6 @@ export const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
     ? null
     : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
 };
-
-/** Opens a thread as a plain chat, with no ask over it. */
-export function useOpenThread() {
-  const navigate = useNavigate();
-  return (ref: { readonly environmentId: string; readonly threadId: string }) =>
-    navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: ref.environmentId, threadId: ref.threadId },
-    });
-}
 
 /**
  * Shows a sent message in its thread. The citation path pages the thread's history to the message,

@@ -41,7 +41,7 @@ import {
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
 // Fork: a file an Inbox ask opened beside it, read on its desk's machine.
-import { InboxFileTab } from "~/fork/InboxFileTab";
+import { OwnedFileTab } from "~/fork/OwnedFileTab";
 
 const PreviewPanel = lazyPanel(async () => ({
   default: (await import("../preview/PreviewPanel")).PreviewPanel,
@@ -478,7 +478,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       return null;
     case "file":
       return surface.owner === undefined ? null : (
-        <InboxFileTab
+        <OwnedFileTab
           hostRef={threadRef}
           surface={surface}
           keybindings={props.keybindings}

@@ -118,7 +118,8 @@ import { saveReply } from "./inboxReply";
 import { inboxMoveAnswer, inboxSnoozeTimes } from "./inboxMoves.logic";
 import { InboxWidgetSlot } from "./InboxProjects";
 import { useInboxUiStore } from "./inboxUiStore";
-import { readActiveSpaceViewKey, startSentNoticeTracking } from "./inboxView";
+import { readActiveSpaceViewKey } from "./activeSpace";
+import { startSentNoticeTracking } from "./inboxView";
 import { resetLauncherCache, useUnresolvedLaneKeys } from "./useLaunchedLanes";
 import { inboxZeroVariant, systemTimeZone } from "./inboxZero.logic";
 

@@ -160,12 +160,12 @@ import {
   rememberInboxRowInSight,
   restoreInboxScroll,
   takeInboxScroll,
-  useActiveSpaceViewKey,
   useInboxMode,
   useInboxSplit,
   useRouteInboxTab,
   inboxTabSearch,
 } from "./inboxView";
+import { useActiveSpaceViewKey } from "./activeSpace";
 import {
   scopedLinkRef,
   inboxAskThreadWaits,
@@ -174,12 +174,12 @@ import {
   useInboxStepKeys,
   useMoveInboxAsk,
   useSearchedInboxModel,
-  useOpenThread,
   useOpenInboxRequest,
   type InboxMoveChoice,
   useOpenInboxItem,
   useOpenLastAnswerKey,
 } from "./useInbox";
+import { useOpenThread } from "./openThread";
 
 const findEndedRun = (model: InboxModel, key: string): InboxEndedRunEntry | null =>
   model.closed.find(

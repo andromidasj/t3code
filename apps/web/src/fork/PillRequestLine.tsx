@@ -17,12 +17,12 @@ import { LinkRequestCard } from "~/components/chat/LinkRequestCard";
 import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { WorkLogButton } from "~/components/chat/WorkLog";
 
-import { firstLine, type InboxRequestKind, type RequestCardItem } from "./inbox.logic";
+import { firstLine, type ThreadRequestKind, type RequestCardItem } from "./threadRequest.logic";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { KeptFieldsContext } from "./keptFields";
-import { pillKeptFields, PillRequestsContext, usePillRequest } from "./statusPill";
+import { pillKeptFields, PillRequestsContext, usePillRequest } from "./statusPillStore";
 
-export type RequestCardKind = InboxRequestKind | "handoff" | "feedback";
+export type RequestCardKind = ThreadRequestKind | "handoff" | "feedback";
 
 export const REQUEST_ICON: Readonly<Record<RequestCardKind, ReactNode>> = {
   secret: <KeyRoundIcon />,

@@ -133,7 +133,7 @@ export type RightPanelSurface =
   /** Fork: what the Inbox's Split layout has open, first in its own panel (fork/InboxSplitPanel). */
   | InboxSurface;
 
-/** Fork: the machine and folder a file tab reads from (see InboxFileTab). */
+/** Fork: the machine and folder a file tab reads from (see OwnedFileTab). */
 export interface FileSurfaceOwner {
   readonly environmentId: string;
   readonly root: string;

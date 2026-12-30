@@ -43,15 +43,14 @@ import {
   locationInboxTab,
   readSidebarViewRoute,
   rememberThreadsPlace,
-  useActiveSpaceViewKey,
   useInboxMode,
   useLastSidebarView,
   useRouteInboxItem,
   useRouteInboxRequest,
   useRouteInboxTab,
-  useSpacePeeked,
   type SidebarView,
 } from "./inboxView";
+import { useActiveSpaceViewKey, useSpacePeeked } from "./activeSpace";
 import { RUNNING_DOT_CLASS } from "./runningLook";
 import { SidebarArtifactsRow } from "./SidebarArtifactsRow";
 import type { SpaceScope } from "./spacesView.logic";

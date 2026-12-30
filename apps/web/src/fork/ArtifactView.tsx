@@ -55,11 +55,13 @@ import {
 import { restoreVersion, useVersionContent } from "./artifactsData";
 import { writeArtifactsSeen } from "./artifactsSeen";
 import { ARTIFACTS_PATH } from "./artifactsView";
-import { BoardItemCardsAllowed, InboxFileOwner } from "./boardLinks";
+import { BoardItemCardsAllowed } from "./boardLinks";
+import { FileOwnerContext } from "./fileOwner";
 import { InboxSequenceSteps, useInboxSequenceKeys } from "./InboxClosedAsk";
 import { InboxDetailBar, InboxPanelNotice } from "./InboxDetailToolbar";
 import { InboxReadFailed } from "./InboxListShell";
-import { scopedLinkRef, useOpenThread } from "./useInbox";
+import { scopedLinkRef } from "./useInbox";
+import { useOpenThread } from "./openThread";
 
 const WholeFileMarkdown = lazy(() =>
   import("./WholeFileMarkdown").then((module) => ({
@@ -722,7 +724,7 @@ function ArtifactMarkdown(props: ContentProps & { readonly text: string }) {
       <Suspense fallback={<FileSurfaceLoading />}>
         <div ref={(node) => (node === null ? undefined : showOpenedQuote(node))} {...source}>
           <BoardItemCardsAllowed value={false}>
-            <InboxFileOwner
+            <FileOwnerContext
               value={{
                 owner: { environmentId: artifact.environmentId, root: artifact.root },
                 mediaThreadRef,
@@ -734,7 +736,7 @@ function ArtifactMarkdown(props: ContentProps & { readonly text: string }) {
                 text={props.text}
                 threadRef={panelRef}
               />
-            </InboxFileOwner>
+            </FileOwnerContext>
           </BoardItemCardsAllowed>
         </div>
       </Suspense>

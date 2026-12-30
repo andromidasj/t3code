@@ -4,7 +4,7 @@ import { pendingQuestionShortcutDigit } from "~/components/chat/ComposerPendingU
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isMacPlatform } from "~/lib/utils";
 
-import { overlayOwnsKey } from "./inboxKeys";
+import { overlayOwnsKey } from "./overlays";
 import { spaceShortcutIndex } from "./spaces.logic";
 import { SPACE_FRAME_ATTRIBUTE, type ForkSidebarSpaces } from "./useSidebarSpaces";
 

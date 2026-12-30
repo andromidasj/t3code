@@ -37,7 +37,7 @@ import {
   type BoardLinkTarget,
 } from "./boardLinks";
 import { BOARD_PATH } from "./boardNavigation";
-import { IconAction } from "./boardPanels";
+import { IconAction } from "./panelTabs";
 import { openBoardPanel } from "./boardPanelStore";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";

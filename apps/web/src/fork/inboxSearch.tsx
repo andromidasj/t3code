@@ -15,8 +15,8 @@ import {
   inboxTabSearch,
   locationInboxTab,
   readInboxSplit,
-  useActiveSpaceViewKey,
 } from "./inboxView";
+import { useActiveSpaceViewKey } from "./activeSpace";
 
 /** The shown Space's search of a list: its query, or null while it has none. */
 export function useInboxSearch(tab: InboxListId): string | null {

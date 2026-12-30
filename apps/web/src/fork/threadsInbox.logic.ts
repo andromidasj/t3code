@@ -3,7 +3,7 @@ import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 
-import { inboxThreadRequest } from "./inbox.logic";
+import { threadRequest } from "./threadRequest.logic";
 import { isThreadRunning, sidebarThreadKey, type SidebarHierarchyThread } from "./sidebarHierarchy";
 import type { ThreadAsk } from "./threadAsks.logic";
 
@@ -45,7 +45,7 @@ export function threadNeed(input: {
     return null;
   }
   const since: number[] = asks.map((ask) => ask.since);
-  const request = inboxThreadRequest(thread);
+  const request = threadRequest(thread);
   const created = ms(thread.createdAt);
   if (request !== null) since.push(known(ms(request.at), created));
   const run = thread.latestRun;

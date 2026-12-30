@@ -2,11 +2,11 @@ import { useGT } from "gt-react";
 
 import { WorkspaceBreadcrumbText } from "~/components/WorkspaceBreadcrumb";
 
-import { inboxThreadRequest, type InboxRequestKind } from "./inbox.logic";
+import { threadRequest, type ThreadRequestKind } from "./threadRequest.logic";
 import { useInboxRequestCard, useInboxRequestThread } from "./inboxRequests";
 import { useRouteInboxRequest } from "./inboxView";
 
-function useRequestKindNames(): Readonly<Record<InboxRequestKind, string>> {
+function useRequestKindNames(): Readonly<Record<ThreadRequestKind, string>> {
   const gt = useGT();
   return {
     secret: gt({ context: "a header path segment naming a thread's request" })`Secret request`,
@@ -27,7 +27,7 @@ export function InboxHeaderPathSegment() {
   const names = useRequestKindNames();
   const shell = useInboxRequestThread();
   const card = useInboxRequestCard(requestKey);
-  const request = shell === null ? null : inboxThreadRequest(shell);
+  const request = shell === null ? null : threadRequest(shell);
   if (requestKey === null || request === null) return null;
   // A server's shell reads a link card as a secret; its card, once read, tells them apart.
   const kind = card?.kind ?? (request.kind === "secret" ? "action" : request.kind);

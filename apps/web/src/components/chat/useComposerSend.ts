@@ -126,7 +126,7 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
+import { releaseAnswer, reserveAnswer } from "~/fork/answerSend";
 import { checkActingPress } from "~/fork/pressOnce";
 import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import {
@@ -554,7 +554,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    if (!reserveBoardAnswer(answer.itemKey)) return;
+    if (!reserveAnswer(answer.itemKey)) return;
     // A promise `finally`: React Compiler can't compile a `try`/`finally` block.
     await sendComposerMessage(
       answer,
@@ -563,7 +563,7 @@ export function useComposerSend(input: ComposerSendInput) {
       submissionIntent,
       undefined,
       detachedOverride,
-    ).finally(() => releaseBoardAnswer(answer.itemKey));
+    ).finally(() => releaseAnswer(answer.itemKey));
   };
 
   const sendComposerMessage = async (

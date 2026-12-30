@@ -2,7 +2,8 @@ import type { RefObject } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 
-import { ATTACHED_ANSWER, boardAnswerMessage } from "./boardAnswer.logic";
+import { ATTACHED_ANSWER } from "./threadAsks.logic";
+import { boardAnswerMessage } from "./boardAnswer.logic";
 
 /** What the composer needs to answer the open Inbox item instead of sending a plain message. */
 export interface ForkBoardAnswer {

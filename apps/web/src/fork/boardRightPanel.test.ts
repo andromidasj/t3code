@@ -19,7 +19,7 @@ import {
   type BoardProjectInput,
 } from "./board.logic";
 import type { BoardData, BoardDesk } from "./boardData";
-import { openInboxFile } from "./InboxFileTab";
+import { openInboxFile } from "./OwnedFileTab";
 
 const ENV = EnvironmentId.make("bots");
 const DEV = EnvironmentId.make("dev");

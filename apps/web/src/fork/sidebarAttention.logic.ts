@@ -11,7 +11,7 @@ import {
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
-import { inboxThreadRequest } from "./inbox.logic";
+import { threadRequest } from "./threadRequest.logic";
 import { canHoldAsk, isLiveThread } from "./liveThreads.logic";
 import {
   isBackgroundBotThread,
@@ -59,7 +59,7 @@ export function countSidebarAttention(input: {
     if (key === input.openThreadKey || thread.deletedAt !== null) continue;
     if (effectiveSnoozed(thread, { now: input.now })) continue;
     // Null once archived or settled, and for a subagent's mark on its parent.
-    const request = inboxThreadRequest(thread);
+    const request = threadRequest(thread);
     if (request !== null) {
       counts[request.kind === "approval" ? "approval" : "input"] += 1;
       continue;

@@ -80,9 +80,16 @@ const isFromUser = (message: Sent) =>
   message.linkedSender === undefined &&
   message.scheduledTaskId === undefined;
 
+/** The ids a server gives the messages its workflows send, which name no sender. */
+const WORKFLOW_MESSAGE = "workflow:";
+
 /** AskLogEntry's `askedFrom`; undefined for a wake, which goes on with the work the thread has. */
-function askedFrom(threadId: string, message: Sent): string | null | undefined {
+function askedFrom(
+  threadId: string,
+  message: Sent & Pick<OrchestrationV2ConversationMessage, "id">,
+): string | null | undefined {
   if (message.linkedSender !== undefined || message.scheduledTaskId !== undefined) return null;
+  if (message.id.startsWith(WORKFLOW_MESSAGE)) return null;
   if (message.senderThreadId === undefined) return message.createdBy === "user" ? null : undefined;
   return message.senderThreadId === threadId ? undefined : message.senderThreadId;
 }
@@ -126,7 +133,10 @@ export function askLogFromItems(
         at: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
         fromUser: item.type === "user_message" && isFromUser(item),
         moved: isMovedId(item.threadId, item.messageId),
-        askedFrom: item.type === "user_message" ? askedFrom(item.threadId, item) : undefined,
+        askedFrom:
+          item.type === "user_message"
+            ? askedFrom(item.threadId, { ...item, id: item.messageId })
+            : undefined,
       }),
     ];
   });

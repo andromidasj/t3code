@@ -674,8 +674,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      clears all. A bot's hidden lane lists only while it has an ask or a request.
      A read thread that only waits for its own work sits under Working, marked Waiting: a run tagged
      `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a lane it launched
-     that works on its message. It lists again once any of that asks, pauses or ends without a new reply from
-     it, and whenever that can't be told, such as while its machine is away (`outsideWork.logic.ts`).
+     that works on its message. It lists again once any of that asks, pauses or ends (a `helper`: stops) without a
+     new reply from it, while someone else has one of its lanes at work, and whenever that can't be told, such as while its machine is away (`outsideWork.logic.ts`).
      A background command that waits on you, such as a sign-in, counts until you write after it was marked
      and a run starts after that; then it reads as plain background work (`spentUserActions.ts`), except on the
      dot of a Space with the switch off. A thread's row doesn't say which run took which message, so one still
@@ -756,11 +756,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
    - In a run, the picked agent step shows its own chat under its head, message box included, where the run has
      room (`WorkflowStepChat.tsx`): 672 by 520 pixels. Narrower or lower, it is upstream's excerpt and button. The steps
      and the chat then scroll apart. Nothing about picking a run or step puts the cursor in the box, and a chat loads
-     only once a step was rested on. From a click in the chat until Escape or a press elsewhere, its keys are its own,
+     only once a step was rested on, and never under an item opened over the run, where it would mark a reply as read. From a click in the chat until Escape or a press elsewhere, its keys are its own,
      also when its focus is lost: a number and Enter there never answer the run's question. While you are in a chat or the pointer
      is over it, a step that starts doesn't replace it, and a question the run comes to ask waits above
      the run behind **Go to decision**. The result shows above the chat only where the chat doesn't say it.
-   - **All runs** leaves out runs tagged `helper` until **Show N helper runs** at the list's end. One that asks, or that
+   - **All runs** leaves out runs tagged `helper` until **Show N helper runs** at the list's end. One that asks a question, or that
      is paused or stopped, itself or in a run it started, always shows. The counts leave out what isn't listed.
 
    - One press acts once, in every window: the second click of a double-click, or a key still held, does nothing

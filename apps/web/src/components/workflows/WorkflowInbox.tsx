@@ -66,7 +66,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { textDirection } from "../../textDirection";
-import { inStepChat, STEP_CHAT } from "~/fork/WorkflowStepChat";
+import { focusPressedPane, inStepChat, STEP_CHAT } from "~/fork/WorkflowStepChat";
 import { WorkflowText, workflowThreadHere } from "~/fork/WorkflowText";
 import { threadShortcutContext } from "../Sidebar.logic";
 import { Button } from "../ui/button";
@@ -2357,6 +2357,7 @@ function LinkedViewer({
         role="region"
         tabIndex={-1}
         aria-label={gt`Linked item`}
+        {...(forkTyping ? { onPointerDown: focusPressedPane } : {})}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none"
       >
         {"thread" in tab && runProblem === null ? (

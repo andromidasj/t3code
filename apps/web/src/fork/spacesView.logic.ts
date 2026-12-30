@@ -212,11 +212,12 @@ function threadsWaitingForWork<T extends SpacesThread>(
     const lane = lineage.get(laneKey);
     const launcher = lineage.get(launcherKey);
     if (lane === undefined || launcher === undefined) continue;
-    if (reads.get(laneKey)?.worksFor !== launcher.id) continue;
     const moving = isThreadRunning(lane);
+    // At work for anyone else, it no longer tells how the launcher's own task ended.
+    const taken = moving && reads.get(laneKey)?.worksFor !== launcher.id;
     add(launcherKey, {
       moving,
-      waiting: asks(laneKey),
+      waiting: taken || asks(laneKey),
       endedAt: moving ? 0 : Date.parse(lane.latestRun?.completedAt ?? "") || 0,
     });
   }

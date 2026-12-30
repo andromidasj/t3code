@@ -210,6 +210,8 @@ describe("Space membership", () => {
         readonly others?: readonly Thread[];
         readonly launched?: boolean;
         readonly worksFor?: string | null;
+        /** Whose message a lane works on, where that isn't `worksFor`. */
+        readonly taken?: ReadonlyMap<string, string>;
         readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
         readonly offline?: boolean;
         readonly unread?: boolean;
@@ -237,7 +239,8 @@ describe("Space membership", () => {
               key(read),
               {
                 state: input.unread && read === entry ? "older" : threadState(read),
-                worksFor: read === entry ? null : (input.worksFor ?? null),
+                worksFor:
+                  read === entry ? null : (input.taken?.get(key(read)) ?? input.worksFor ?? null),
               },
             ]),
           ),
@@ -298,6 +301,12 @@ describe("Space membership", () => {
       expect(with2(second)).toBe(true);
       expect(with2(ran(second, { completedAt: LATER }))).toBe(false);
       expect(with2({ ...second, hasPendingApprovals: true })).toBe(false);
+      // A lane someone else has at work since hides how the thread's own task in it ended.
+      const busy = ran(second, { status: "running", completedAt: null });
+      const others = [lane, busy];
+      const taken = new Map([[key(busy), "someone else"]]);
+      expect(waits(parent, { launched: true, worksFor: "parent", others })).toBe(true);
+      expect(waits(parent, { launched: true, worksFor: "parent", others, taken })).toBe(false);
     });
   });
 

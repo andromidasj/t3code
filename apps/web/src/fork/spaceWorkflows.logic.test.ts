@@ -188,7 +188,19 @@ describe("workflows by Space", () => {
       false,
       Date.parse(ended),
     ]);
-    expect(stand([run("check", { tags: ["thread:t1", "helper"] })])).toEqual([false, false, 0]);
+    const check = run("check", { tags: ["thread:t1", "helper"] });
+    expect(stand([check])).toEqual([false, false, 0]);
+    // One that stopped on its own is something to come back for; one that is done isn't.
+    expect(stand([main, { ...check, status: "completed", endedAt: ended }])).toEqual([
+      true,
+      false,
+      0,
+    ]);
+    expect(stand([main, { ...check, status: "stopped", endedAt: ended }])).toEqual([
+      true,
+      false,
+      Date.parse(ended),
+    ]);
     expect(stand([run("other", { tags: ["thread:t2"] })])).toBeUndefined();
     expect(stand([main], [], { runs: 1, questions: 0 })).toBeUndefined();
     // A blank tag names no thread, and would be no thread id.

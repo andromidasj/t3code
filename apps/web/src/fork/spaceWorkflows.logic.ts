@@ -170,12 +170,13 @@ export function threadRuns(list: WorkflowRunsSnapshot): ReadonlyMap<string, Thre
     [...byThread].map(([id, runs]) => {
       const runIds = new Set(runs.map((run) => run.runId));
       // A run that ends under one of the thread's own goes back to that one.
-      const own = runs.filter(
-        (run) =>
-          helps(run.runId).length === 0 &&
-          (run.parentRunId === null || !runIds.has(run.parentRunId)),
+      const top = runs.filter((run) => run.parentRunId === null || !runIds.has(run.parentRunId));
+      const own = top.filter((run) => helps(run.runId).length === 0);
+      const ended = top.flatMap((run) =>
+        run.endedAt !== null && (run.status === "stopped" || own.includes(run))
+          ? [Date.parse(run.endedAt)]
+          : [],
       );
-      const ended = own.flatMap((run) => (run.endedAt === null ? [] : [Date.parse(run.endedAt)]));
       return [
         id,
         {

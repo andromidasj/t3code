@@ -56,6 +56,8 @@ it("knows whose message a thread works on, through its own wakes", () => {
   expect(of(desk, { createdBy: "user" })).toBeNull();
   expect(of(desk, { scheduledTaskId: "nightly" })).toBeNull();
   expect(of(desk, { ...desk, linkedSender: {} })).toBeNull();
+  expect(of(desk, { createdBy: "system" })).toBe("desk");
+  expect(of(desk, { createdBy: "system", messageId: "workflow:3f" })).toBeNull();
   expect(of({})).toBeNull();
 });
 

@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T } from "gt-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type PointerEvent, type ReactNode } from "react";
 
 import WorkflowThreadPane from "~/components/workflows/WorkflowThreadPane";
 import { observeResize } from "~/lib/observeResize";
@@ -17,6 +17,17 @@ export const STEP_CHAT = "[data-fork-step-chat]";
 
 export const inStepChat = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest(STEP_CHAT) !== null;
+
+/**
+ * Moves the focus into the chat pane pressed on, for its buttons that leave the focus where it is:
+ * a choice beside the pane would keep it, and take the next Space or Enter.
+ */
+export function focusPressedPane(event: PointerEvent<HTMLElement>) {
+  const pane = event.currentTarget;
+  if (event.target instanceof Node && pane.contains(event.target)) {
+    if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+  }
+}
 
 /** Whether the region the run scrolls in has room for a step's chat; `attach` is the run's ref. */
 export function useStepChatRoom() {
@@ -67,7 +78,10 @@ export function WorkflowStepChat(props: {
       tabIndex={-1}
       className="mt-3 flex min-h-80 min-w-0 flex-1 flex-col border-t border-border/60 outline-none"
       onFocus={onUse}
-      onPointerDown={onUse}
+      onPointerDown={(event) => {
+        onUse();
+        focusPressedPane(event);
+      }}
       onWheel={onUse}
       onTouchMove={onUse}
       onPointerEnter={(event) => event.pointerType === "mouse" && onOver(true)}

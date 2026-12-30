@@ -428,8 +428,8 @@ export function WorkflowRunFeed({
       }
       onSelect={onSelect}
       onOpenThread={onOpenThread}
-      // One chat at a time: none under a thread opened over the run.
-      {...(room && openThread === null ? { forkChat: chatHost(beat, touched(beat)) } : {})}
+      // None under what is opened over the run: a chat marks what its agent says as read.
+      {...(room && shownTab === null ? { forkChat: chatHost(beat, touched(beat)) } : {})}
     />
   );
   // A list sends a large result cut short; the run itself has all of it.

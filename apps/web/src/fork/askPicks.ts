@@ -42,10 +42,11 @@ export interface AskPicksSend {
   readonly attachments: (
     messages: ReturnType<typeof useMessages>,
   ) => Promise<readonly SendableAttachment[]>;
-  /** Whether they may still go out, read from the conversation just before; the panel says why not. */
-  readonly check: () => Promise<boolean>;
-  /** They are going out as `messageId`, noted first, so an app that reloads meanwhile knows. */
-  readonly going: (messageId: string) => void;
+  /**
+   * Whether they may still go out as `messageId`, read from the conversation just before; the
+   * panel says why not. Notes that they do, so an app that reloads meanwhile knows.
+   */
+  readonly check: (messageId: string) => Promise<boolean>;
   /** Whether they reached the conversation although their send failed. */
   readonly landed: (messageId: string) => Promise<boolean>;
   readonly sent: (messageId: string) => void;
@@ -129,12 +130,12 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
         throw error;
       }
     },
-    check: async () => {
+    check: async (messageId) => {
       const blocked = await hold.check();
-      if (blocked !== null) setAskProblem(key, BLOCKED[blocked]);
+      if (blocked === null) tryAsks(key, carried(messageId));
+      else setAskProblem(key, BLOCKED[blocked]);
       return blocked === null;
     },
-    going: (messageId) => tryAsks(key, carried(messageId)),
     landed: hold.landed,
     sent: (messageId) => {
       out = true;

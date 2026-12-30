@@ -140,6 +140,14 @@ export function readAsksToAnswer(key: string): readonly ThreadAsk[] {
   return (readOpenAsks().get(key) ?? []).filter((ask) => sending?.has(askVersion(ask)) !== true);
 }
 
+/** The same, also of a thread no list reads now, such as a snoozed one, as last read. */
+export function readHeldAsks(key: string): readonly ThreadAsk[] {
+  const sending = useSendingAsksStore.getState()[key];
+  return openAsks(threadAskCache.log(key) ?? []).filter(
+    (ask) => sending?.has(askVersion(ask)) !== true,
+  );
+}
+
 const NO_OUTCOMES: ReadonlyMap<string, AskOutcome> = new Map();
 const outcomesOf = sharedResult(askOutcomes);
 

@@ -12,12 +12,13 @@ import {
   type AskPanelState,
   type AskPick,
   type AskTry,
+  type AskWords,
   type UnsentPick,
 } from "./askPanel.logic";
 import { discardAskFiles, readAskFiles, releaseAskFiles, type Discarded } from "./askFiles";
 import { onEnvironmentRemoved } from "./environmentRemoved";
 import { sidebarThreadKey } from "./sidebarHierarchy";
-import { readAsksToAnswer, threadAskCache } from "./threadAskStore";
+import { readAsksToAnswer, readHeldAsks, threadAskCache } from "./threadAskStore";
 import { askOutcomes, askVersion, openAsks, type ThreadAsk } from "./threadAsks.logic";
 
 const SAVED_PREFIX = "t3code:fork:ask-drafts:1:";
@@ -35,81 +36,95 @@ const withoutDrafts = (state: AskPanelState, versions: readonly string[]): AskPa
   writing: new Set([...state.writing].filter((version) => !versions.includes(version))),
 });
 
-/** The drafts that reached a conversation, or were empty as their ask ended. */
+/** The drafts whose answer a bot has read, or that were empty as their ask ended. */
 function spentDrafts(key: string, state: AskPanelState): readonly string[] {
   const log = threadAskCache.log(key);
   if (log === null) return [];
   const outcomes = askOutcomes(log);
   const unsent = unsentPicks(openAsks(log), state, undefined, outcomes, fileRevisions(key));
+  /** Until its bot says something after it, a message can be taken back, or stopped unread. */
+  const isRead = (messageId: string) =>
+    log
+      .slice(log.findIndex((entry) => entry.messageId === messageId) + 1)
+      .some((entry) => entry.askedFrom === undefined && entry.queued === undefined);
   return askDrafts(state).filter((version) => {
     const outcome = outcomes.get(version);
     if (outcome === undefined || outcome.state === "open") return false;
-    // Still in the queue, where the user can take it back.
-    const queued =
-      outcome.state === "answered" &&
-      log.some((entry) => entry.messageId === outcome.messageId && entry.queued === true);
-    return !queued && unsent.every((pick) => pick.version !== version);
+    if (outcome.state === "answered" && !isRead(outcome.messageId)) return false;
+    return unsent.every((pick) => pick.version !== version);
   });
 }
 
-function readSaved(value: string | null): AskPanelState | null {
+/** What outlasts a reload of one ask, which its name has as asked, so it fits no other. */
+interface SavedDraft {
+  readonly pick: AskPick | undefined;
+  readonly words: AskWords | undefined;
+  readonly tried: AskTry | undefined;
+  readonly writing: boolean;
+}
+
+const draftOf = (state: AskPanelState | undefined, version: string): SavedDraft => ({
+  pick: state?.picks[version],
+  words: state?.words[version],
+  tried: state?.tried[version],
+  writing: state?.writing.has(version) === true,
+});
+
+/** Each ask apart, so a window that has another one open writes over nothing of this. */
+function save(key: string, version: string, draft: SavedDraft): void {
+  const name = `${SAVED_PREFIX}${key}\n${version}`;
   try {
-    const saved: unknown = JSON.parse(value ?? "null");
-    if (typeof saved !== "object" || saved === null) return null;
-    const { picks, words, tried, writing } = saved as Pick<
-      AskPanelState,
-      "picks" | "words" | "tried"
-    > & { readonly writing: readonly string[] };
-    return { ...NEW_ASK_PANEL, picks, words, tried, writing: new Set(writing) };
+    // Gone first: where the new one has no room, what it replaced must not come back as the answer.
+    localStorage.removeItem(name);
+    if (draft.pick !== undefined || draft.words !== undefined) {
+      localStorage.setItem(name, JSON.stringify(draft));
+    }
   } catch {
-    return null;
+    // Blocked or full storage: it lasts until the app closes.
   }
 }
 
-/** Keeps the drafts of `state` for a reload; each names its ask as asked, so it fits no other. */
-function save(key: string, state: AskPanelState | undefined): void {
-  const drafts = state === undefined ? [] : askDrafts(state);
-  try {
-    if (state === undefined || drafts.length === 0) {
-      localStorage.removeItem(SAVED_PREFIX + key);
-      return;
-    }
-    const { picks, words, writing, tried } = state;
-    const sent = Object.entries(tried).filter(([version]) => drafts.includes(version));
-    localStorage.setItem(
-      SAVED_PREFIX + key,
-      JSON.stringify({
-        picks,
-        words,
-        writing: [...writing].filter((version) => drafts.includes(version)),
-        tried: Object.fromEntries(sent),
-      }),
-    );
-  } catch {
-    // Blocked or full storage: they last until the app closes.
+function readSaved(): Readonly<Record<string, AskPanelState>> {
+  const states: Record<string, AskPanelState> = {};
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const name = localStorage.key(index);
+    if (name?.startsWith(SAVED_PREFIX) !== true) continue;
+    const [key = "", ...rest] = name.slice(SAVED_PREFIX.length).split("\n");
+    const version = rest.join("\n");
+    const { pick, words, tried, writing } = JSON.parse(
+      localStorage.getItem(name) ?? "{}",
+    ) as Partial<SavedDraft>;
+    const state = states[key] ?? NEW_ASK_PANEL;
+    const files = readAskFiles(key, version).map(({ id }) => id);
+    // One settled on with a file that wasn't kept is the user's to look at again.
+    const whole = pick?.files?.every((id) => files.includes(id)) !== false;
+    states[key] = {
+      ...state,
+      picks: pick !== undefined && whole ? { ...state.picks, [version]: pick } : state.picks,
+      words: words === undefined ? state.words : { ...state.words, [version]: words },
+      tried: tried === undefined ? state.tried : { ...state.tried, [version]: tried },
+      writing: writing === true ? new Set(state.writing).add(version) : state.writing,
+    };
   }
+  return states;
 }
 
 function loadSaved(): Readonly<Record<string, AskPanelState>> {
-  const loaded: Record<string, AskPanelState> = {};
   try {
-    const names = Array.from({ length: localStorage.length }, (_, index) =>
-      localStorage.key(index),
+    return Object.fromEntries(
+      Object.entries(readSaved()).map(([key, state]) => {
+        const spent = spentDrafts(key, state);
+        for (const version of spent) {
+          discardAskFiles(key, version).forget();
+          save(key, version, draftOf(undefined, version));
+        }
+        return [key, withoutDrafts(state, spent)];
+      }),
     );
-    for (const name of names) {
-      if (name?.startsWith(SAVED_PREFIX) !== true) continue;
-      const key = name.slice(SAVED_PREFIX.length);
-      const state = readSaved(localStorage.getItem(name));
-      if (state === null) continue;
-      const spent = spentDrafts(key, state);
-      for (const version of spent) discardAskFiles(key, version).forget();
-      loaded[key] = withoutDrafts(state, spent);
-      if (spent.length > 0) save(key, loaded[key]);
-    }
   } catch {
     // Unreadable storage: nothing was kept.
+    return {};
   }
-  return loaded;
 }
 
 /**
@@ -121,13 +136,18 @@ export const useAskPanelStore = create<Readonly<Record<string, AskPanelState>>>(
 useAskPanelStore.subscribe((all, before) => {
   for (const key of new Set([...Object.keys(all), ...Object.keys(before)])) {
     const [now, was] = [all[key], before[key]];
-    if (
-      now?.picks !== was?.picks ||
-      now?.words !== was?.words ||
-      now?.writing !== was?.writing ||
-      now?.tried !== was?.tried
-    ) {
-      save(key, now);
+    if (now === was) continue;
+    for (const version of new Set([now, was].flatMap((state) => (state ? askDrafts(state) : [])))) {
+      const draft = draftOf(now, version);
+      const old = draftOf(was, version);
+      if (
+        draft.pick !== old.pick ||
+        draft.words !== old.words ||
+        draft.tried !== old.tried ||
+        draft.writing !== old.writing
+      ) {
+        save(key, version, draft);
+      }
     }
   }
 });
@@ -176,7 +196,7 @@ export const readAskPanel = (
 export function readAskDrafts(key: string): readonly string[] {
   const state = useAskPanelStore.getState()[key];
   if (state === undefined) return [];
-  const { rows } = readAskPanel(key, readAsksToAnswer(key), state);
+  const { rows } = readAskPanel(key, readHeldAsks(key), state);
   return rows.filter(holdsDraft).map(({ version }) => version);
 }
 
@@ -248,9 +268,10 @@ export function pickAsk(
 ): AskPanelModel {
   const state = read(key);
   const version = askVersion(ask);
+  const files = choice === null ? { files: readAskFiles(key, version).map(({ id }) => id) } : {};
   return goOn(key, asks, version, {
     ...state,
-    picks: { ...state.picks, [version]: { answer, choice, question: ask.question } },
+    picks: { ...state.picks, [version]: { answer, choice, question: ask.question, ...files } },
     writing:
       choice === null ? new Set(state.writing).add(version) : without(state.writing, version),
     skipped: without(state.skipped, version),
@@ -281,13 +302,14 @@ export function closeWords(key: string, version: string): void {
 
 /** Keeps what the user is writing to answer `ask`, no answer until it is picked. */
 export function writeAsk(key: string, ask: ThreadAsk, text: string): void {
-  openWords(key, ask);
-  const { picks, words, skipped } = read(key);
+  const { picks, words, writing, skipped } = read(key);
   const version = askVersion(ask);
   patch(key, {
     picks: omit(picks, [version]),
     words: { ...words, [version]: { text, question: ask.question } },
+    writing: new Set(writing).add(version),
     skipped: without(skipped, version),
+    opened: version,
   });
 }
 
@@ -330,7 +352,10 @@ export function skipAsk(key: string, asks: readonly ThreadAsk[], version: string
  * show again should the message be withdrawn before its bot takes it.
  */
 export function noteSentAsks(key: string, tried: Readonly<Record<string, AskTry>>): void {
-  for (const version of Object.keys(tried)) releaseAskFiles(key, version);
+  // Files set aside for a choice stayed behind, and may have no copy but their upload.
+  for (const [version, { choice }] of Object.entries(tried)) {
+    if (choice === null) releaseAskFiles(key, version);
+  }
   tryAsks(key, tried);
   patch(key, { opened: null });
 }

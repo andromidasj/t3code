@@ -9,8 +9,8 @@ const KEY = "mac:t1";
 
 const entry = (messageId: string, text: string, role: "user" | "assistant" = "assistant") =>
   askLogEntry({ messageId, role, text, at: 1, fromUser: role === "user" });
-const ask = (question: string) =>
-  `<!-- ask:ship -->\n**${question}**\n1. Yes\n2. No\n<!-- /ask -->`;
+const ask = (question: string, id = "ship") =>
+  `<!-- ask:${id} -->\n**${question}**\n1. Yes\n2. No\n<!-- /ask -->`;
 const ASKED = [entry("m1", ask("Ship it?"))];
 
 function memoryStorage(): Storage {
@@ -28,7 +28,7 @@ function memoryStorage(): Storage {
 }
 
 /** The app as it loads with what was saved, its thread's conversation holding `log`. */
-async function load(log: readonly AskLogEntry[]) {
+async function load(log: readonly AskLogEntry[], listed = true) {
   vi.resetModules();
   localStorage.setItem(
     "t3code:fork:asks:2:mac:t1",
@@ -41,7 +41,7 @@ async function load(log: readonly AskLogEntry[]) {
   const { askFilesItem } = await import("./askFiles");
   const { replyAttachmentsDraftId } = await import("./inboxReply");
   const { readAsksToAnswer, threadAskCache } = await import("./threadAskStore");
-  threadAskCache.request([], new Set([KEY]));
+  if (listed) threadAskCache.request([], new Set([KEY]));
   const asks = readAsksToAnswer(KEY);
   const version = "ship\nm1";
   const files = replyAttachmentsDraftId(askFilesItem(KEY, version));
@@ -63,7 +63,7 @@ async function load(log: readonly AskLogEntry[]) {
       ]),
     message: () => useComposerDraftStore.getState().getComposerDraft(REF)?.prompt ?? "",
     write: (text: string) => useComposerDraftStore.getState().setPrompt(REF, text),
-    discard: () => discardThreadDraft(REF),
+    discard: (answers = true) => discardThreadDraft(REF, answers),
     undo: () => useThreadUndoNotice.getState().notice!.undo(),
   };
 }
@@ -119,6 +119,54 @@ it("discards the message and the answers together, and one Undo brings back both
   expect(app.panel()).toMatchObject({ pick: { answer: "No" }, words: "" });
 });
 
+it("discards no answer its row doesn't show, and marks a thread no list reads", async () => {
+  const app = await load(ASKED);
+  app.write("half a message");
+  app.pickAsk(KEY, [app.ship], app.ship, { answer: "No", choice: 1 });
+  app.discard(false);
+  expect([app.message(), app.drafted()]).toEqual(["", true]);
+  expect((await load(ASKED, false)).drafted()).toBe(true);
+});
+
+it("saves each ask apart, so another window's older copy costs nothing", async () => {
+  const both = [entry("m1", `${ask("Ship it?")}\n${ask("Rename it?", "name")}`)];
+  const [ship, name] = openAsks(both);
+  const here = await load(both);
+  const there = await load(both);
+  here.writeAsk(KEY, ship!, "After lunch");
+  there.writeAsk(KEY, name!, "Harbor");
+  const words = (await load(both)).useAskPanelStore.getState()[KEY]?.words;
+  expect(words).toMatchObject({
+    "ship\nm1": { text: "After lunch" },
+    "name\nm1": { text: "Harbor" },
+  });
+});
+
+it("never brings back what a newer answer replaced where there was no room for that", async () => {
+  const app = await load(ASKED);
+  app.writeAsk(KEY, app.ship, "Go ahead");
+  const setItem = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  app.writeAsk(KEY, app.ship, "Hold off");
+  setItem.mockRestore();
+  expect((await load(ASKED)).drafted()).toBe(false);
+});
+
+it("asks again for words settled on with a file that wasn't kept", async () => {
+  const app = await load(ASKED);
+  app.attach();
+  app.writeAsk(KEY, app.ship, "Use this chart");
+  app.pickAsk(KEY, [app.ship], app.ship, { answer: "Use this chart", choice: null });
+  expect(app.panel()).toMatchObject({ state: "picked", files: 1 });
+  localStorage.removeItem("t3code:composer-drafts:v1");
+  expect((await load(ASKED)).panel()).toMatchObject({
+    state: "left",
+    files: 0,
+    words: "Use this chart",
+  });
+});
+
 it("keeps answers over a reload, for the question they were given to only", async () => {
   const before = await load(ASKED);
   before.pickAsk(KEY, [before.ship], before.ship, { answer: "No", choice: 1 });
@@ -130,7 +178,7 @@ it("keeps answers over a reload, for the question they were given to only", asyn
   expect(after.useAskPanelStore.getState()[KEY]?.picks["ship\nm1"]).toMatchObject({ answer: "No" });
 });
 
-it("forgets a sent answer on the next load once its conversation holds it", async () => {
+it("forgets a sent answer on the next load once its bot has read it", async () => {
   const before = await load(ASKED);
   const { ship } = before;
   before.pickAsk(KEY, [ship], ship, { answer: "No", choice: 1 });
@@ -141,8 +189,9 @@ it("forgets a sent answer on the next load once its conversation holds it", asyn
   const picks = async (log: readonly AskLogEntry[]) =>
     Object.keys((await load(log)).useAskPanelStore.getState()[KEY]?.picks ?? {});
   expect(openAsks([...ASKED, answer])).toEqual([]);
-  // One still queued can be taken back, and its question then shows the answer again.
+  // Until its bot says more it can be taken back, and its question then shows the answer again.
   expect(await picks([...ASKED, { ...answer, queued: true }])).toEqual(["ship\nm1"]);
-  expect(await picks([...ASKED, answer])).toEqual([]);
+  expect(await picks([...ASKED, answer])).toEqual(["ship\nm1"]);
+  expect(await picks([...ASKED, answer, entry("m3", "Not shipped.")])).toEqual([]);
   expect(await picks(ASKED)).toEqual([]);
 });

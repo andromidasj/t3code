@@ -8,6 +8,8 @@ export interface AskPick {
   readonly choice: number | null;
   /** The question it answers, to name it once that is no longer open. */
   readonly question: string;
+  /** The ids of the files that were beside it as it was settled on, for one in words. */
+  readonly files?: readonly string[];
 }
 
 /** What the user writes to answer in words, no answer until they say so. */
@@ -81,8 +83,8 @@ export const holdsDraft = (row: AskPanelRow): boolean =>
 
 export interface AskPanelModel {
   readonly rows: readonly AskPanelRow[];
-  /** The open ask's place in the rows; null once every one is picked or skipped. */
-  readonly current: number | null;
+  /** The open ask's place in the rows: the one opened, else the first left, else the first. */
+  readonly current: number;
   /**
    * The answers Send names and takes, in the order asked: those settled on, and the open field's
    * words once no other ask is left. Every way to send reads them here.
@@ -128,7 +130,7 @@ export function askPanelModel(
   });
   const opened = rows.findIndex((row) => row.version === state.opened);
   const firstLeft = rows.findIndex((row) => row.state === "left");
-  const current = opened >= 0 ? opened : firstLeft >= 0 ? firstLeft : null;
+  const current = opened >= 0 ? opened : Math.max(firstLeft, 0);
   return {
     rows,
     current,

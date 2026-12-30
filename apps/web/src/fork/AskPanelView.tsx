@@ -41,8 +41,10 @@ export interface AskPanelViewProps {
   readonly environmentId: EnvironmentId;
   readonly model: AskPanelModel;
   readonly folded: boolean;
-  /** Written before a choice's digit: the composer holds the keyboard, where a bare digit types. */
-  readonly digitPrefix: string;
+  /** The key held with a choice's digit in the composer, where a bare digit types. */
+  readonly digitModifier: string;
+  /** The composer holds the keyboard. */
+  readonly digitsModified: boolean;
   /** The message box holds something, which stays there when the answers go. */
   readonly hasMessage: boolean;
   readonly sendKeys: string;
@@ -74,7 +76,7 @@ export function AskPanelView(props: AskPanelViewProps) {
   const gt = useGT();
   const { model, folded } = props;
   const many = model.rows.length > 1;
-  const shown = model.rows[model.current ?? 0];
+  const shown = model.rows[model.current];
   if (shown === undefined) return null;
   const position = model.allSkipped
     ? many
@@ -280,7 +282,8 @@ function AskRow(props: {
 function ChoiceButton(props: {
   /** Counted from 1, and its number key. */
   readonly place: number;
-  readonly digitPrefix: string;
+  readonly digitModifier: string;
+  readonly digitsModified: boolean;
   readonly picked: boolean;
   readonly onPress: () => void;
   readonly expanded?: boolean;
@@ -301,8 +304,15 @@ function ChoiceButton(props: {
     >
       {place <= MAX_CHOICE_DIGIT || picked ? (
         <span className="shrink-0 whitespace-nowrap">
-          <Kbd>
-            {picked ? <CheckIcon aria-label={gt`Picked`} /> : `${props.digitPrefix}${place}`}
+          {/* As wide with the modifier as without: a press takes the focus from the composer, and
+              a row that reflowed then would put another choice under the pointer. */}
+          <Kbd className="inline-grid *:col-start-1 *:row-start-1 *:justify-self-center">
+            <span className="invisible">{`${props.digitModifier}${place}`}</span>
+            {picked ? (
+              <CheckIcon aria-label={gt`Picked`} />
+            ) : (
+              <span>{props.digitsModified ? `${props.digitModifier}${place}` : place}</span>
+            )}
           </Kbd>
         </span>
       ) : null}
@@ -358,7 +368,8 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
               // oxlint-disable-next-line react/no-array-index-key -- a choice is its place in the list; two can read alike
               key={index}
               place={index + 1}
-              digitPrefix={props.digitPrefix}
+              digitModifier={props.digitModifier}
+              digitsModified={props.digitsModified}
               picked={pick?.choice === index}
               onPress={() => props.onChoose(row, index)}
             >
@@ -375,7 +386,8 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           <ChoiceButton
             ref={wordsButton}
             place={ask.choices.length + 1}
-            digitPrefix={props.digitPrefix}
+            digitModifier={props.digitModifier}
+            digitsModified={props.digitsModified}
             picked={model.answers.some((answer) => answer.ask === ask && answer.inWords)}
             expanded={writing}
             onPress={() => {

@@ -47,6 +47,13 @@ describe("asks in the chat", () => {
     expect(model.answers.map(({ answer }) => answer)).toEqual(["No", "Hold until"]);
     expect(model.left).toBe(1);
     expect(askPanelModel([ship!, name!], { ...state, picks: {} }).answers).toEqual([]);
+    // With every one settled on and none opened, as after a reload, one is still there to change.
+    const settled = {
+      ...state,
+      picks: { "ship\nm1": pick, "name\nm1": pick },
+      writing: new Set<string>(),
+    };
+    expect(askPanelModel([ship!, name!], settled)).toMatchObject({ left: 0, current: 0 });
     expect(unsentPicks([ship!, name!], state, undefined, new Map())).toEqual([]);
     const changed = [{ ...name!, messageId: "m3" }];
     expect(unsentPicks(changed, state, new Set(["ship\nm1"]), new Map())).toEqual([

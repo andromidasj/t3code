@@ -153,7 +153,7 @@ export function ThreadAskPanel(props: {
     pickAsk(key, asks, row.ask, { answer: choice.label, choice: index });
     if (asks.length === 1 && !boxInUse(threadRef)) send();
   });
-  const current = model.current === null ? undefined : model.rows[model.current];
+  const current = model.rows[model.current];
   const choices = current?.ask.choices.length ?? 0;
   // The one after the choices answers in words.
   const digits =
@@ -228,7 +228,8 @@ export function ThreadAskPanel(props: {
         environmentId={threadRef.environmentId}
         model={model}
         folded={folded}
-        digitPrefix={composerFocused ? (mac ? "⌥" : "Alt+") : ""}
+        digitModifier={mac ? "⌥" : "Alt+"}
+        digitsModified={composerFocused}
         hasMessage={hasMessage}
         sendKeys={sendKeys}
         problem={state.problem}

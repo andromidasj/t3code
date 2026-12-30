@@ -1111,7 +1111,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    discardThreadDraft(threadRef);
+    discardThreadDraft(threadRef, hasAskDraft);
   };
 
   const gitCwd = thread.worktreePath ?? props.project?.workspaceRoot ?? null;

@@ -305,6 +305,7 @@ function TelemetryExportForm() {
           </p>
           <div className="flex shrink-0 gap-2">
             <Button
+              data-acts
               type="button"
               size="xs"
               variant="outline"

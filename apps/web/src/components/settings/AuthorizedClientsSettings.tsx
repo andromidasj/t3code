@@ -391,6 +391,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
             </DialogPopup>
           </Dialog>
           <Button
+            data-acts
             size="xs"
             variant="destructive-outline"
             disabled={!canRevoke || revokingPairingLinkId === pairingLink.id}

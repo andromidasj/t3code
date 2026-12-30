@@ -55,6 +55,7 @@ export default function ThreadGroupIconEditor(props: {
               </Label>
               {props.icon !== undefined ? (
                 <Button
+                  data-acts
                   type="button"
                   size="xs"
                   variant="ghost-destructive"

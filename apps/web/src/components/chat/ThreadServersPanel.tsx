@@ -263,6 +263,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                     <SharedTooltipTrigger
                       render={
                         <ThreadDetailsControl
+                          data-acts
                           size="icon-xs"
                           variant="ghost"
                           part="icon"
@@ -302,6 +303,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                     <SharedTooltipTrigger
                       render={
                         <ThreadDetailsControl
+                          data-acts
                           size="icon-xs"
                           variant="ghost"
                           part="icon"

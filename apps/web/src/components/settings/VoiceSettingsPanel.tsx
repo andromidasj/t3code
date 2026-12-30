@@ -352,6 +352,7 @@ function ModelCard(props: ModelCardProps) {
             <SharedTooltipTrigger
               render={
                 <Button
+                  data-acts
                   size="icon-sm"
                   variant="outline"
                   disabled={props.busy}
@@ -506,6 +507,7 @@ function DictionaryEditor(props: {
                 </Button>
               )}
               <Button
+                data-acts
                 type="button"
                 size="icon-xs"
                 variant="ghost-muted"

@@ -186,7 +186,13 @@ export function SourceControlAppSignInSettings({
         gt`Signed in`
       );
     action = (
-      <Button size="xs" variant="outline" disabled={!canSignIn} onClick={() => void signOut()}>
+      <Button
+        data-acts
+        size="xs"
+        variant="outline"
+        disabled={!canSignIn}
+        onClick={() => void signOut()}
+      >
         <T>Sign out</T>
       </Button>
     );

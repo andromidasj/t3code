@@ -413,6 +413,7 @@ export function ProviderInstanceDetail({
                   {programActions.length > 0 && onRemove ? <MenuSeparator /> : null}
                   {onRemove ? (
                     <MenuItem
+                      data-acts
                       variant="destructive"
                       disabled={removalDenial !== undefined}
                       onClick={onRemove.run}

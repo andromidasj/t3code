@@ -196,7 +196,7 @@ function TelemetryChangeDialog({
           <AlertDialogClose disabled={saving} render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button disabled={saving} onClick={confirm}>
+          <Button data-acts disabled={saving} onClick={confirm}>
             {tier === "off" ? gt`Turn off` : gt`Use ${{ level: m(TIER_LABELS[tier]) }}`}
           </Button>
         </AlertDialogFooter>

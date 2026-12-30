@@ -424,6 +424,7 @@ export function DevicePanel(props: {
                                   <TooltipTrigger
                                     render={
                                       <Button
+                                        data-acts
                                         variant="outline"
                                         size="icon-sm"
                                         disabled={
@@ -498,6 +499,7 @@ export function DevicePanel(props: {
                     </Button>
                     {stoppable.length > 0 ? (
                       <Button
+                        data-acts
                         variant="outline"
                         size="sm"
                         disabled={stoppable.every(isStopping)}
@@ -534,6 +536,7 @@ function DeviceNotice(props: { readonly onDismiss: () => void; readonly children
         {props.children}
       </div>
       <Button
+        data-acts
         size="icon-xs"
         variant="ghost"
         aria-label={gt`Dismiss device error`}
@@ -606,6 +609,7 @@ function DeviceDiscoveryWarning(props: {
           </PopoverPopup>
         </Popover>
         <Button
+          data-acts
           size="icon-micro"
           variant="ghost"
           aria-label={gt`Dismiss device warning for ${{ host: props.label }}`}

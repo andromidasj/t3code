@@ -256,6 +256,7 @@ export function MarkdownCodeBlock({
               label={gt`Run in terminal`}
               render={
                 <Button
+                  data-acts
                   type="button"
                   variant="ghost-muted"
                   size="icon-xs"

@@ -246,6 +246,7 @@ export function AssistantCitationCommentEditor({
         {confirmingDiscard ? (
           <div className="flex flex-wrap justify-end gap-2">
             <Button
+              data-acts
               variant="destructive-outline"
               size="xs"
               // Fork: the dictation may have grown long since the comment's question opened.
@@ -274,6 +275,7 @@ export function AssistantCitationCommentEditor({
               label={gt`Save to composer (${{ shortcut: saveShortcut }})`}
               render={
                 <Button
+                  data-acts
                   size="xs"
                   disabled={submitDisabled}
                   onPointerDown={(event) => event.preventDefault()}
@@ -303,6 +305,7 @@ export function AssistantCitationCommentEditor({
                 label={gt`Save and send (${{ shortcut: sendShortcut }})`}
                 render={
                   <Button
+                    data-acts
                     variant="outline"
                     size="xs"
                     disabled={submitDisabled}

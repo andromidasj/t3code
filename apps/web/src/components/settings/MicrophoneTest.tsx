@@ -205,6 +205,7 @@ export function MicrophoneTest({
   const control =
     phase === "recording" || phase === "starting" ? (
       <Button
+        data-acts
         size="sm"
         variant="outline"
         aria-label={gt`Stop recording`}
@@ -271,6 +272,7 @@ export function MicrophoneTest({
         >
           {panel}
           <Button
+            data-acts
             size="icon-sm"
             variant="ghost-muted"
             aria-label={phase === "ready" ? gt`Discard recording` : gt`Cancel microphone test`}

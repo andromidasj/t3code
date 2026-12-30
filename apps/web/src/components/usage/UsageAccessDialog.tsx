@@ -160,6 +160,7 @@ function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices 
   return (
     <>
       <Button
+        data-acts
         variant="outline"
         disabled={choices.saving}
         onClick={() => void choices.answer(false)}
@@ -167,6 +168,7 @@ function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices 
         <T>Don't allow</T>
       </Button>
       <Button
+        data-acts
         disabled={choices.saving || choices.noneSelected}
         onClick={() => void choices.answer(true)}
       >

@@ -1296,7 +1296,7 @@ function CodeOnlyNotice({
           ))}
         </MenuPopup>
       </Menu>
-      <Button size="icon-xs" variant="ghost" aria-label={gt`Dismiss`} onClick={onDismiss}>
+      <Button data-acts size="icon-xs" variant="ghost" aria-label={gt`Dismiss`} onClick={onDismiss}>
         <XIcon />
       </Button>
     </div>

@@ -227,7 +227,7 @@ function RemoveSecretProviderButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>
+      <Button data-acts size="xs" variant="ghost" onClick={() => setOpen(true)}>
         <T>Remove</T>
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
@@ -245,6 +245,7 @@ function RemoveSecretProviderButton({
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               variant="destructive"
               onClick={() => {
                 setOpen(false);

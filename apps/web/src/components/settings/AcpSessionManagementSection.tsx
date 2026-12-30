@@ -368,6 +368,7 @@ function InstanceSessionManagement(
           <div className="flex flex-wrap items-center gap-2">
             {canLogout ? (
               <Button
+                data-acts
                 type="button"
                 size="sm"
                 variant="outline"
@@ -458,6 +459,7 @@ function InstanceSessionManagement(
                       </Button>
                       {canDelete ? (
                         <Button
+                          data-acts
                           type="button"
                           size="xs"
                           variant="ghost-muted"

@@ -229,6 +229,7 @@ export function PullRequestReviewForm({
           </Select>
         ) : null}
         <Button
+          data-acts
           size="xs"
           disabled={
             speech.preparing ||

@@ -987,6 +987,7 @@ export function ServerBrowserSurface(props: {
         </span>
         {control?.canOperate ? (
           <Button
+            data-acts
             variant="outline"
             size="xs"
             disabled={control.controller === "another-viewer"}
@@ -1178,6 +1179,7 @@ export function ServerBrowserSurface(props: {
                 ) : null}
                 <div className="flex justify-end gap-2">
                   <Button
+                    data-acts
                     variant="outline"
                     size="sm"
                     onClick={() =>
@@ -1191,6 +1193,7 @@ export function ServerBrowserSurface(props: {
                     <T>Dismiss</T>
                   </Button>
                   <Button
+                    data-acts
                     size="sm"
                     onClick={() =>
                       send({

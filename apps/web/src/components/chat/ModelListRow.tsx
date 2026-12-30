@@ -141,6 +141,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         <SharedTooltipTrigger
           render={
             <Button
+              data-acts
               size="icon-xs"
               variant="ghost-muted"
               onClick={(event) => {

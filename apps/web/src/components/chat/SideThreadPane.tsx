@@ -422,6 +422,7 @@ export default function SideThreadPane(props: {
             side="bottom"
           />
           <Button
+            data-acts
             variant="ghost"
             size="icon-xs"
             aria-label={gt`Delete side chat`}
@@ -479,6 +480,7 @@ export default function SideThreadPane(props: {
                 <SharedTooltipTrigger
                   render={
                     <Button
+                      data-acts
                       variant="ghost-muted"
                       size="icon-xs"
                       aria-label={

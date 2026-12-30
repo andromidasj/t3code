@@ -120,7 +120,7 @@ export function RelayClientInstallDialog() {
             >
               <T>Cancel</T>
             </Button>
-            <DialogAction onClick={() => respondToRelayClientInstallConfirmation(true)}>
+            <DialogAction data-acts onClick={() => respondToRelayClientInstallConfirmation(true)}>
               <T>Download and install</T>
             </DialogAction>
           </DialogFooter>

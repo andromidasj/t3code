@@ -275,6 +275,7 @@ function TrackerRow({
                     />
                     {tracker.connected ? (
                       <Button
+                        data-acts
                         type="button"
                         size="icon-sm"
                         variant="ghost-destructive"

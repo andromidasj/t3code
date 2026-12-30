@@ -111,6 +111,7 @@ export function useThreadHandoffBannerItem(
         ? {
             actions: (
               <Button
+                data-acts
                 size="xs"
                 variant="ghost"
                 disabled={adopting}
@@ -154,6 +155,7 @@ export function useThreadHandoffBannerItem(
         description: gt`Sending a message keeps it here instead.`,
         actions: (
           <Button
+            data-acts
             size="xs"
             variant="ghost"
             disabled={cancelling || !canMove}

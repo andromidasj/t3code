@@ -218,6 +218,7 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
                 <T>Rename view…</T>
               </MenuItem>
               <MenuItem
+                data-acts
                 variant="destructive"
                 onClick={() => {
                   if (persist((current) => current.filter((view) => view.id !== selectedView.id)))

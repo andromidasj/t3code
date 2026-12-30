@@ -579,7 +579,7 @@ function ThemeImportBody({
               <Button variant="ghost" onClick={() => onClose()}>
                 <T>Cancel</T>
               </Button>
-              <Button disabled={!json.trim() || isReading} onClick={handleSubmit}>
+              <Button data-acts disabled={!json.trim() || isReading} onClick={handleSubmit}>
                 <PlusIcon />
                 <T>Add theme</T>
               </Button>

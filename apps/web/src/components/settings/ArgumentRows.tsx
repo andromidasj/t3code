@@ -100,6 +100,7 @@ export function ArgumentRows({
                 <SharedTooltipTrigger
                   render={
                     <Button
+                      data-acts
                       type="button"
                       size="icon-sm"
                       variant="ghost-destructive"

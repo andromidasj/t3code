@@ -97,6 +97,7 @@ export function ChatGptAccountPicker({
         <DialogFooter>
           {profiles.find((profile) => profile.id === selectedMethodId)?.canRemove ? (
             <Button
+              data-acts
               variant="ghost"
               disabled={disabled || !canRemove}
               onClick={() => onRemove(selectedMethodId)}

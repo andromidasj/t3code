@@ -374,6 +374,7 @@ export function SnapShotSetupDialog({
                   ) : null}
                   {step === "access" && helperBackend && helper?.status !== "not-installed" ? (
                     <Button
+                      data-acts
                       size="xs"
                       variant="ghost"
                       disabled={busy}
@@ -445,6 +446,7 @@ export function SnapShotSetupDialog({
               </Button>
             ) : (
               <PermissionContinueButton
+                data-acts
                 ready={macPermissionsReady}
                 busy={busy}
                 onClick={async () => {

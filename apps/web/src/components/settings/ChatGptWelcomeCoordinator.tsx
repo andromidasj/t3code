@@ -83,7 +83,7 @@ export function ChatGptWelcomeCoordinator() {
         </DialogHeader>
         <DialogFooter>
           <ChatGptUsageButton />
-          <Button onClick={dismiss}>
+          <Button data-acts onClick={dismiss}>
             <T>Continue</T>
           </Button>
         </DialogFooter>

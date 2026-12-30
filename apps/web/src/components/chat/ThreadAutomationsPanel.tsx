@@ -247,6 +247,7 @@ export function ThreadAutomationsPanel(props: {
               <SharedTooltipTrigger
                 render={
                   <ThreadDetailsControl
+                    data-acts
                     size="icon-xs"
                     variant="ghost"
                     part="icon"

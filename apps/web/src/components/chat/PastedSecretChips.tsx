@@ -178,6 +178,7 @@ function KeyDetails(props: PastedSecretChipsProps & { item: PastedKey; duplicate
       </p>
       <div className="flex flex-wrap justify-between gap-1">
         <Button
+          data-acts
           type="button"
           size="xs"
           variant="ghost-destructive"

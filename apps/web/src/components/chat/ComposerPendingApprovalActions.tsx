@@ -91,6 +91,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         const button = (
           <Button
             key={option.decision}
+            data-acts
             {...buttonProps}
             size="sm-multiline"
             variant={option.decision === "accept" ? "default" : "outline"}
@@ -119,6 +120,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
               const item = (
                 <MenuItem
                   key={option.decision}
+                  data-acts
                   disabled={disabled || isResponding || !canRespond}
                   aria-description={option.warning}
                   onClick={() => {

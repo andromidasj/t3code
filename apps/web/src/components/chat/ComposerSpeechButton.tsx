@@ -138,6 +138,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
     <SharedTooltipTrigger
       render={
         <Button
+          data-acts
           type="button"
           size={props.size === "compact" ? "icon-xs" : "icon-sm"}
           variant="ghost"
@@ -205,6 +206,7 @@ export function ComposerSpeechControls(
     <>
       {props.state.phase !== "post-processing" ? null : (
         <Button
+          data-acts
           type="button"
           size={props.size === "compact" ? "xs-pill" : "sm-pill"}
           variant="ghost"
@@ -367,6 +369,7 @@ export function ComposerSpeechNotice(props: {
           </span>
         </div>
         <Button
+          data-acts
           type="button"
           size="sm-pill"
           variant="ghost"

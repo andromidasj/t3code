@@ -142,6 +142,7 @@ export function PreviewChromeRow({
           <SharedTooltipTrigger
             render={
               <Button
+                data-acts
                 variant="ghost"
                 size="icon-xs"
                 onClick={refreshDisabled ? NOOP : loading ? onStopLoading : onRefresh}
@@ -256,6 +257,7 @@ export function PreviewChromeRow({
           <SharedTooltipTrigger
             render={
               <Button
+                data-acts
                 variant={recording ? "secondary" : "ghost"}
                 size="icon-xs"
                 onClick={(event) => onCapture(event.shiftKey)}

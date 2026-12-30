@@ -1139,6 +1139,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             <SharedTooltipTrigger
               render={
                 <ThreadDetailsControl
+                  data-acts
                   size="sm"
                   variant="ghost"
                   part="secondary"
@@ -1178,6 +1179,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             <SharedTooltipTrigger
               render={
                 <ThreadDetailsControl
+                  data-acts
                   size="icon-xs"
                   variant="ghost"
                   part="icon"
@@ -1270,7 +1272,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                       <MoreHorizontalIcon className="size-3.5" />
                     </MenuTrigger>
                     <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
-                      <MenuItem onClick={() => void detach()}>
+                      <MenuItem data-acts onClick={() => void detach()}>
                         <UnplugIcon className="size-3.5" />
                         <T>Disconnect agent session</T>
                       </MenuItem>

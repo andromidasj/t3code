@@ -2182,6 +2182,7 @@ function FilePreviewPanelContent({
             <T>The file changed on disk while you were editing. Saving replaces that change.</T>
           </span>
           <Button
+            data-acts
             size="xs"
             variant="outline"
             disabled={!canWriteFiles || file.isOverwriting}
@@ -2192,6 +2193,7 @@ function FilePreviewPanelContent({
             <T>Save</T>
           </Button>
           <Button
+            data-acts
             size="xs"
             variant="outline"
             disabled={file.isOverwriting}

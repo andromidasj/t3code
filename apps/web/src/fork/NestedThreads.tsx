@@ -606,6 +606,7 @@ export function HiddenParentRow(props: {
         <span className="min-w-0 flex-1 truncate">{title}</span>
         <span className="relative flex h-6 shrink-0 items-center justify-end gap-0.5">
           <button
+            data-acts
             type="button"
             data-testid="fork-hidden-parent-settle"
             aria-label={gt`Settle background threads of ${{ title }}`}

@@ -190,6 +190,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
               // A repository inside the project folder is there for as long as it is on disk.
               folder.discovered === true ? null : (
                 <Button
+                  data-acts
                   size="xs"
                   variant="ghost"
                   disabled={disabled}

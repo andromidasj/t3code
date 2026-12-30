@@ -88,7 +88,7 @@ export function SidebarThreadUndoNotice() {
           !summary && "opacity-0",
         )}
       >
-        <InlineButton className="min-w-0 shrink" onClick={undoLatestThreadAction}>
+        <InlineButton data-acts className="min-w-0 shrink" onClick={undoLatestThreadAction}>
           {/* The icon's negative margin cancels its width, so beside the label it sits in
               clipped space; once the label is too wide it wraps away and the icon shows. */}
           <span className="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden">

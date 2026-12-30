@@ -344,7 +344,7 @@ export function ResetCreditDialog({
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button disabled={disabled} onClick={onConfirm}>
+          <Button data-acts disabled={disabled} onClick={onConfirm}>
             <T>Use credit</T>
           </Button>
         </AlertDialogFooter>
@@ -384,6 +384,7 @@ export function ResetCredits({
           <span className="tabular-nums">{choice.summary}</span>
           {choice.availableCount > 0 ? (
             <Button
+              data-acts
               size="xs"
               variant="outline"
               disabled={busyKey !== null || !canManageProviders}

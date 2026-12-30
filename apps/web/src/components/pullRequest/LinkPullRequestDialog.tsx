@@ -274,6 +274,7 @@ function LinkPullRequestDialog({ open, threadRef, onOpenChange }: LinkPullReques
             <T>Cancel</T>
           </Button>
           <Button
+            data-acts
             type="button"
             size="sm"
             onClick={() => void submit()}

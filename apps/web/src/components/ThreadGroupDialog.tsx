@@ -376,6 +376,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
               <T>Cancel</T>
             </Button>
             <Button
+              data-acts
               type="submit"
               disabled={busy || (!removing && (groupName === null || icon === null))}
             >

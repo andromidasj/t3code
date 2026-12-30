@@ -257,6 +257,7 @@ function LocalSpeechModel({
             <SharedTooltipTrigger
               render={
                 <Button
+                  data-acts
                   size="icon-sm"
                   variant="outline"
                   disabled={!canManage || requesting}
@@ -361,6 +362,7 @@ function WordTimingRow({
           <SharedTooltipTrigger
             render={
               <Button
+                data-acts
                 size="icon-sm"
                 variant="outline"
                 disabled={!canManage || requesting}
@@ -1016,6 +1018,7 @@ export function ReadAloudSettingsSection() {
             }
             control={
               <Button
+                data-acts
                 size="sm"
                 variant="outline"
                 onClick={() =>

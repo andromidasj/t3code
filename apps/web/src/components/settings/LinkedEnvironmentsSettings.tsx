@@ -221,6 +221,7 @@ function LinkedEnvironmentRow({
         {canUnlink ? (
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
             <Button
+              data-acts
               size="xs"
               variant="destructive-outline"
               disabled={busy}

@@ -264,6 +264,7 @@ export function ReadAloudKeyDialog({
           {connected && canManage && saved && active && !remove && (
             <div className="sm:mr-auto">
               <Button
+                data-acts
                 type="button"
                 size="sm"
                 variant="ghost"
@@ -280,6 +281,7 @@ export function ReadAloudKeyDialog({
           {connected &&
             (remove ? (
               <Button
+                data-acts
                 type="button"
                 size="sm"
                 variant="destructive"

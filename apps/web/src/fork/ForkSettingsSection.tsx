@@ -383,6 +383,7 @@ function SidebarFilterPresetsControl(props: { presets: ReadonlyArray<SidebarFilt
             {gt`${plural({ count: preset.projectKeys.length }, { one: part`${{ count: preset.projectKeys.length }} project`, other: part`${{ count: preset.projectKeys.length }} projects` })}`}
           </span>
           <Button
+            data-acts
             size="icon-xs"
             variant="ghost"
             aria-label={gt`Delete view ${{ name: preset.name }}`}

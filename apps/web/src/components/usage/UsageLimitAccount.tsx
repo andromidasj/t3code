@@ -264,6 +264,7 @@ function SegmentPopover({
               <span className="tabular-nums">{choice.summary}</span>
               {choice.availableCount > 0 ? (
                 <Button
+                  data-acts
                   size="xs"
                   variant="outline"
                   disabled={redeem.busyKey !== null || !redeem.canManageProviders}

@@ -184,6 +184,7 @@ function AccountOverrideRow(props: {
         onChange={props.onChange}
       />
       <Button
+        data-acts
         size="icon-xs"
         variant="ghost-muted"
         disabled={props.disabled}

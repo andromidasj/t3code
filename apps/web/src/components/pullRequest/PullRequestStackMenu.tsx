@@ -269,7 +269,11 @@ export function PullRequestStackMenu({
             <>
               <MenuSeparator />
               {canMerge && !autoMergeArmed ? (
-                <MenuItem disabled={mergeDisabled} onClick={() => setConfirmation("merge")}>
+                <MenuItem
+                  data-acts
+                  disabled={mergeDisabled}
+                  onClick={() => setConfirmation("merge")}
+                >
                   <PullRequestGlyph.merged aria-hidden />
                   <T>
                     Merge stack (<Var>{mergeLayers.length}</Var>)
@@ -278,6 +282,7 @@ export function PullRequestStackMenu({
               ) : null}
               {canAutoMerge && !autoMergeArmed ? (
                 <MenuItem
+                  data-acts
                   disabled={mergeDisabled}
                   onClick={() => setConfirmation("enable-auto-merge")}
                 >
@@ -288,13 +293,14 @@ export function PullRequestStackMenu({
                 </MenuItem>
               ) : null}
               {autoMergeArmed && canCancelAutoMerge ? (
-                <MenuItem disabled={pending} onClick={() => void cancelAutoMerge()}>
+                <MenuItem data-acts disabled={pending} onClick={() => void cancelAutoMerge()}>
                   <XIcon aria-hidden />
                   <T>Cancel stack auto-merge</T>
                 </MenuItem>
               ) : null}
               {canRebase ? (
                 <MenuItem
+                  data-acts
                   disabled={rebaseDisabled}
                   onClick={() => setConfirmation("update-branch")}
                 >
@@ -316,6 +322,7 @@ export function PullRequestStackMenu({
           render={
             <span className="inline-flex">
               <Button
+                data-acts
                 variant="default"
                 size="xs"
                 disabled={mergeDisabled && !stale}
@@ -462,7 +469,7 @@ export function PullRequestStackMenu({
             <Button variant="outline" onClick={() => setConfirmation(null)}>
               <T>Cancel</T>
             </Button>
-            <Button onClick={() => void run()}>
+            <Button data-acts onClick={() => void run()}>
               {confirmation === "merge"
                 ? gt`Merge stack`
                 : confirmation === "enable-auto-merge"

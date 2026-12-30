@@ -165,6 +165,7 @@ export function goalNowItem(
         {controls.canResume ? (
           <>
             <InlineButton
+              data-acts
               onClick={() =>
                 void onSendCommand("/goal resume", resolve(msg("Failed to resume goal.")))
               }
@@ -175,6 +176,7 @@ export function goalNowItem(
           </>
         ) : null}
         <InlineButton
+          data-acts
           tone="muted"
           onClick={() => void onSendCommand("/goal clear", resolve(msg("Failed to clear goal.")))}
         >
@@ -219,7 +221,7 @@ export function runStopNowItem(input: {
           className="tabular-nums"
         />
         {unresponsive && input.canForceStop ? (
-          <InlineButton disabled={input.forceStopping} onClick={input.onForceStop}>
+          <InlineButton data-acts disabled={input.forceStopping} onClick={input.onForceStop}>
             {input.forceStopping ? <T>Force stopping...</T> : <T>Force stop</T>}
           </InlineButton>
         ) : null}
@@ -373,7 +375,7 @@ function backgroundWorkNowItem(
           lineLabel={forUser ? undefined : only?.task.label}
         />
         {input.showStop ? (
-          <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
+          <InlineButton data-acts disabled={input.stopDisabled} onClick={() => void input.onStop()}>
             {input.stopping ? (
               <T>Stopping...</T>
             ) : (
@@ -439,7 +441,13 @@ export function branchMismatchBannerItem(
       </span>
     ),
     actions: (
-      <Button size="xs" variant="ghost" disabled={input.restoreDisabled} onClick={input.onRestore}>
+      <Button
+        data-acts
+        size="xs"
+        variant="ghost"
+        disabled={input.restoreDisabled}
+        onClick={input.onRestore}
+      >
         {input.restoring ? <T>Restoring...</T> : <T>Restore branch</T>}
       </Button>
     ),

@@ -109,6 +109,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
           <SharedTooltipTrigger
             render={
               <Button
+                data-acts
                 type="button"
                 size="icon-sm-pill"
                 variant="ghost"
@@ -132,6 +133,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
         )}
         {state.phase === "post-processing" ? (
           <Button
+            data-acts
             type="button"
             size="sm-pill"
             variant="ghost"

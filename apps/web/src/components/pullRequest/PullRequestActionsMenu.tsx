@@ -327,7 +327,11 @@ export function PullRequestActionsMenu({
             </span>
           </span>
         </MenuItem>
-        <MenuItem disabled={handoff !== null || !canFixFindings} onClick={startFixFindings}>
+        <MenuItem
+          data-acts
+          disabled={handoff !== null || !canFixFindings}
+          onClick={startFixFindings}
+        >
           <HammerIcon className="size-3.5" />
           {handoff === "findings" ? gt`Preparing...` : handoffLabels.fixFindings}
         </MenuItem>
@@ -385,6 +389,7 @@ export function PullRequestActionsMenu({
           <>
             {showsDraftToggle ? (
               <MenuItem
+                data-acts
                 disabled={actionPending}
                 onClick={() => void perform(detail.isDraft ? "ready" : "draft")}
               >
@@ -398,6 +403,7 @@ export function PullRequestActionsMenu({
             ) : null}
             {showsMergeNow ? (
               <MenuItem
+                data-acts
                 closeOnClick={inlineConfirm.isArmed("merge")}
                 aria-label={inlineConfirm.isArmed("merge") ? gt`Confirm merge?` : gt`Merge now`}
                 disabled={actionPending}
@@ -408,12 +414,17 @@ export function PullRequestActionsMenu({
               </MenuItem>
             ) : null}
             {autoMergeArmed && can("disable-auto-merge") ? (
-              <MenuItem disabled={actionPending} onClick={() => void perform("disable-auto-merge")}>
+              <MenuItem
+                data-acts
+                disabled={actionPending}
+                onClick={() => void perform("disable-auto-merge")}
+              >
                 <PullRequestGlyph.merged className="size-3.5" />
                 {detail.mergeQueue ? <T>Remove from queue</T> : <T>Disable auto-merge</T>}
               </MenuItem>
             ) : showsAutoMerge ? (
               <MenuItem
+                data-acts
                 closeOnClick={inlineConfirm.isArmed("enable-auto-merge")}
                 aria-label={
                   inlineConfirm.isArmed("enable-auto-merge")
@@ -524,6 +535,7 @@ export function PullRequestActionsMenu({
           <>
             <MenuSeparator />
             <MenuItem
+              data-acts
               closeOnClick={inlineConfirm.isArmed("close")}
               aria-label={
                 inlineConfirm.isArmed("close")
@@ -557,7 +569,7 @@ export function PullRequestActionsMenu({
         ) : can("reopen") ? (
           <>
             <MenuSeparator />
-            <MenuItem disabled={actionPending} onClick={() => void perform("reopen")}>
+            <MenuItem data-acts disabled={actionPending} onClick={() => void perform("reopen")}>
               <PullRequestGlyph.reopen className="size-3.5" />
               <T>
                 Reopen{" "}
@@ -575,6 +587,7 @@ export function PullRequestActionsMenu({
           <>
             <MenuSeparator />
             <MenuItem
+              data-acts
               closeOnClick={inlineConfirm.isArmed("revert")}
               aria-label={
                 inlineConfirm.isArmed("revert") ? gt`Confirm revert?` : gt`Revert changes`
@@ -592,6 +605,7 @@ export function PullRequestActionsMenu({
           <>
             <MenuSeparator />
             <MenuItem
+              data-acts
               variant="destructive"
               disabled={actionPending || !environmentConnected}
               onClick={() => void confirmDeleteBranch()}

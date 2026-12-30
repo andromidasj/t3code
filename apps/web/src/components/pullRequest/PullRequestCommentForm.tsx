@@ -169,6 +169,7 @@ export function PullRequestCommentForm({
         <TextFieldSpeechControls speech={speech} disabled={locked} />
         {followUpAction === null ? null : (
           <Button
+            data-acts
             size="xs"
             variant={followUpAction === "close" ? "destructive-outline" : "outline"}
             disabled={submitDisabled}
@@ -203,6 +204,7 @@ export function PullRequestCommentForm({
           </Button>
         )}
         <Button
+          data-acts
           size="xs"
           variant="outline"
           disabled={submitDisabled}

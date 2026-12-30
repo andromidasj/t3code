@@ -61,6 +61,7 @@ function EnabledReadAloudButton({
       <TooltipTrigger
         render={
           <Button
+            data-acts
             type="button"
             size="xs"
             // The player above the composer shows what is being read; this only marks which reply.

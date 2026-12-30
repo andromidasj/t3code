@@ -461,12 +461,12 @@ function LinkRowImpl({
               <T context="verb, open a link">Open</T>
             </MenuItem>
             {onSetWatching !== null && open && (watching || canStartWatch) ? (
-              <MenuItem onClick={() => onSetWatching(link, !watching)}>
+              <MenuItem data-acts onClick={() => onSetWatching(link, !watching)}>
                 {watching ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
                 {watching ? gt`Stop watching` : gt`Watch for changes`}
               </MenuItem>
             ) : null}
-            <MenuItem onClick={() => onUnlink(link)}>
+            <MenuItem data-acts onClick={() => onUnlink(link)}>
               <PullRequestGlyph.unlink className="size-3.5" />
               {link.source === "stack" ? gt`Dismiss from thread` : gt`Unlink from thread`}
             </MenuItem>

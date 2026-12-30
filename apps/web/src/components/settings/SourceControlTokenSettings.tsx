@@ -163,6 +163,7 @@ export function SourceControlTokenSettings({
           <div className="flex shrink-0 gap-2">
             {isSaved ? (
               <Button
+                data-acts
                 size="xs"
                 variant="outline"
                 disabled={saving}

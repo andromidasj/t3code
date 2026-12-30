@@ -294,7 +294,12 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
           <Button variant="outline" onClick={close} disabled={pending}>
             <T>Cancel</T>
           </Button>
-          <Button type="submit" form="thread-workspace-form" disabled={pending || target === null}>
+          <Button
+            data-acts
+            type="submit"
+            form="thread-workspace-form"
+            disabled={pending || target === null}
+          >
             {pending ? <T>Saving…</T> : mode === "scratch" ? <T>Continue</T> : <T>Move thread</T>}
           </Button>
         </DialogFooter>

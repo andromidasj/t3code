@@ -57,6 +57,7 @@ export function VoiceDiscardDialogHost() {
             {state.recording ? <T>Keep recording</T> : <T>Keep it</T>}
           </AlertDialogClose>
           <AlertDialogAction
+            data-acts
             // An Enter still held from the button that opened this must not discard.
             onKeyDown={(event) => {
               if (event.repeat) event.preventDefault();

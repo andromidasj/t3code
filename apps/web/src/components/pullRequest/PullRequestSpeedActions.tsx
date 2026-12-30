@@ -117,6 +117,7 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
             key={action}
             render={
               <Button
+                data-acts
                 variant={action === "close" ? "destructive-outline" : "outline"}
                 size="xs"
                 disabled={!canWrite || busy}

@@ -426,6 +426,7 @@ function ThemeLibraryCard({
                   <SharedTooltipTrigger
                     render={
                       <Button
+                        data-acts
                         aria-label={
                           variantNavigation
                             ? gt`Remove themes from ${{ collectionLabel: variantNavigation.collectionLabel }}`
@@ -1036,6 +1037,7 @@ export function ThemeLibrary({
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               disabled={themeIdsToRemove.length === 0}
               variant="destructive"
               onClick={handleConfirmRemoveTheme}

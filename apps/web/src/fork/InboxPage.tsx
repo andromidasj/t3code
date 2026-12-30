@@ -1317,6 +1317,7 @@ function InboxAskActions(props: InboxAskRowProps) {
       {props.place === null || props.place === "needs" ? null : (
         <span className={cn("relative shrink-0 pr-3", !asleep && "invisible")}>
           <Button
+            data-acts
             size="xs"
             variant="outline"
             {...(asleep ? {} : { "aria-hidden": true, tabIndex: -1 })}

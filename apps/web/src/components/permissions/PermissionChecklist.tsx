@@ -34,7 +34,13 @@ export function PermissionChecklist({
               <T context="permission status">Allowed</T>
             </span>
           ) : (
-            <Button size="xs" variant="outline" disabled={busy} onClick={permission.onAllow}>
+            <Button
+              data-acts
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={permission.onAllow}
+            >
               <T context="verb, grant a permission">Allow</T>
             </Button>
           )}

@@ -420,6 +420,7 @@ export function QueuedRunsControl({
                       }
                     >
                       <Button
+                        data-acts
                         size="xs"
                         variant="ghost-muted"
                         disabled={item.runId === null || busyRunId !== null}
@@ -513,6 +514,7 @@ export function QueuedRunsControl({
                     <SharedTooltipTrigger
                       render={
                         <Button
+                          data-acts
                           size="icon-xs"
                           variant="ghost-muted"
                           aria-label={gt`Remove queued message`}

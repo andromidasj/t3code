@@ -901,6 +901,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
           </div>
           {onFixFinding && finding ? (
             <Button
+              data-acts
               size="xs"
               variant="ghost"
               className="shrink-0"
@@ -1219,6 +1220,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                     </button>
                     {onFixFinding && failing ? (
                       <Button
+                        data-acts
                         size="xs"
                         variant="ghost"
                         className="shrink-0"

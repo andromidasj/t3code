@@ -240,6 +240,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
           </AlertDescription>
           <AlertAction>
             <Button
+              data-acts
               aria-label={gt`Dismiss ${{ provider: providerName }} setup`}
               onClick={onDismiss}
               size="icon-xs"
@@ -305,6 +306,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
         </AlertDescription>
         <AlertAction>
           <Button
+            data-acts
             aria-label={
               status.status === "error"
                 ? gt`Dismiss ${{ provider: providerName }} provider error`

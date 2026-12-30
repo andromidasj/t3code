@@ -78,6 +78,7 @@ function PullRequestBaseFreshnessWarning({
           <span className="mt-2 flex flex-wrap items-center gap-1.5">
             {freshness.methods.map((method) => (
               <Button
+                data-acts
                 key={method}
                 size="xs"
                 variant="outline"

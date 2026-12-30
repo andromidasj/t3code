@@ -389,6 +389,7 @@ export function InboxClosedAskPanel(props: {
           }
         >
           <Button
+            data-acts
             size="xs"
             variant="ghost-muted"
             disabled={!canReopen || itemId === null}

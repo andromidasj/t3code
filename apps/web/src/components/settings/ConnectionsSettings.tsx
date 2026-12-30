@@ -1354,6 +1354,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   </span>
                 </AlertDialogClose>
                 <Button
+                  data-acts
                   variant="default"
                   onClick={handleConfirmDesktopServerExposureChange}
                   disabled={
@@ -1420,6 +1421,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 {pendingWslChange?.kind === "enable" ? (
                   <>
                     <Button
+                      data-acts
                       variant="outline"
                       onClick={() => handleConfirmEnableWsl("wsl-only")}
                       disabled={isUpdatingWslBackend || !canManageLocalBackend}
@@ -1434,6 +1436,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                       )}
                     </Button>
                     <Button
+                      data-acts
                       variant="default"
                       onClick={() => handleConfirmEnableWsl("both")}
                       disabled={isUpdatingWslBackend || !canManageLocalBackend}
@@ -1450,6 +1453,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   </>
                 ) : (
                   <Button
+                    data-acts
                     variant={
                       pendingWslChange?.kind === "disable" ||
                       (pendingWslChange?.kind === "wsl-only" && pendingWslChange.nextValue)
@@ -1506,6 +1510,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   <T>Cancel</T>
                 </AlertDialogClose>
                 <Button
+                  data-acts
                   variant="destructive"
                   onClick={() => void handleConfirmTailscaleServeDisable()}
                   disabled={isUpdatingTailscaleServe || !canManageLocalBackend}
@@ -1589,6 +1594,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   <T>Cancel</T>
                 </DialogClose>
                 <Button
+                  data-acts
                   onClick={() => void handleConfirmTailscaleServeSetup()}
                   disabled={isUpdatingTailscaleServe || !isTailscaleServePortValid}
                 >

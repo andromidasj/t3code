@@ -88,7 +88,7 @@ export function SettingsItemRow({
             <T>Edit</T>
           </MenuItem>
           {menuItems}
-          <MenuItem variant="destructive" onClick={onRemove}>
+          <MenuItem data-acts variant="destructive" onClick={onRemove}>
             <T>Remove</T>
           </MenuItem>
         </MenuPopup>
@@ -179,6 +179,7 @@ export function RemoveSettingsItemDialog({
             <T>Cancel</T>
           </Button>
           <Button
+            data-acts
             variant="destructive"
             aria-busy={removing}
             disabled={removing}

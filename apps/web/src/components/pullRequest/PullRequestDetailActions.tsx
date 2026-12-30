@@ -200,6 +200,7 @@ export function PullRequestResolveConflictsButton({
       render={
         <span className="inline-flex shrink-0">
           <Button
+            data-acts
             size="xs"
             variant="destructive-outline"
             disabled={handoff !== null || unavailable}
@@ -270,6 +271,7 @@ export function PullRequestPrimaryAction({
           render={
             <span className="inline-flex shrink-0">
               <Button
+                data-acts
                 size="xs"
                 variant="default"
                 disabled={actionPending}
@@ -294,6 +296,7 @@ export function PullRequestPrimaryAction({
           render={
             <span className="inline-flex shrink-0">
               <Button
+                data-acts
                 size="xs"
                 variant="default"
                 disabled={actionPending}
@@ -359,6 +362,7 @@ export function PullRequestPrimaryAction({
           render={
             <span className="inline-flex shrink-0">
               <Button
+                data-acts
                 size="xs"
                 variant="default"
                 disabled={actionPending}
@@ -436,6 +440,7 @@ export function PullRequestApproveWorkflowsButton({
       render={
         <span className="ml-auto inline-flex shrink-0">
           <Button
+            data-acts
             size="xs"
             variant="warning-outline"
             disabled={actionPending}
@@ -548,7 +553,7 @@ export function PullRequestApproveAction({
       <SharedTooltipTrigger
         render={
           <span className="inline-flex shrink-0">
-            <Button size="xs" variant={variant} onClick={onFinishReview}>
+            <Button data-acts size="xs" variant={variant} onClick={onFinishReview}>
               <MessageSquareIcon aria-hidden className="size-3.5" />
               <span className="@max-[30rem]/pr-header:sr-only">
                 <T>Finish review</T>
@@ -628,6 +633,7 @@ export function PullRequestApproveAction({
       render={
         <span className="inline-flex shrink-0">
           <Button
+            data-acts
             size="xs"
             variant={variant}
             disabled={pending}

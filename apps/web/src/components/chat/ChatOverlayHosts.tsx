@@ -186,6 +186,7 @@ export function BranchRestoreConfirmHost(props: {
             <T>Cancel</T>
           </AlertDialogClose>
           <Button
+            data-acts
             variant="default"
             disabled={!props.canWriteSourceControl}
             onClick={() => {
@@ -282,6 +283,7 @@ export function RevertConfirmHost(props: {
             <T>Cancel</T>
           </AlertDialogClose>
           <Button
+            data-acts
             variant="destructive-outline"
             disabled={fileRestore === null}
             onClick={() => confirm(true)}
@@ -292,7 +294,7 @@ export function RevertConfirmHost(props: {
               <T>Revert files too</T>
             )}
           </Button>
-          <Button onClick={() => confirm(false)}>
+          <Button data-acts onClick={() => confirm(false)}>
             <T>Revert and keep changes</T>
           </Button>
         </AlertDialogFooter>

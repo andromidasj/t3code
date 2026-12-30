@@ -472,6 +472,7 @@ function ToastBodyContent({
           {copyErrorText !== null ? <CopyErrorButton text={copyErrorText} /> : null}
           {additionalActions.map(({ id, props: { className, ...props } }) => (
             <Button
+              data-acts
               {...props}
               className={className}
               key={id}
@@ -482,6 +483,7 @@ function ToastBodyContent({
           ))}
           {secondaryActionProps ? (
             <Button
+              data-acts
               {...secondaryActionRest}
               className={secondaryActionClassName}
               size="xs"
@@ -492,6 +494,7 @@ function ToastBodyContent({
           {hasVisibleToastAction(actionProps) ? (
             <Toast.Action
               className={cn(buttonVariants({ size: "xs", variant: actionVariant }), "shrink-0")}
+              data-acts
               data-slot="toast-action"
             >
               {actionProps?.children}
@@ -764,6 +767,7 @@ function Toasts({ position }: { position: ToastPosition }) {
               />
               <div className={toastCornerDismissClass}>
                 <button
+                  data-acts
                   aria-label={gt`Dismiss notification`}
                   className={toastCornerOrbClass}
                   data-slot="toast-close"
@@ -871,6 +875,7 @@ function AnchoredToasts() {
                   <>
                     <div className={toastCornerDismissClass}>
                       <button
+                        data-acts
                         aria-label={gt`Dismiss notification`}
                         className={toastCornerOrbClass}
                         data-slot="toast-close"

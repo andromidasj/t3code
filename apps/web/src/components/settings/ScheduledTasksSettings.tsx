@@ -340,6 +340,7 @@ function WebhookFiltersField({
               />
             </div>
             <Button
+              data-acts
               variant="ghost"
               size="icon-sm"
               aria-label={gt`Remove filter ${{ number: index + 1 }}`}
@@ -1130,13 +1131,13 @@ function ScheduledTaskRow({
                   <T>Deliveries</T>
                 </MenuItem>
               ) : (
-                <MenuItem onClick={() => void act("run")}>
+                <MenuItem data-acts onClick={() => void act("run")}>
                   <PlayIcon />
                   <T>Run now</T>
                 </MenuItem>
               )}
               <MenuSeparator />
-              <MenuItem onClick={() => void act("delete")}>
+              <MenuItem data-acts onClick={() => void act("delete")}>
                 <Trash2Icon />
                 <T context="verb, delete the scheduled task">Delete</T>
               </MenuItem>
@@ -2674,6 +2675,7 @@ function ScheduledTaskEditorForm({
           <T>Cancel</T>
         </DialogClose>
         <Button
+          data-acts
           size="sm"
           disabled={
             !canOperate ||

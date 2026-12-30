@@ -387,6 +387,7 @@ function SpaceEditor({
           <ChevronRightIcon />
         </SharedTooltipTrigger>
         <Button
+          data-acts
           size="xs"
           variant="ghost-destructive"
           className="ml-auto"

@@ -146,6 +146,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
           ) : null}
           {onDismiss ? (
             <Button
+              data-acts
               variant="ghost"
               size="icon-xs"
               aria-label={gt`Dismiss error`}

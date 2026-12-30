@@ -233,6 +233,7 @@ export function PullRequestComposer({
           <div className="flex items-center gap-1">
             {mode === "review" && pendingComments.length > 0 ? (
               <Button
+                data-acts
                 size="icon-xs"
                 variant="ghost"
                 aria-label={gt`Discard pending line comments`}

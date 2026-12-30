@@ -369,6 +369,7 @@ function ProjectDetail({
       </div>
       {hasMultipleCheckouts ? (
         <Button
+          data-acts
           size="sm"
           variant="outline"
           disabled={!editableIds.has(member.environmentId)}
@@ -598,6 +599,7 @@ function ProjectDetail({
                 }
                 control={
                   <Button
+                    data-acts
                     size="sm"
                     variant="outline"
                     disabled={isOrganizing}
@@ -647,6 +649,7 @@ function ProjectDetail({
             }
             control={
               <Button
+                data-acts
                 size="sm"
                 variant="destructive-outline"
                 disabled={!canEditGroup}

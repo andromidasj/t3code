@@ -197,6 +197,7 @@ export function CaptureShortcutConfig({
           <div className="flex gap-2">
             {changed || preview.operation === "install" ? (
               <Button
+                data-acts
                 disabled={
                   actionBusy ||
                   (preview.operation === "install" && state.shortcutActionRegistered === false)
@@ -292,6 +293,7 @@ export function CaptureShortcutConfig({
               <T>Choose a different file…</T>
             </Button>
             <Button
+              data-acts
               size="sm"
               variant="ghost"
               disabled={actionBusy || !bridge}

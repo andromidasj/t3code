@@ -273,6 +273,7 @@ function Surface({
               </span>
               {canSave && onDelete !== undefined ? (
                 <Button
+                  data-acts
                   size="sm"
                   variant="ghost"
                   disabled={saving || deleting || offline}
@@ -298,7 +299,7 @@ function Surface({
           <span className="min-w-0 flex-1 text-muted-foreground">
             <T>The file changed on disk while you were editing. Saving replaces that change.</T>
           </span>
-          <Button size="xs" variant="outline" disabled={saving} onClick={adopt}>
+          <Button data-acts size="xs" variant="outline" disabled={saving} onClick={adopt}>
             <T>Load the file and drop my changes</T>
           </Button>
         </div>

@@ -85,6 +85,7 @@ function LabsNotice() {
       </AlertDescription>
       <AlertAction>
         <Button
+          data-acts
           aria-label={gt`Dismiss`}
           onClick={() => void updateClientSettings({ labsWarningAccepted: true })}
           size="icon-xs"

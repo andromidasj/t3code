@@ -396,6 +396,7 @@ export function ComposerAttachmentMediaRow({
                 )}
               >
                 <Button
+                  data-acts
                   variant="media-close"
                   size="icon-xs"
                   onClick={() => onRemoveImage(image.id)}
@@ -494,6 +495,7 @@ export function ComposerAttachmentMediaRow({
               </SharedTooltipTrigger>
             )}
             <Button
+              data-acts
               variant="media-close"
               size="icon-xs"
               className="absolute right-1 top-1"
@@ -601,6 +603,7 @@ export function ComposerAttachmentFileList({
               </SharedTooltipTrigger>
             ) : null}
             <Button
+              data-acts
               variant="ghost"
               size="icon-xs"
               onClick={() => onRemoveFile(file.id)}
@@ -814,6 +817,7 @@ export function ComposerQueuedAttachmentRow({
               </div>
             )}
             <Button
+              data-acts
               variant="media-close"
               size="icon-xs"
               className="absolute right-1 top-1"

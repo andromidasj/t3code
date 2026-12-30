@@ -227,6 +227,7 @@ export function ListFilterPills(props: ListFilterProps) {
             variant="outline"
             render={
               <button
+                data-acts
                 type="button"
                 aria-label={gt`Remove filter ${{ filter: pill.label }}`}
                 onClick={() => onChange({ ...filter, ...pill.remove })}

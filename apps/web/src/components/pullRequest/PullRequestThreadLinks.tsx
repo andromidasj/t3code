@@ -194,6 +194,7 @@ function EnabledPullRequestThreadLinks({
       ) : null}
       {display === "menu-item" ? (
         <MenuItem
+          data-acts
           disabled={pending}
           onClick={() => {
             if (currentThreadRef !== null) {

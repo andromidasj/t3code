@@ -895,6 +895,7 @@ function LinkDetails({
           ) : null}
           {canUnlink ? (
             <Button
+              data-acts
               size="xs"
               variant="destructive-outline"
               disabled={busy}

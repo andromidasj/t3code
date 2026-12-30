@@ -55,6 +55,7 @@ export function VoiceInputErrorPill(props: {
       <SharedTooltipTrigger
         render={
           <Button
+            data-acts
             type="button"
             size={compact ? "icon-xs-pill" : "icon-sm-pill"}
             variant="ghost"
@@ -88,6 +89,7 @@ export function VoiceInputErrorPill(props: {
       </SharedTooltipTrigger>
       {props.errorAction ? (
         <Button
+          data-acts
           type="button"
           size={compact ? "xs-pill" : "sm-pill"}
           variant="outline"

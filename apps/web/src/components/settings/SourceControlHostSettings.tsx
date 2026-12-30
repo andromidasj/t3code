@@ -62,6 +62,7 @@ export function SourceControlHostSettings({
       {hasSaved ? (
         <div className="flex justify-end pt-2">
           <Button
+            data-acts
             size="xs"
             variant="outline"
             onClick={() =>

@@ -160,6 +160,7 @@ function MicrophoneRow(props: {
         </Button>
         {props.onForget ? (
           <Button
+            data-acts
             type="button"
             size="icon-xs"
             variant="ghost-muted"

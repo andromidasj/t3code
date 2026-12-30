@@ -267,6 +267,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               <SharedTooltipTrigger
                 render={
                   <button
+                    data-acts
                     type="button"
                     aria-label={gt`Discard draft`}
                     onClick={handleDiscard}

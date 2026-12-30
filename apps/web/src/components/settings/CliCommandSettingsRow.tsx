@@ -107,6 +107,7 @@ export function CliCommandSettingsRow() {
             </Button>
           ) : null}
           <Button
+            data-acts
             size="sm"
             variant="outline"
             disabled={busy || (!installed && Boolean(state.shadowedBy))}

@@ -290,6 +290,7 @@ function SortableRouteRow({
         <SharedTooltipTrigger
           render={
             <Button
+              data-acts
               type="button"
               variant="ghost-muted"
               size="icon-xs"

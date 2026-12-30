@@ -154,6 +154,7 @@ function CheckoutWorktreeLayout({
           description={m(WORKTREE_LAYOUT_COMMAND_LABELS[command.kind])}
           control={
             <Button
+              data-acts
               size="xs"
               variant={command.approved ? "ghost" : "outline"}
               disabled={

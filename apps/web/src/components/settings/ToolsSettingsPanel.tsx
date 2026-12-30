@@ -345,6 +345,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
                 description={detail}
                 control={
                   <Button
+                    data-acts
                     size="sm"
                     variant="outline"
                     disabled={!canWriteSettings}
@@ -611,6 +612,7 @@ function RemoveMcpServer({
   return (
     <>
       <Button
+        data-acts
         variant={compact ? "ghost" : "outline"}
         size={compact ? "icon-sm" : "sm"}
         disabled={disabled}
@@ -644,6 +646,7 @@ function RemoveMcpServer({
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               variant="destructive"
               disabled={removing === "busy"}
               onClick={() => void remove()}
@@ -751,6 +754,7 @@ function McpGatewayServerRow({
   const signInControl =
     server.signIn === "signed-in" ? (
       <Button
+        data-acts
         variant="outline"
         size="sm"
         disabled={signingOut}

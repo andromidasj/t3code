@@ -180,6 +180,7 @@ function ThreadHandoffDialog({
             <T>Cancel</T>
           </Button>
           <Button
+            data-acts
             size="sm"
             onClick={() => {
               if (project.clone) project.clone(move);

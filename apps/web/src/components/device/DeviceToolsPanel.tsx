@@ -141,6 +141,7 @@ export function DeviceToolsPanel(props: {
           {foregroundApp ? (
             <div className="flex gap-1.5">
               <Button
+                data-acts
                 size="xs"
                 variant="outline"
                 disabled={disabled}
@@ -598,6 +599,7 @@ function PermissionsSection(props: {
           }}
         />
         <Button
+          data-acts
           size="xs"
           variant="outline"
           disabled={props.disabled || !resolvedAppId}
@@ -606,6 +608,7 @@ function PermissionsSection(props: {
           <T>Grant</T>
         </Button>
         <Button
+          data-acts
           size="xs"
           variant="outline"
           disabled={props.disabled || !resolvedAppId}

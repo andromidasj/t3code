@@ -149,6 +149,7 @@ export function PendingReviewCommentCard({
           <T>Pending. Sent when you submit the review</T>
         </span>
         <Button
+          data-acts
           size="icon-xs"
           variant="ghost"
           className="ml-auto"
@@ -410,6 +411,7 @@ export function ReviewThreadCard({
         ) : null}
         {onFix ? (
           <Button
+            data-acts
             size="compact"
             variant="ghost"
             className="ml-auto"
@@ -433,6 +435,7 @@ export function ReviewThreadCard({
         ) : null}
         {canResolve ? (
           <Button
+            data-acts
             size="compact"
             variant="ghost"
             className={onFix || onAddToChat ? undefined : "ml-auto"}
@@ -555,6 +558,7 @@ export function ReviewThreadCard({
                         <T>Cancel</T>
                       </Button>
                       <Button
+                        data-acts
                         size="xs"
                         disabled={
                           speech.preparing ||
@@ -570,7 +574,13 @@ export function ReviewThreadCard({
                 )}
               </SpeechTextField>
             ) : (
-              <Button size="xs" variant="ghost" className="mt-2" onClick={() => setReplying(true)}>
+              <Button
+                data-acts
+                size="xs"
+                variant="ghost"
+                className="mt-2"
+                onClick={() => setReplying(true)}
+              >
                 <T context="verb, button">Reply</T>
               </Button>
             )

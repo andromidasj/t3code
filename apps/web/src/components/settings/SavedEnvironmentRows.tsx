@@ -528,7 +528,7 @@ export function SavedBackendListRow({
             </MenuItem>
           ) : null}
           <MenuSeparator />
-          <MenuItem variant="destructive" onClick={() => onRemove(environment)}>
+          <MenuItem data-acts variant="destructive" onClick={() => onRemove(environment)}>
             {isRemoving ? gt`Removing…` : gt`Remove from this device…`}
           </MenuItem>
         </MenuPopup>

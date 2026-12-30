@@ -251,6 +251,7 @@ function RunJobNowButton(props: { environmentId: EnvironmentId; task: ScheduledT
   };
   return (
     <IconAction
+      data-acts
       label={
         task.gateScript
           ? gt`Run ${{ title: task.title }} now without checking the gate`

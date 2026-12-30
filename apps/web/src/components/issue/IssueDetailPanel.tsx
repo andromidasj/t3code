@@ -689,7 +689,7 @@ export function IssueDetailPanel({
           {otherStates.map((state) => {
             const presentation = issueStatePresentation(state);
             return (
-              <MenuItem key={state.name} onClick={() => void moveTo(state.name)}>
+              <MenuItem data-acts key={state.name} onClick={() => void moveTo(state.name)}>
                 <presentation.Icon
                   aria-hidden
                   className={cn("size-3.5 shrink-0", presentation.toneClassName)}

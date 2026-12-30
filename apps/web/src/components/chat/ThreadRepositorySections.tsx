@@ -199,6 +199,7 @@ const RepositorySection = memo(function RepositorySection(props: {
           ) : null}
           {props.removable ? (
             <ThreadDetailsControl
+              data-acts
               size="sm"
               variant="ghost"
               part="row"

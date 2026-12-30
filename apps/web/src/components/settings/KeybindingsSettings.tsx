@@ -345,6 +345,7 @@ function WhenExpressionRemoveButton({
         delay={200}
         render={
           <Button
+            data-acts
             type="button"
             variant="ghost"
             size="icon-sm"
@@ -1043,12 +1044,22 @@ function KeybindingRowMenu({
           </MenuItem>
         ) : null}
         {canUnassign ? (
-          <MenuItem variant="destructive" disabled={isSaving} onClick={() => onUnassign(row)}>
+          <MenuItem
+            data-acts
+            variant="destructive"
+            disabled={isSaving}
+            onClick={() => onUnassign(row)}
+          >
             {gt({ context: "verb, removes the key from a keyboard shortcut" })`Unassign`}
           </MenuItem>
         ) : null}
         {canRemove ? (
-          <MenuItem variant="destructive" disabled={isSaving} onClick={() => onRemove(row)}>
+          <MenuItem
+            data-acts
+            variant="destructive"
+            disabled={isSaving}
+            onClick={() => onRemove(row)}
+          >
             {gt({ context: "verb, removes a keybinding" })`Remove`}
           </MenuItem>
         ) : null}

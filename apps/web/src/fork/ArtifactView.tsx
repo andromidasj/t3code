@@ -480,7 +480,7 @@ function OlderVersion(props: {
         </Button>
         {props.onRestore === null ? null : (
           // Not disabled as it waits, which would drop the keyboard's focus.
-          <Button size="xs" aria-disabled={props.restoring} onClick={props.onRestore}>
+          <Button data-acts size="xs" aria-disabled={props.restoring} onClick={props.onRestore}>
             {props.restoring ? gt`Restoring…` : gt`Restore this version`}
           </Button>
         )}

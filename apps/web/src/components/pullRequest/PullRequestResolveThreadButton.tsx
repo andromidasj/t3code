@@ -57,6 +57,7 @@ export function PullRequestResolveThreadButton({
 
   return (
     <Button
+      data-acts
       size="xs"
       variant="ghost"
       className="shrink-0"

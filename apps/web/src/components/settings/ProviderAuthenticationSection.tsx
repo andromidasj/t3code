@@ -737,6 +737,7 @@ export function ProviderAccountMenu({
   ) {
     return (
       <Button
+        data-acts
         size="sm"
         variant="outline"
         disabled={switchLabel === null ? signOutDisabled : disabled}
@@ -768,7 +769,12 @@ export function ProviderAccountMenu({
         {onSignOut ? (
           <>
             <MenuSeparator />
-            <MenuItem variant="destructive" disabled={signOutDisabled} onClick={onSignOut}>
+            <MenuItem
+              data-acts
+              variant="destructive"
+              disabled={signOutDisabled}
+              onClick={onSignOut}
+            >
               {gt`Sign out`}
             </MenuItem>
           </>

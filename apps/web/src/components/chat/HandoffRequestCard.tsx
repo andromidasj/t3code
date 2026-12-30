@@ -258,6 +258,7 @@ function PendingHandoffRequest(props: {
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-1">
           <Button
+            data-acts
             type="button"
             disabled={
               disabled ||
@@ -278,6 +279,7 @@ function PendingHandoffRequest(props: {
             )}
           </Button>
           <Button
+            data-acts
             type="button"
             variant="ghost-muted"
             disabled={disabled}

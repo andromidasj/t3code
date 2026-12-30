@@ -19,6 +19,7 @@ export function ProcessSignalActions({
       <SharedTooltipTrigger
         render={
           <InlineButton
+            data-acts
             disabled={disabled}
             aria-label={gt`Send ${{ signal: "SIGINT" }}`}
             tone="muted"
@@ -38,6 +39,7 @@ export function ProcessSignalActions({
       <SharedTooltipTrigger
         render={
           <InlineButton
+            data-acts
             disabled={disabled}
             aria-label={gt`Send ${{ signal: "SIGKILL" }}`}
             tone="destructive"

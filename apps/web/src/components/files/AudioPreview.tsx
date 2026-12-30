@@ -294,6 +294,7 @@ function AudioChip(props: AudioPreviewProps) {
         </button>
         {remove && (
           <button
+            data-acts
             type="button"
             aria-label={gt`Discard recording`}
             className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-info/15"

@@ -204,7 +204,12 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
   // Inline errors would widen the actions column and crush the title.
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-      <InlineButton touchTarget="padded" disabled={pending} onClick={() => void toggle("resume")}>
+      <InlineButton
+        data-acts
+        touchTarget="padded"
+        disabled={pending}
+        onClick={() => void toggle("resume")}
+      >
         {pendingAction === "resume"
           ? gt`Saving...`
           : scheduled
@@ -214,6 +219,7 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
               : gt`Resume at reset`}
       </InlineButton>
       <InlineButton
+        data-acts
         touchTarget="padded"
         disabled={pending || (!snoozed && resetPassed)}
         onClick={() => void toggle("snooze")}

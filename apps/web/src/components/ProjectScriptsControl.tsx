@@ -213,6 +213,7 @@ export default function ProjectScriptsControl({
         );
         return (
           <MenuItem
+            data-acts
             key={script.id}
             className="group"
             disabled={!onRunScript}
@@ -281,6 +282,7 @@ export default function ProjectScriptsControl({
           <SharedTooltipTrigger
             render={
               <ThreadDetailsControl
+                data-acts
                 size="xs"
                 variant={isPanel ? "ghost" : "outline"}
                 part="primary"

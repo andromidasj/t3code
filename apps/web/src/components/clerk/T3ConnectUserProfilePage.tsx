@@ -119,6 +119,7 @@ function T3ConnectEnvironmentRow(props: {
                   <T>Cancel</T>
                 </Button>
                 <Button
+                  data-acts
                   size="sm"
                   variant="destructive"
                   disabled={props.mutationPending}

@@ -331,6 +331,7 @@ function UpdateEverythingDialogContent({
           <T>Cancel</T>
         </AlertDialogClose>
         <Button
+          data-acts
           disabled={disabledReason !== null || busy || hasNothingToUpdate}
           onClick={onConfirm}
         >

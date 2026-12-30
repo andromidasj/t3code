@@ -204,6 +204,7 @@ export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedT
       <UserIcon aria-hidden className="size-3.5" />
       <GuestShareStatus share={share} />
       <Button
+        data-acts
         size="xs"
         variant="ghost-muted"
         disabled={closing}
@@ -336,6 +337,7 @@ export function GuestPendingMessages({
             {canOperate ? (
               <div className="flex items-center gap-1 pe-1">
                 <Button
+                  data-acts
                   size="xs"
                   variant="ghost-muted"
                   disabled={busy}
@@ -345,6 +347,7 @@ export function GuestPendingMessages({
                   <T>Dismiss</T>
                 </Button>
                 <Button
+                  data-acts
                   size="xs"
                   disabled={busy}
                   aria-label={gt`Send message from ${{ guestName }}`}

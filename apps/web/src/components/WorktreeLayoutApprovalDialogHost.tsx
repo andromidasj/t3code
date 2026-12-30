@@ -77,6 +77,7 @@ export function WorktreeLayoutApprovalDialogHost() {
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               onClick={() => {
                 // The request whose commands this render shows, not whichever is pending by now.
                 if (request !== null) respondToWorktreeLayoutApproval(request.id, true);

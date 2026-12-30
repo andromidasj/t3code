@@ -263,7 +263,7 @@ export function CustomSnoozeDialog() {
             <Button type="button" variant="outline" onClick={() => finishCustomSnooze(null)}>
               <T>Cancel</T>
             </Button>
-            <Button type="submit">
+            <Button data-acts type="submit">
               <T context="verb">Snooze</T>
             </Button>
           </DialogFooter>

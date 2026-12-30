@@ -1542,6 +1542,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                   </MenuItem>
                   {builtIn ? null : (
                     <MenuItem
+                      data-acts
                       variant="destructive"
                       disabled={!settingsHydrated || !removalAvailable}
                       onClick={() => {
@@ -1608,6 +1609,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               variant="destructive"
               disabled={profileRemovalInFlight || !settingsHydrated || !removalAvailable}
               onClick={() => {
@@ -1645,6 +1647,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               variant="destructive"
               onClick={() => {
                 if (profilePendingClear)

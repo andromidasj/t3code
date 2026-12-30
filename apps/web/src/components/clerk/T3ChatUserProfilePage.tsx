@@ -116,6 +116,7 @@ export function T3ChatUserProfilePage() {
               </div>
               {link ? (
                 <Button
+                  data-acts
                   size="sm"
                   variant="destructive-outline"
                   disabled={pending !== null}

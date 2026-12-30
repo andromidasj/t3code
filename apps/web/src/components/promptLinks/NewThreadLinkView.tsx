@@ -369,6 +369,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       return (
         <LinkPage title={gt`This link is open`}>
           <Button
+            data-acts
             size="sm"
             variant="outline"
             onClick={() => {
@@ -441,6 +442,7 @@ function PullRequestLinkCheckout({
       description={gt`This puts the pull request's code in a new worktree and runs your project's setup script on it.`}
     >
       <Button
+        data-acts
         size="sm"
         disabled={handoff !== null}
         onClick={async () => {

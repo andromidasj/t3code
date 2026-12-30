@@ -99,11 +99,11 @@ export function ConfirmDialogHost() {
             <T>Cancel</T>
           </AlertDialogClose>
           {focusConfirm && confirmVariant === "default" ? (
-            <AlertDialogAction onClick={onConfirm}>
+            <AlertDialogAction data-acts onClick={onConfirm}>
               <T>Confirm</T>
             </AlertDialogAction>
           ) : (
-            <Button variant={confirmVariant} onClick={onConfirm}>
+            <Button data-acts variant={confirmVariant} onClick={onConfirm}>
               <T>Confirm</T>
             </Button>
           )}

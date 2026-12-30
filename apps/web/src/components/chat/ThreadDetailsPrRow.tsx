@@ -525,6 +525,7 @@ export function ThreadDetailsPrRow({
       <SharedTooltipTrigger
         render={
           <ThreadDetailsControl
+            data-acts
             type="button"
             variant="ghost"
             size="sm"
@@ -617,6 +618,7 @@ export function ThreadDetailsPrRow({
               <SharedTooltipTrigger
                 render={
                   <ThreadDetailsControl
+                    data-acts
                     type="button"
                     variant="ghost"
                     size="sm"
@@ -677,6 +679,7 @@ export function ThreadDetailsPrRow({
                 <T>Cancel</T>
               </AlertDialogClose>
               <Button
+                data-acts
                 size="sm"
                 disabled={actionPending}
                 onClick={() => {

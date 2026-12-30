@@ -292,6 +292,7 @@ function HostPressureAgentRow(props: {
       ) : null}
       {threadId !== null && forceStop.canForceStop ? (
         <InlineButton
+          data-acts
           tone="muted"
           disabled={forceStop.stoppingThreadId === threadId}
           onClick={() => void forceStop.forceStopThread(threadId)}

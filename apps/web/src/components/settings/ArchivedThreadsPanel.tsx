@@ -367,6 +367,7 @@ export function ArchivedThreadsPanel() {
                 key={action}
                 render={
                   <Button
+                    data-acts
                     type="button"
                     variant={action === "delete" ? "destructive-outline" : "outline"}
                     size="icon-sm"

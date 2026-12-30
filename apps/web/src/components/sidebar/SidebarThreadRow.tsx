@@ -528,6 +528,7 @@ function SnoozeMenuButton(props: {
           <MenuTrigger
             render={
               <button
+                data-acts
                 type="button"
                 aria-label={onDismissWoke ? gt`Woke from snooze` : gt`Snooze thread`}
                 onClick={(event) => event.stopPropagation()}
@@ -554,6 +555,7 @@ function SnoozeMenuButton(props: {
         {onDismissWoke ? (
           <>
             <MenuItem
+              data-acts
               onClick={(event) => {
                 event.stopPropagation();
                 onDismissWoke();
@@ -566,6 +568,7 @@ function SnoozeMenuButton(props: {
         ) : null}
         {presets.map((preset) => (
           <MenuItem
+            data-acts
             key={preset.id}
             onClick={(event) => {
               event.stopPropagation();
@@ -585,6 +588,7 @@ function SnoozeMenuButton(props: {
         ))}
         {presets.length > 0 ? <MenuSeparator /> : null}
         <MenuItem
+          data-acts
           onClick={async (event) => {
             event.stopPropagation();
             const choice = await requestCustomSnooze();
@@ -1544,6 +1548,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <SharedTooltipTrigger
         render={
           <button
+            data-acts
             type="button"
             aria-label={gt`Unpin thread`}
             onClick={handleUnpinClick}
@@ -2136,6 +2141,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 </span>
                 {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
                   <button
+                    data-acts
                     type="button"
                     aria-label={gt`Wake thread now`}
                     onClick={handleUnsnoozeClick}
@@ -2152,6 +2158,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     side="right"
                     render={
                       <button
+                        data-acts
                         type="button"
                         aria-label={gt`Un-settle thread`}
                         onClick={handleUnsettleClick}
@@ -2195,6 +2202,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         side="right"
                         render={
                           <button
+                            data-acts
                             type="button"
                             aria-label={gt`Settle thread`}
                             onClick={handleSettleClick}
@@ -2338,6 +2346,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <SharedTooltipTrigger
                         render={
                           <button
+                            data-acts
                             type="button"
                             aria-label={gt`Discard draft`}
                             onClick={handleDiscardDraftClick}
@@ -2368,6 +2377,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         side="right"
                         render={
                           <button
+                            data-acts
                             type="button"
                             aria-label={gt`Settle thread`}
                             onClick={handleSettleClick}

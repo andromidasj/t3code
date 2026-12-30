@@ -299,6 +299,7 @@ function BenchmarkHistory({
                     </dl>
                     {saved.some((entry) => entry.id === row.id) && (
                       <Button
+                        data-acts
                         size="xs"
                         variant="ghost"
                         onClick={() => remove(row.id)}

@@ -277,6 +277,7 @@ export function FileSelectionToolbar({
       </Button>
       {onComment ? (
         <Button
+          data-acts
           type="button"
           size="sm"
           variant="ghost"

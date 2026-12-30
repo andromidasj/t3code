@@ -161,6 +161,7 @@ function PendingLinkRequest(props: {
       {canAnswer ? (
         <div className="flex min-w-0 items-center justify-end gap-2">
           <Button
+            data-acts
             type="button"
             size="xs"
             variant="ghost-muted"
@@ -530,6 +531,7 @@ function LinkRequestDialog(props: {
             </Button>
           )}
           <Button
+            data-acts
             form={formId}
             type="submit"
             disabled={busy || (finishesHere ? !ready : !machineReady)}

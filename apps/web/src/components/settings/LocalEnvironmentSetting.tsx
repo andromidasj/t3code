@@ -89,6 +89,7 @@ export function LocalEnvironmentSetting() {
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               variant={enabled ? "destructive" : "default"}
               disabled={isUpdating}
               onClick={() => void applyChange()}

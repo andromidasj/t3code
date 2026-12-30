@@ -296,6 +296,7 @@ function SignInPage({
             </div>
             <div className="mt-2 flex justify-center text-sm [@media(max-height:30rem)]:mt-0.5">
               <InlineButton
+                data-acts
                 tone="muted"
                 onClick={() => {
                   attemptRef.current += 1;

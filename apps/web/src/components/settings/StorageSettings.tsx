@@ -562,6 +562,7 @@ function CleanupSection() {
           }
           control={
             <Button
+              data-acts
               variant="outline"
               size="sm"
               disabled={pending || !hasRules || !state.some((entry) => entry.allowed)}

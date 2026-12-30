@@ -106,6 +106,7 @@ export function ProviderWizardAuthenticationStep({
       </WizardPanel>
       <WizardFooter>
         <Button
+          data-acts
           size="sm"
           variant={done ? "default" : "outline"}
           disabled={active}

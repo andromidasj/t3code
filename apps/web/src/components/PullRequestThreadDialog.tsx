@@ -361,6 +361,7 @@ export function PullRequestThreadDialog({
             {gt`Cancel`}
           </Button>
           <Button
+            data-acts
             type="button"
             size="sm"
             variant="outline"
@@ -378,6 +379,7 @@ export function PullRequestThreadDialog({
               : gt({ context: "checkout in the main repo" })`Local`}
           </Button>
           <Button
+            data-acts
             type="button"
             size="sm"
             onClick={() => handleConfirm("worktree")}

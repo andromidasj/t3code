@@ -173,7 +173,7 @@ function ReclaimRow({
                 <AlertDialogClose render={<Button variant="outline" />}>
                   <T>Cancel</T>
                 </AlertDialogClose>
-                <Button onClick={() => void start()}>
+                <Button data-acts onClick={() => void start()}>
                   <T>Restart and reclaim</T>
                 </Button>
               </AlertDialogFooter>

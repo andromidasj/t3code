@@ -25,7 +25,7 @@ export function InboxMoveMenuItems(props: {
   const gt = useGT();
   const { place, onMove } = props;
   const wakeNow = isAsleep(place) ? (
-    <MenuItem onClick={() => onMove({ kind: "unpark" })}>
+    <MenuItem data-acts onClick={() => onMove({ kind: "unpark" })}>
       <SunIcon />
       {gt`Wake now`}
     </MenuItem>
@@ -67,16 +67,16 @@ export function InboxSnoozeTimes(props: {
   const snoozeTo = (time: InboxSnoozeChoice) => onMove({ kind: "snooze", time });
   return (
     <>
-      <MenuItem onClick={() => snoozeTo("laterToday")}>
+      <MenuItem data-acts onClick={() => snoozeTo("laterToday")}>
         {gt({ context: "snooze an ask for three hours" })`Later today`}
       </MenuItem>
-      <MenuItem onClick={() => snoozeTo("tomorrow")}>{gt`Tomorrow 9 AM`}</MenuItem>
-      <MenuItem onClick={() => snoozeTo("monday")}>{gt`Monday 9 AM`}</MenuItem>
-      <MenuItem onClick={() => snoozeTo("pick")}>{gt`Pick a date…`}</MenuItem>
+      <MenuItem data-acts onClick={() => snoozeTo("tomorrow")}>{gt`Tomorrow 9 AM`}</MenuItem>
+      <MenuItem data-acts onClick={() => snoozeTo("monday")}>{gt`Monday 9 AM`}</MenuItem>
+      <MenuItem data-acts onClick={() => snoozeTo("pick")}>{gt`Pick a date…`}</MenuItem>
       {place === "noWakeTime" ? null : (
         <>
           <MenuSeparator />
-          <MenuItem onClick={() => onMove({ kind: "park" })}>
+          <MenuItem data-acts onClick={() => onMove({ kind: "park" })}>
             {gt({ context: "snooze an ask until woken by hand" })`No wake time`}
           </MenuItem>
         </>

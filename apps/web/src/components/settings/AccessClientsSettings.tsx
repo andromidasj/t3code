@@ -190,6 +190,7 @@ export function AccessClientsSettings(props: {
             )}
             {revocable.length === 0 ? null : (
               <Button
+                data-acts
                 size="xs"
                 variant="destructive-outline"
                 onClick={() =>
@@ -695,6 +696,7 @@ function ClientDetails(props: {
       {revocation !== null && revocation.targets.length > 1 && !broadcasting ? (
         <DialogFooter>
           <Button
+            data-acts
             variant="destructive-outline"
             onClick={() => revokeOn(revocation, revocation.targets)}
           >
@@ -743,6 +745,7 @@ function PlaceRow(props: {
       <span className="shrink-0 text-xs text-muted-foreground">{props.state}</span>
       {props.onRevoke === undefined ? null : (
         <Button
+          data-acts
           size="xs"
           variant="destructive-outline"
           aria-label={gt`Revoke on ${{ environment: environment.label }}`}

@@ -180,11 +180,16 @@ function HostRequestWatcher({ accountId }: { readonly accountId: string }) {
             <Button variant="ghost" disabled={busy} onClick={mute}>
               <T>Not now</T>
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void run(request, "reject")}>
+            <Button
+              data-acts
+              variant="outline"
+              disabled={busy}
+              onClick={() => void run(request, "reject")}
+            >
               <T>Reject</T>
             </Button>
             {code ? (
-              <Button disabled={busy} onClick={() => void run(request, "approve")}>
+              <Button data-acts disabled={busy} onClick={() => void run(request, "approve")}>
                 <T>Add machine</T>
               </Button>
             ) : null}
@@ -239,6 +244,7 @@ export function T3ConnectHostRequests() {
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <Button
+                    data-acts
                     size="sm"
                     variant="ghost"
                     disabled={busy}
@@ -247,7 +253,12 @@ export function T3ConnectHostRequests() {
                     <T>Reject</T>
                   </Button>
                   {request.status === "pending" && code ? (
-                    <Button size="sm" disabled={busy} onClick={() => void run(request, "approve")}>
+                    <Button
+                      data-acts
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void run(request, "approve")}
+                    >
                       <T>Add machine</T>
                     </Button>
                   ) : null}

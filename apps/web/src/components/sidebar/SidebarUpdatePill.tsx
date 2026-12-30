@@ -269,7 +269,7 @@ function ManualUpdateNotice({
           <PopoverTitle>{title}</PopoverTitle>
           <p className="mt-2 text-sm text-muted-foreground">{messages(manualUpdateGuidance)}</p>
           <div className="mt-3 flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => dismiss(version)}>
+            <Button data-acts size="sm" variant="ghost" onClick={() => dismiss(version)}>
               <T>Dismiss</T>
             </Button>
             <Button
@@ -589,6 +589,7 @@ function SidebarUpdateControl() {
     } else {
       const updateButton = (
         <button
+          data-acts
           type="button"
           aria-label={
             idleTooltip?.detail ? gt`${{ tooltip }}: ${{ detail: idleTooltip.detail }}` : tooltip

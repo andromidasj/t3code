@@ -427,7 +427,7 @@ export function McpConsent({
         ) : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!canApprove} type="submit">
+          <Button data-acts disabled={!canApprove} type="submit">
             {pending === "approve"
               ? gt`Approving…`
               : approveLevel === null
@@ -435,6 +435,7 @@ export function McpConsent({
                 : gt`Approve ${{ level: messages(accessConfig[approveLevel].label) }}`}
           </Button>
           <Button
+            data-acts
             disabled={pending !== null}
             onClick={() => void decide("deny", details)}
             type="button"

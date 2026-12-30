@@ -143,6 +143,7 @@ export function CustomModelEditor({
       <SharedTooltipTrigger
         render={
           <Button
+            data-acts
             size="icon-xs"
             variant="ghost-muted"
             aria-label={gt`Remove choice`}
@@ -239,6 +240,7 @@ export function CustomModelEditor({
         <SharedTooltipTrigger
           render={
             <Button
+              data-acts
               size="icon-xs"
               variant="ghost-muted"
               aria-label={gt`Remove option ${{ number: index + 1 }}`}

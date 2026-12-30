@@ -326,6 +326,7 @@ function SnoozePresetList(props: {
                 </span>
               )}
               <Button
+                data-acts
                 variant="ghost-muted"
                 size="icon-sm"
                 aria-label={gt`Remove snooze option ${{ number: index + 1 }}`}

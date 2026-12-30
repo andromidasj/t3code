@@ -444,6 +444,7 @@ function CommandPaletteDialog(props: {
             : gt`Command palette`
       }
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
+      data-acts
       data-command-palette="true"
       data-palette-mode={props.mode}
       data-testid="command-palette"

@@ -160,6 +160,7 @@ export function SidebarUpdateCapsule({
         </span>
         {view.action !== null ? (
           <button
+            data-acts
             type="button"
             className={cn(
               "relative hidden shrink-0 cursor-pointer pr-3 pl-1.5 text-xs underline decoration-muted-foreground/60 underline-offset-3 hover:decoration-current transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none @min-[5rem]/sidebar-update:block",
@@ -199,7 +200,7 @@ export function SidebarUpdateCapsule({
               <span>
                 <T>This app</T>
               </span>
-              <Button size="xs" variant="outline" onClick={() => void onRestart()}>
+              <Button data-acts size="xs" variant="outline" onClick={() => void onRestart()}>
                 <T>Restart to update</T>
               </Button>
             </div>
@@ -231,11 +232,16 @@ export function SidebarUpdateCapsule({
           ))}
           {view.action !== null ? (
             <div className="mt-1 flex justify-end gap-1">
-              <Button size="xs" variant="outline" onClick={runAction}>
+              <Button data-acts size="xs" variant="outline" onClick={runAction}>
                 {actionLabel}
               </Button>
               {settled && failed && view.action !== "dismiss" ? (
-                <Button size="xs" variant="ghost" onClick={dismissSettledUpdateRunMachines}>
+                <Button
+                  data-acts
+                  size="xs"
+                  variant="ghost"
+                  onClick={dismissSettledUpdateRunMachines}
+                >
                   <T>Dismiss</T>
                 </Button>
               ) : null}

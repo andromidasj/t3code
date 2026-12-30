@@ -100,6 +100,7 @@ export function DiffCommentAnnotation({
         {onDelete ? (
           <span className="-my-1 -mr-1 flex shrink-0 opacity-0 transition-opacity group-hover/comment:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
             <Button
+              data-acts
               variant="ghost-muted"
               size="icon-xs"
               aria-label={gt`Delete comment`}
@@ -193,6 +194,7 @@ export function DiffCommentAnnotation({
         </Button>
         {secondaryAction ? (
           <Button
+            data-acts
             size="xs"
             variant="outline"
             disabled={
@@ -207,6 +209,7 @@ export function DiffCommentAnnotation({
           </Button>
         ) : null}
         <Button
+          data-acts
           size="xs"
           disabled={speech?.preparing || pending || (!speech?.blocksSubmission && !trimmedText)}
           onClick={() => submit(speech, onComment)}

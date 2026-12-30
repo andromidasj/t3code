@@ -984,7 +984,11 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                   <T>Next</T>
                 </Button>
               ) : (
-                <Button disabled={!canSubmitPublishRepository} onClick={submitPublishRepository}>
+                <Button
+                  data-acts
+                  disabled={!canSubmitPublishRepository}
+                  onClick={submitPublishRepository}
+                >
                   {publishRepositoryAction.isPending ? (
                     <>
                       <Spinner size="sm" aria-hidden />
@@ -1719,7 +1723,7 @@ function CheckoutGitActionsControl({
                 !gitActionMenuItems.some(
                   (item) => !item.disabled && item.label === quickAction.label,
                 ) ? (
-                  <MenuItem onClick={runQuickAction}>
+                  <MenuItem data-acts onClick={runQuickAction}>
                     <GitQuickActionIcon
                       quickAction={quickAction}
                       SourceControlIcon={SourceControlIcon}
@@ -1736,6 +1740,7 @@ function CheckoutGitActionsControl({
         : null}
       {!showActions && !actionsInMenu ? null : !isRepo ? (
         <ThreadDetailsControl
+          data-acts
           size="xs"
           variant="ghost"
           part="row"
@@ -1818,6 +1823,7 @@ function CheckoutGitActionsControl({
             <SharedTooltipTrigger
               render={
                 <ThreadDetailsControl
+                  data-acts
                   data-toolbar-control=""
                   variant="ghost"
                   size="xs"
@@ -2202,6 +2208,7 @@ function CheckoutGitActionsControl({
               <T>Cancel</T>
             </Button>
             <Button
+              data-acts
               variant="outline"
               size="sm"
               disabled={!canCreateFeatureBranch || noneSelected}
@@ -2210,6 +2217,7 @@ function CheckoutGitActionsControl({
               <T>Commit on new branch</T>
             </Button>
             <Button
+              data-acts
               size="sm"
               disabled={!canWriteSourceControl || noneSelected}
               onClick={() => void runDialogAction(false)}
@@ -2258,6 +2266,7 @@ function CheckoutGitActionsControl({
               <T>Abort</T>
             </Button>
             <Button
+              data-acts
               className="w-full max-w-full sm:w-auto"
               variant="outline"
               size="sm-multiline"
@@ -2267,6 +2276,7 @@ function CheckoutGitActionsControl({
               {pendingDefaultBranchActionCopy?.continueLabel ?? gt`Continue`}
             </Button>
             <Button
+              data-acts
               className="w-full max-w-full sm:w-auto"
               size="sm-multiline"
               onClick={() => continuePendingDefaultBranchAction(true)}

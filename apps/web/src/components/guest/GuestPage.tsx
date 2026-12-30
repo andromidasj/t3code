@@ -739,6 +739,7 @@ function GuestComposer({
                 </span>
               )}
               <Button
+                data-acts
                 size="icon-xs"
                 variant="ghost-muted"
                 aria-label={gt`Remove ${{ name: staged.file.name }}`}
@@ -798,6 +799,7 @@ function GuestComposer({
           </p>
         )}
         <button
+          data-acts
           type="submit"
           aria-label={gt({ context: "verb, sends the message" })`Send`}
           disabled={sending || (text.trim() === "" && files.length === 0)}

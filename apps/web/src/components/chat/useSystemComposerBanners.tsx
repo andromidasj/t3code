@@ -183,6 +183,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     const disconnectAction =
       canDisconnectActiveEnvironment && activeEnvironmentUnavailableState ? (
         <Button
+          data-acts
           size="xs"
           variant="ghost"
           disabled={disconnectingEnvironment}

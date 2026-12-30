@@ -267,6 +267,7 @@ export function GuideStop({
                   </div>
                 ) : (
                   <button
+                    data-acts
                     key={question}
                     type="button"
                     onClick={() => onAsk(question)}
@@ -304,7 +305,7 @@ export function GuideStop({
               <ArrowRightIcon aria-hidden />
             </Button>
           ) : onFinish !== null ? (
-            <Button onClick={onFinish}>
+            <Button data-acts onClick={onFinish}>
               <MessageSquareIcon aria-hidden />
               <T>Finish review</T>
             </Button>

@@ -394,7 +394,7 @@ export function DeviceSourcesSettings(props: {
         </MenuTrigger>
         <MenuPopup align="end">
           {extra}
-          <MenuItem variant="destructive" onClick={onRemove}>
+          <MenuItem data-acts variant="destructive" onClick={onRemove}>
             {gt({ context: "verb, removes a device source" })`Remove`}
           </MenuItem>
         </MenuPopup>

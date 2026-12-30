@@ -115,6 +115,7 @@ function ProjectList() {
           <SharedTooltipTrigger
             render={
               <Button
+                data-acts
                 size="icon-xs"
                 variant="ghost-destructive"
                 aria-label={gt`Remove ${{ name: scopedGroup.displayName }}`}

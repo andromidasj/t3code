@@ -672,7 +672,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
             <MenuItem onClick={() => onToggleEdit(model.slug)}>
               <T>Edit name and options</T>
             </MenuItem>
-            <MenuItem variant="destructive" onClick={() => void onRemove(model.slug)}>
+            <MenuItem data-acts variant="destructive" onClick={() => void onRemove(model.slug)}>
               {gt({ context: "verb, removes a custom model" })`Remove`}
             </MenuItem>
           </MenuPopup>
@@ -689,6 +689,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
         <SharedTooltipTrigger
           render={
             <Button
+              data-acts
               size="icon-xs"
               variant="ghost-muted"
               disabled={!canWritePreferences}

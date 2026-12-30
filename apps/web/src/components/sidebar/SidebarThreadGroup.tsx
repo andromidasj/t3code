@@ -535,12 +535,12 @@ export function SidebarThreadGroup(props: {
               {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}
             </MenuItem>
           ) : null}
-          <MenuItem disabled={!props.canSettle} onClick={props.onSettle}>
+          <MenuItem data-acts disabled={!props.canSettle} onClick={props.onSettle}>
             {settled ? <Undo2Icon /> : <CircleCheckIcon />}
             {settled ? <T>Reopen group</T> : <T>Settle group</T>}
           </MenuItem>
           {snoozed ? (
-            <MenuItem disabled={!props.canSettle} onClick={props.onWake}>
+            <MenuItem data-acts disabled={!props.canSettle} onClick={props.onWake}>
               <AlarmClockOffIcon />
               <T>Wake group</T>
             </MenuItem>
@@ -557,6 +557,7 @@ export function SidebarThreadGroup(props: {
               <MenuSubPopup>
                 {presets.map((preset) => (
                   <MenuItem
+                    data-acts
                     key={preset.id}
                     onClick={() => {
                       const choice = pickSnoozePreset(
@@ -575,6 +576,7 @@ export function SidebarThreadGroup(props: {
                 ))}
                 {presets.length ? <MenuSeparator /> : null}
                 <MenuItem
+                  data-acts
                   onClick={async () => {
                     const choice = await requestCustomSnooze();
                     if (choice) props.onSnooze(choice);

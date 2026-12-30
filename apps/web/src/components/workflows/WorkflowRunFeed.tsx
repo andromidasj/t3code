@@ -533,6 +533,7 @@ export function WorkflowRunFeed({
           <WorkflowStateWord node={node} />
           {ended ? null : (
             <Button
+              data-acts
               size="xs"
               variant="ghost-destructive"
               disabled={busy || !canCancel}
@@ -1923,7 +1924,7 @@ function WorkflowPauseCard({
           </>
         }
         action={
-          <Button size="compact" disabled={disabled} onClick={onResume}>
+          <Button data-acts size="compact" disabled={disabled} onClick={onResume}>
             <T>Resume</T>
           </Button>
         }
@@ -2053,6 +2054,7 @@ function WorkflowQuestionCard({
         {view.choices.map((choice, index) => (
           <div key={choice.value} className="flex flex-col items-start gap-1">
             <Button
+              data-acts
               size="sm"
               variant={index === 0 ? "default" : "outline"}
               disabled={busy || !canAnswer}

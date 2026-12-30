@@ -169,10 +169,11 @@ function PendingFeedbackRequest(props: {
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-1">
-          <Button type="button" disabled={disabled} onClick={() => void send("send")}>
+          <Button data-acts type="button" disabled={disabled} onClick={() => void send("send")}>
             <T>Send</T>
           </Button>
           <Button
+            data-acts
             type="button"
             variant="ghost-muted"
             disabled={disabled}

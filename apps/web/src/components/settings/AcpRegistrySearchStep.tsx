@@ -190,7 +190,7 @@ export function AcpRegistrySearchStep({
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>
           <MenuPopup align="end">
-            <MenuItem onClick={onLocalConfiguration}>
+            <MenuItem data-acts onClick={onLocalConfiguration}>
               <T>Run a local command</T>
             </MenuItem>
             <MenuItem onClick={onManualConfiguration}>

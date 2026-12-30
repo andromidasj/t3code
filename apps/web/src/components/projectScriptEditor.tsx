@@ -242,6 +242,7 @@ export function ProjectScriptEditorDialog({
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
+              data-acts
               variant="destructive"
               disabled={!canEditActions}
               onClick={() => {
@@ -631,6 +632,7 @@ function ProjectScriptEditorForm({
       <DialogFooter variant="bare">
         {isEditing && (
           <Button
+            data-acts
             type="button"
             variant="destructive-outline"
             className="mr-auto"

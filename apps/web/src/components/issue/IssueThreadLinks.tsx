@@ -165,6 +165,7 @@ export function IssueThreadLinks({
         <SharedTooltipTrigger
           render={
             <Button
+              data-acts
               ref={triggerRef}
               size="icon-xs"
               variant="ghost"

@@ -48,6 +48,7 @@ export function CommandPaletteSubmitButton(props: {
     <SharedTooltipTrigger
       render={
         <Button
+          data-acts
           id={props.id}
           variant="outline"
           size="xs"

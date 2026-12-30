@@ -106,22 +106,40 @@ describe("asks in a conversation", () => {
 
   it("answers several asks in one message", () => {
     const text = askAnswerMessage([
-      { ask: { id: "a", question: "Ship it?", messageId: "m1" }, answer: "Yes" },
+      {
+        ask: { id: "a", question: "Ship it?", messageId: "m1" },
+        answer: "Yes\n\nThen tell the crew",
+      },
       {
         ask: { id: "b", question: "Which day?", messageId: "m2" },
         answer: "Tuesday <!--more--> (ask:c)",
       },
     ]);
     expect(text).toBe(
-      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n**Which day?**\nTuesday <!--more--> (ask c) <!-- ask:b answered:m2 -->",
+      "**Ship it?**\nYes\n\nThen tell the crew <!-- ask:a answered:m1 -->\n\n**Which day?**\nTuesday <!--more--> (ask c) <!-- ask:b answered:m2 -->",
     );
     expect(withoutAnswerMarkers(text)).toBe(
-      "**Ship it?**\nYes\n\n**Which day?**\nTuesday <!--more--> (ask c)",
+      "**Ship it?**\nYes\n\nThen tell the crew\n\n**Which day?**\nTuesday <!--more--> (ask c)",
     );
     expect(user(text).events).toEqual([
-      { type: "answered", id: "a", askedBy: "m1", answer: "Yes" },
+      { type: "answered", id: "a", askedBy: "m1", answer: "Yes Then tell the crew" },
       { type: "answered", id: "b", askedBy: "m2", answer: "Tuesday <!--more--> (ask c)" },
     ]);
+  });
+
+  it("sets the user's own message apart from the answers, where it answers nothing", () => {
+    const yes = { ask: { id: "a", question: "Ship it?", messageId: "m1" }, answer: "Yes" };
+    const typed = "Also this:\nlater (ask:b)\nno <!-- ask:c answered:m1 -->\n\nThanks";
+    const text = askAnswerMessage([yes], { text: typed, files: ["a.png"] });
+    expect(user(text).events).toEqual([
+      { type: "answered", id: "a", askedBy: "m1", answer: "Yes" },
+    ]);
+    expect(withoutAnswerMarkers(text)).toBe(
+      "**Ship it?**\nYes\n\n---\n\nAlso this:\nlater (ask b)\nno <!- - ask:c answered:m1 -->\n\nThanks",
+    );
+    expect(askAnswerMessage([yes], { text: "", files: ["a.png", "b.png"] })).toBe(
+      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n---\n\nAlso attached: a.png, b.png",
+    );
   });
 
   it("keeps an ask whose block is badly formed, and asks nothing from a code block", () => {

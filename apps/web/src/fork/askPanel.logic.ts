@@ -12,7 +12,7 @@ export interface AskPick {
   readonly files?: readonly string[];
 }
 
-/** What the user writes to answer in words, no answer until they say so. */
+/** What the user writes to answer in words, an answer while its field is open. */
 export interface AskWords {
   readonly text: string;
   readonly question: string;
@@ -85,10 +85,7 @@ export interface AskPanelModel {
   readonly rows: readonly AskPanelRow[];
   /** The open ask's place in the rows: the one opened, else the first left, else the first. */
   readonly current: number;
-  /**
-   * The answers Send names and takes, in the order asked: those settled on, and the open field's
-   * words once no other ask is left. Every way to send reads them here.
-   */
+  /** The answers a send takes, in the order asked. Every way to send reads them here. */
   readonly answers: ReadonlyArray<
     AskAnswer & {
       readonly ask: ThreadAsk;
@@ -96,7 +93,7 @@ export interface AskPanelModel {
       readonly inWords: boolean;
     }
   >;
-  /** How many still want a pick or a skip. */
+  /** How many still want an answer or a skip. */
   readonly left: number;
   /** Every ask was left for later, which folds the panel until one is asked or it is opened. */
   readonly allSkipped: boolean;
@@ -113,11 +110,11 @@ export function askPanelModel(
     const writing = ask.choices.length === 0 || state.writing.has(version);
     const files = filesOf(version).length;
     const settled = state.picks[version] ?? null;
-    // What the open field holds is the answer to be, so a choice picked before waits behind it.
+    // What the open field holds is the answer, so a choice picked before waits behind it.
     const written = writing && (words.trim() !== "" || files > 0);
     const pick = settled !== null && settled.choice !== null && written ? null : settled;
-    const picked =
-      pick !== null && (pick.choice !== null || pick.answer.trim() !== "" || files > 0);
+    const skipped = state.skipped.has(version);
+    const answered = pick !== null && pick.choice !== null ? true : written && !skipped;
     return {
       ask,
       version,
@@ -125,34 +122,49 @@ export function askPanelModel(
       writing,
       words,
       files,
-      state: picked ? "picked" : state.skipped.has(version) ? "skipped" : "left",
+      state: answered ? "picked" : skipped ? "skipped" : "left",
     };
   });
   const opened = rows.findIndex((row) => row.version === state.opened);
   const firstLeft = rows.findIndex((row) => row.state === "left");
-  const current = opened >= 0 ? opened : Math.max(firstLeft, 0);
   return {
     rows,
-    current,
-    answers: rows.flatMap((row, index) => {
-      const { ask, pick } = row;
-      if (pick !== null && row.state === "picked") {
-        return [{ ask, answer: pick.answer, inWords: pick.choice === null }];
-      }
-      return index === current && hasWritten(row) && wordsSend(rows, row)
-        ? [{ ask, answer: row.words, inWords: true }]
-        : [];
+    current: opened >= 0 ? opened : Math.max(firstLeft, 0),
+    answers: rows.flatMap(({ ask, pick, state: rowState, words }) => {
+      if (rowState !== "picked") return [];
+      const chosen = pick !== null && pick.choice !== null;
+      return [{ ask, answer: chosen ? pick.answer : words, inWords: !chosen }];
     }),
     left: rows.filter((row) => row.state === "left").length,
     allSkipped: rows.length > 0 && rows.every((row) => row.state === "skipped"),
   };
 }
 
-/** Whether the words' own button is the one that sends: they count, and no other ask is left. */
-export const wordsSend = (rows: readonly AskPanelRow[], row: AskPanelRow) =>
-  row.writing &&
-  row.state !== "skipped" &&
-  !rows.some((other) => other !== row && other.state === "left");
+/** What the one Send of a thread with open asks takes, which its label says. */
+export interface AskSendPlan {
+  readonly answers: number;
+  readonly message: boolean;
+  /** The asks still open after it. */
+  readonly staysOpen: number;
+  /** The box holds a command, which works only as a message of its own: the answers wait. */
+  readonly alone: boolean;
+}
+
+/** A provider's or the app's command, not a path such as `/tmp/notes`. */
+export const isCommand = (text: string): boolean => /^\s*\/[^\s/]+(?:\s|$)/u.test(text);
+
+export function askSendPlan(
+  model: Pick<AskPanelModel, "answers" | "rows">,
+  box: { readonly message: boolean; readonly command: boolean },
+): AskSendPlan {
+  const alone = box.command && model.answers.length > 0;
+  const answers = alone ? 0 : model.answers.length;
+  return { answers, message: box.message, staysOpen: model.rows.length - answers, alone };
+}
+
+/** Whether Enter in the words of `row` goes on to another ask still without an answer. */
+export const goesOnFrom = (rows: readonly AskPanelRow[], row: AskPanelRow): boolean =>
+  rows.some((other) => other !== row && other.state === "left");
 
 /** Whether the panel shows its one line: folded by hand, or with every open ask left for later. */
 export function panelFolded(

@@ -75,7 +75,8 @@ import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
 import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
-import { askPanelListens, isAskSendKey } from "~/fork/askSendRegistry";
+import { hasAskToAnswer } from "~/fork/askPicks";
+import { isAskSendKey } from "~/fork/askSendKey";
 import { isChatsKey } from "~/fork/chatKeys";
 import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
@@ -3673,8 +3674,13 @@ export default function ChatView(props: ChatViewProps) {
         if (event.isComposing || event.keyCode === 229) return false;
         // Fork: a key for something beside the chat, or while it is hidden, sends nothing waiting.
         if (!isChatsKey(composerOverlayElement, event.target)) return false;
-        // Fork: while the ask panel names this key, it sends the panel's answers.
-        if (askPanelListens(activeThreadRef) && isAskSendKey(event, keybindings)) return false;
+        // Fork: while the thread asks something, this key is Send's, which takes the answers.
+        if (
+          forkAnswersRef !== null &&
+          hasAskToAnswer(forkAnswersRef) &&
+          isAskSendKey(event, keybindings)
+        )
+          return false;
         // Leave Ctrl+Enter to dictation submission on non-Mac platforms.
         if (
           (composerRef.current?.isVoiceInputActive() || hasPresentedActiveVoiceInput()) &&
@@ -3907,6 +3913,29 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  const sendDisabledReason = (messagesLoading: boolean) =>
+    !canOperateThread
+      ? gt`This connection cannot change threads.`
+      : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
+        threadHandoffSendBlockReason(activeThreadShell, messages) ??
+        (isEnvironmentChanging
+          ? gt`Preparing machine`
+          : isRevertingCheckpoint
+            ? gt`Rewinding conversation`
+            : feedbackUploading
+              ? gt`Sending feedback`
+              : threadLoadError !== null
+                ? gt`Could not load conversation`
+                : messagesLoading
+                  ? gt`Messages loading`
+                  : worktreeSetupBlocksSend
+                    ? gt`Preparing worktree`
+                    : projectCloneSendBlockReason));
+  // Fork: an approval, a provider's question and a queued message's edit come before the asks.
+  const forkAnswersRef =
+    pendingApprovals.length > 0 || pendingUserInputs.length > 0 || queuedRunEdit.isEditing
+      ? null
+      : forkAsksRef;
   const { onSend, captureDetachedSend, pinForkInboxSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
@@ -4793,21 +4822,10 @@ export default function ChatView(props: ChatViewProps) {
                         // Not the status pill's key beside it.
                         key={`asks:${routeThreadKey}`}
                         threadRef={forkAsksRef}
-                        blocked={
-                          pendingApprovals.length > 0 ||
-                          pendingUserInputs.length > 0 ||
-                          queuedRunEdit.isEditing
+                        blocked={forkAnswersRef === null}
+                        onSend={(next, event) =>
+                          composerRef.current?.sendWithAsks(next, event) === true
                         }
-                        settings={{
-                          runtimeMode,
-                          save: (createdAt) =>
-                            persistThreadSettingsForNextTurn({
-                              threadId: routeThreadRef.threadId,
-                              createdAt,
-                              runtimeMode,
-                              interactionMode: DEFAULT_INTERACTION_MODE,
-                            }),
-                        }}
                         onExplain={
                           sideChatDisabledReason === null && sideChat.available
                             ? (text, titleSeed) =>
@@ -4909,27 +4927,8 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 canResume={canResume && missingWorkspace === null}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
-                                sendDisabledReason={
-                                  !canOperateThread
-                                    ? gt`This connection cannot change threads.`
-                                    : ((missingWorkspace && !queuedRunEdit.isEditing
-                                        ? gt`Workspace folder missing`
-                                        : null) ??
-                                      threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                      (isEnvironmentChanging
-                                        ? gt`Preparing machine`
-                                        : isRevertingCheckpoint
-                                          ? gt`Rewinding conversation`
-                                          : feedbackUploading
-                                            ? gt`Sending feedback`
-                                            : threadLoadError !== null
-                                              ? gt`Could not load conversation`
-                                              : threadDetailLoading
-                                                ? gt`Messages loading`
-                                                : worktreeSetupBlocksSend
-                                                  ? gt`Preparing worktree`
-                                                  : projectCloneSendBlockReason))
-                                }
+                                sendDisabledReason={sendDisabledReason(threadDetailLoading)}
+                                askSendDisabledReason={sendDisabledReason(false)}
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 statusPillThreadKey={isDraftHeroState ? null : routeThreadKey}
                                 onFillPendingSecret={fillPendingSecretStable}
@@ -5006,7 +5005,7 @@ export default function ChatView(props: ChatViewProps) {
                                 threadOwesWork={threadOwesWorkStable}
                                 captureDetachedSend={captureDetachedSend}
                                 pinForkInboxSend={pinForkInboxSend}
-                                forkAsksRef={forkAsksRef}
+                                forkAsksRef={forkAnswersRef}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
                                 onPreviousActivePendingUserInputQuestion={

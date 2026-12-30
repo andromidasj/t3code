@@ -433,7 +433,7 @@ function withRestored<T>(
  */
 export function restoreComposerDraft(
   draftTarget: ScopedThreadRef | DraftId,
-  snapshot: ComposerSendSnapshot,
+  snapshot: Omit<ComposerSendSnapshot, "attachments" | "messageText">,
 ): ComposerImageAttachment[] {
   const store = useComposerDraftStore.getState();
   const current = store.getComposerDraft(draftTarget);

@@ -128,7 +128,7 @@ export const hasWords = (prompt: string) =>
   replaceComposerContextReferences(prompt, () => "").trim() !== "";
 
 /** A prompt as the reply field takes it, a chip read as its label, and the chips on their own. */
-function splitPrompt(prompt: string) {
+export function splitPrompt(prompt: string) {
   const chips = collectComposerContextReferences(prompt).map(({ source }) => source);
   const text = replaceComposerContextReferences(prompt, ({ label }) => label).trim();
   return { text, chips: chips.join(" ") };

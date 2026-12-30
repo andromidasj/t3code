@@ -5,9 +5,11 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CircleIcon,
+  CornerLeftUpIcon,
   MessageCircleQuestionIcon,
   MinusIcon,
   TextSearchIcon,
+  Undo2Icon,
   XIcon,
 } from "lucide-react";
 import { useRef, useState, type ReactNode, type Ref } from "react";
@@ -22,8 +24,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
 import {
-  hasWritten,
-  wordsSend,
+  goesOnFrom,
   type AskPanelModel,
   type AskPanelRow,
   type UnsentPick,
@@ -45,9 +46,10 @@ export interface AskPanelViewProps {
   readonly digitModifier: string;
   /** The composer holds the keyboard. */
   readonly digitsModified: boolean;
-  /** The message box holds something, which stays there when the answers go. */
+  /** The message box holds something, which can answer an ask instead. */
   readonly hasMessage: boolean;
-  readonly sendKeys: string;
+  /** The message moved to answer the open ask can go back. */
+  readonly hasMoved: boolean;
   /** Why the last answer didn't go out. */
   readonly problem: string | null;
   readonly onFold: (folded: boolean) => void;
@@ -57,14 +59,17 @@ export interface AskPanelViewProps {
   /** Back to the choices. */
   readonly onCloseWords: (row: AskPanelRow) => void;
   readonly onWords: (row: AskPanelRow, text: string) => void;
-  /** The words are finished; `sends` sends every answer now. */
-  readonly onWordsDone: (row: AskPanelRow, sends: boolean) => void;
+  /** The words are finished: on to the next ask. */
+  readonly onWordsDone: (row: AskPanelRow) => void;
+  readonly onUseMessage: (row: AskPanelRow) => void;
+  readonly onMessageBack: (row: AskPanelRow) => void;
   readonly onProblem: (problem: string | null) => void;
   readonly onSkip: (row: AskPanelRow) => void;
   readonly onShowInChat: (row: AskPanelRow) => void;
   /** Absent where side chats aren't available. */
   readonly onExplain: ((row: AskPanelRow) => void) | undefined;
-  readonly onSend: () => void;
+  /** What the message box's Send does; `next` goes on to the next thread after. */
+  readonly onSend: (next: boolean) => void;
 }
 
 /**
@@ -157,58 +162,13 @@ export function AskPanelView(props: AskPanelViewProps) {
             ) : null}
           </div>
         </ComposerBanner.Scroll>
-        <AskPanelFooter {...props} many={many} shown={shown} />
+        {props.problem === null ? null : (
+          <p role="alert" className="px-3 pb-2 text-destructive-foreground">
+            {props.problem}
+          </p>
+        )}
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
-  );
-}
-
-/** Says how many answers a press sends; a thread's only ask needs no count. */
-function useSendLabel() {
-  const gt = useGT();
-  return (count: number, many: boolean) =>
-    many
-      ? gt`${plural({ count }, { one: part`Send ${{ count }} answer`, other: part`Send ${{ count }} answers` })}`
-      : gt({ context: "send the answers" })`Send`;
-}
-
-function AskPanelFooter(
-  props: AskPanelViewProps & { readonly many: boolean; readonly shown: AskPanelRow },
-) {
-  const gt = useGT();
-  const sendLabel = useSendLabel();
-  const { model, many, hasMessage, problem } = props;
-  const count = model.answers.length;
-  const sends = count > 0 && !(hasWritten(props.shown) && wordsSend(model.rows, props.shown));
-  const staysBehind = hasMessage && count > 0;
-  if (!sends && !many && problem === null && !staysBehind) return null;
-  return (
-    <div className="flex min-h-8 items-center justify-end gap-3 ps-3 pe-2 pb-1">
-      <span
-        role={problem === null ? undefined : "alert"}
-        className={cn(
-          "min-w-0 flex-1",
-          problem === null ? "text-muted-foreground" : "text-destructive-foreground",
-        )}
-      >
-        {problem ??
-          (staysBehind
-            ? gt`The message you're writing stays in its box.`
-            : gt`Your answers go out together when you send them.`)}
-      </span>
-      {sends ? (
-        <Button
-          data-acts
-          size="xs"
-          variant={model.left === 0 ? "default" : "outline"}
-          onClick={props.onSend}
-          data-testid="ask-panel-send"
-        >
-          {sendLabel(count, many)}
-          <span className="font-normal opacity-70">{props.sendKeys}</span>
-        </Button>
-      ) : null}
-    </div>
   );
 }
 
@@ -227,10 +187,10 @@ function AskRow(props: {
   const gt = useGT();
   const { open } = props;
   const fileCount = useFileCountLabel();
-  const { ask, pick, state, version, files } = props.row;
+  const { ask, pick, state, version, files, words } = props.row;
   const note =
     state === "picked"
-      ? pick?.answer.trim() || fileCount(files)
+      ? (pick?.answer ?? words).trim() || fileCount(files)
       : state === "skipped"
         ? gt`Later`
         : null;
@@ -321,17 +281,27 @@ function ChoiceButton(props: {
   );
 }
 
+const showsWhole = (button: HTMLElement | null) => button?.scrollIntoView({ block: "nearest" });
+
 function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
   const gt = useGT();
-  const sendLabel = useSendLabel();
   const { row, model } = props;
   const { ask, pick, writing } = row;
   // Only a field the user just opened takes the keyboard, not one in a thread they come back to.
   const [turned, setTurned] = useState(false);
-  const sendsWords = wordsSend(model.rows, row);
-  // The way back to the choices takes the room of their labels.
-  const labels = writing ? "sr-only @lg:not-sr-only" : "sr-only @sm:not-sr-only";
-  const others = model.answers.filter((answer) => answer.ask !== ask).length;
+  const goesOn = goesOnFrom(model.rows, row);
+  const skipped = row.state === "skipped";
+  const offersMessage = props.hasMoved || props.hasMessage;
+  // The way back to the choices and the message's button take the room of the others' labels, so
+  // typing a message never wraps the row and moves the choices.
+  const labels = cn(
+    "sr-only",
+    offersMessage
+      ? model.rows.length === 1 && "@2xl:not-sr-only"
+      : writing
+        ? "@lg:not-sr-only"
+        : "@sm:not-sr-only",
+  );
   const wordsButton = useRef<HTMLButtonElement>(null);
   const wordsField = useRef<HTMLTextAreaElement>(null);
   const closeWords = () => {
@@ -408,18 +378,17 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           fieldRef={wordsField}
           autoFocus={turned}
           doneLabel={
-            sendsWords
-              ? sendLabel(others + 1, model.rows.length > 1)
-              : gt({ context: "go on to the next question" })`Next`
+            skipped
+              ? gt`Use this answer`
+              : goesOn
+                ? gt({ context: "go on to the next question" })`Next`
+                : null
           }
-          sends={sendsWords}
           onWords={(text) => props.onWords(row, text)}
           onAttach={() => props.onOpenWords(row)}
-          onDone={() => props.onWordsDone(row, sendsWords)}
-          onSendKey={() => {
-            if (model.answers.length > 0) props.onSend();
-            else props.onWordsDone(row, false);
-          }}
+          onDone={() => props.onWordsDone(row)}
+          onEnter={() => (goesOn || skipped ? props.onWordsDone(row) : props.onSend(false))}
+          onSendKey={() => props.onSend(true)}
           onClose={ask.choices.length === 0 ? undefined : closeWords}
           onProblem={props.onProblem}
         />
@@ -428,7 +397,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
         {writing && ask.choices.length > 0 ? (
           <Button size="xs" variant="ghost-muted" onClick={closeWords}>
             <ArrowLeftIcon aria-hidden />
-            {gt`Back to choices`}
+            <span className={cn(offersMessage && labels)}>{gt`Back to choices`}</span>
           </Button>
         ) : null}
         <Button size="xs" variant="ghost-muted" onClick={() => props.onShowInChat(row)}>
@@ -448,6 +417,35 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
         <Button data-acts size="xs" variant="ghost-muted" onClick={() => props.onSkip(row)}>
           {gt({ context: "leave this question open and go on" })`Skip for now`}
         </Button>
+        {props.hasMoved ? (
+          <Button
+            data-acts
+            size="xs"
+            variant="outline"
+            // The moved message can push it out of the panel's view.
+            ref={showsWhole}
+            data-testid="ask-message-back"
+            onClick={() => props.onMessageBack(row)}
+          >
+            <Undo2Icon aria-hidden />
+            {gt`Put my message back`}
+          </Button>
+        ) : props.hasMessage ? (
+          <Button
+            data-acts
+            size="xs"
+            variant="outline"
+            data-testid="ask-use-message"
+            onClick={() => {
+              setTurned(true);
+              props.onUseMessage(row);
+              wordsField.current?.focus();
+            }}
+          >
+            <CornerLeftUpIcon aria-hidden />
+            {gt`Answer with my message`}
+          </Button>
+        ) : null}
       </div>
     </div>
   );

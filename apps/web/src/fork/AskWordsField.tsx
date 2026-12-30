@@ -20,12 +20,14 @@ export function AskWordsField(props: {
   readonly row: AskPanelRow;
   readonly fieldRef: Ref<HTMLTextAreaElement>;
   readonly autoFocus: boolean;
-  readonly doneLabel: string;
-  readonly sends: boolean;
+  /** The field's own button, which sends nothing; null where only Send is left. */
+  readonly doneLabel: string | null;
   readonly onWords: (text: string) => void;
   readonly onAttach: () => void;
   readonly onDone: () => void;
-  /** The send-and-next key, which does what the panel's button beside its name says. */
+  /** Enter goes on to the next ask, or does what the message box's Send does. */
+  readonly onEnter: () => void;
+  /** The send-and-next key. */
   readonly onSendKey: () => void;
   /** Back to the choices; absent without any. */
   readonly onClose: (() => void) | undefined;
@@ -106,18 +108,15 @@ export function AskWordsField(props: {
             event.stopPropagation();
             if (event.repeat) return;
             if (sends) props.onSendKey();
-            else if (hasWritten(row)) props.onDone();
+            else props.onEnter();
           }}
         />
         {attached.button}
-        <Button
-          type="submit"
-          size="sm"
-          variant={props.sends ? "default" : "outline"}
-          disabled={!hasWritten(row)}
-        >
-          {props.doneLabel}
-        </Button>
+        {props.doneLabel === null ? null : (
+          <Button type="submit" size="sm" variant="outline" disabled={!hasWritten(row)}>
+            {props.doneLabel}
+          </Button>
+        )}
       </div>
     </form>
   );

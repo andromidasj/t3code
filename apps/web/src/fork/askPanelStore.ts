@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { msg } from "gt-react";
 import { create } from "zustand";
 
 import {
@@ -19,9 +20,11 @@ import { discardAskFiles, readAskFiles, releaseAskFiles, type Discarded } from "
 import { onEnvironmentRemoved } from "./environmentRemoved";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { readAsksToAnswer, readHeldAsks, threadAskCache } from "./threadAskStore";
-import { askOutcomes, askVersion, openAsks, type ThreadAsk } from "./threadAsks.logic";
+import { askOutcomes, askVersion, isReadBy, openAsks, type ThreadAsk } from "./threadAsks.logic";
 
 const SAVED_PREFIX = "t3code:fork:ask-drafts:1:";
+
+const FILE_LOST = msg("A file beside your answer wasn't kept. Add it again before you send.");
 
 const fileRevisions = (key: string) => (version: string) =>
   readAskFiles(key, version).map(({ revision }) => revision);
@@ -42,15 +45,10 @@ function spentDrafts(key: string, state: AskPanelState): readonly string[] {
   if (log === null) return [];
   const outcomes = askOutcomes(log);
   const unsent = unsentPicks(openAsks(log), state, undefined, outcomes, fileRevisions(key));
-  /** Until its bot says something after it, a message can be taken back, or stopped unread. */
-  const isRead = (messageId: string) =>
-    log
-      .slice(log.findIndex((entry) => entry.messageId === messageId) + 1)
-      .some((entry) => entry.askedFrom === undefined && entry.queued === undefined);
   return askDrafts(state).filter((version) => {
     const outcome = outcomes.get(version);
     if (outcome === undefined || outcome.state === "open") return false;
-    if (outcome.state === "answered" && !isRead(outcome.messageId)) return false;
+    if (outcome.state === "answered" && !isReadBy(log, outcome.messageId)) return false;
     return unsent.every((pick) => pick.version !== version);
   });
 }
@@ -104,6 +102,7 @@ function readSaved(): Readonly<Record<string, AskPanelState>> {
       words: words === undefined ? state.words : { ...state.words, [version]: words },
       tried: tried === undefined ? state.tried : { ...state.tried, [version]: tried },
       writing: writing === true ? new Set(state.writing).add(version) : state.writing,
+      problem: whole ? state.problem : FILE_LOST,
     };
   }
   return states;
@@ -176,6 +175,10 @@ const read = (key: string) => useAskPanelStore.getState()[key] ?? NEW_ASK_PANEL;
 
 export const readAskWords = (key: string, version: string): string =>
   read(key).words[version]?.text ?? "";
+
+/** What the panel keeps to answer one ask. */
+export const readAskDraft = (key: string, version: string): SavedDraft =>
+  draftOf(read(key), version);
 
 const patch = (key: string, change: Partial<AskPanelState>) =>
   useAskPanelStore.setState((all) => ({
@@ -309,6 +312,19 @@ export function writeAsk(key: string, ask: ThreadAsk, text: string): void {
     words: { ...words, [version]: { text, question: ask.question } },
     writing: new Set(writing).add(version),
     skipped: without(skipped, version),
+    opened: version,
+  });
+}
+
+/** Puts back what readAskDraft read. */
+export function putAskDraft(key: string, version: string, draft: SavedDraft): void {
+  const { picks, words, writing } = read(key);
+  const put = <T>(record: Readonly<Record<string, T>>, value: T | undefined) =>
+    value === undefined ? omit(record, [version]) : { ...record, [version]: value };
+  patch(key, {
+    picks: put(picks, draft.pick),
+    words: put(words, draft.words),
+    writing: draft.writing ? new Set(writing).add(version) : without(writing, version),
     opened: version,
   });
 }

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 import { use, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
@@ -11,36 +12,19 @@ import {
   subscribeToDocumentFocus,
 } from "~/components/chat/ComposerPendingUserInputPanel";
 import { isSideChatShortcutTarget } from "~/components/chat/useChatShortcuts";
-import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
-import { countPreparingComposerImages } from "~/components/chat/preparingComposerImages";
-import {
-  composerDraftHasUserContent,
-  composerTargetKey,
-  useComposerDraftStore,
-} from "~/composerDraftStore";
+import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { shortcutLabelForCommand } from "~/keybindings";
-import { planAdvanceToNextThread } from "~/advanceToNextThread";
 import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
-import { hasActiveVoiceInput } from "~/speech/voiceInputSession";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { askExplainPrompt } from "./askChat.logic";
-import { useAskFileRevisions } from "./askFiles";
+import { boxInUse, moveMessageBack, moveMessageToAsk, useMovedMessage } from "./askFromMessage";
 import { AskPanelView, SendingAnswers, UnsentAnswers } from "./AskPanelView";
+import { hasWritten, unsentPicks, type AskPanelRow } from "./askPanel.logic";
 import {
-  askDrafts,
-  askPanelModel,
-  hasWritten,
-  NEW_ASK_PANEL,
-  unsentPicks,
-  type AskPanelRow,
-} from "./askPanel.logic";
-import {
-  askPanelKey,
   closeWords,
   dropUnsent,
   foldAsks,
@@ -49,33 +33,25 @@ import {
   pickAsk,
   setAskProblem,
   skipAsk,
-  useAskPanelStore,
   writeAsk,
 } from "./askPanelStore";
-import { isAskSendKey, registerAskPanel } from "./askSendRegistry";
+import { isAskSendKey } from "./askSendKey";
 import { isChatsKey, MAX_CHOICE_DIGIT, numberPicks } from "./chatKeys";
-import { useAskOutcomes, useOpenAsks, useSendingAsksStore } from "./threadAskStore";
-import { askVersion, type ThreadAsk } from "./threadAsks.logic";
-import { useSendAskPicks, type AskTurnSettings } from "./useSendAskPicks";
+import { useAskOutcomes } from "./threadAskStore";
+import { useAskPanel } from "./useAskPanel";
 
-const NO_ASKS: readonly ThreadAsk[] = [];
 const QUOTE_LENGTH = 500;
 
-/** Whether the message box holds something, or something is on its way into it. */
-function boxInUse(ref: ScopedThreadRef): boolean {
-  const target = composerTargetKey(ref);
-  return (
-    composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(ref)) ||
-    countPreparingComposerImages(target) > 0 ||
-    pendingDraftWork.has(target) ||
-    hasActiveVoiceInput(target)
-  );
-}
+/** Whether the focus is on nothing that has an Enter of its own, or on a choice already picked. */
+const sendsOnEnter = (target: EventTarget | null) =>
+  target instanceof Element &&
+  (target === target.ownerDocument.body ||
+    target.closest('[data-ask-choice][aria-pressed="true"]:not([aria-expanded])') !== null);
 
 /**
  * The open asks of a thread whose Space's threads are the inbox, and the only place that answers
  * them. A lone ask sends as a choice is picked; several, or one while the message box is in use,
- * wait for a press that says Send. What the box holds stays there, a message of its own.
+ * wait for the box's Send, which takes what the panel and the box hold as one message.
  */
 export function ThreadAskPanel(props: {
   readonly threadRef: ScopedThreadRef;
@@ -84,16 +60,17 @@ export function ThreadAskPanel(props: {
    * message's edit: they come first.
    */
   readonly blocked: boolean;
-  readonly settings: AskTurnSettings;
+  /**
+   * Does what the message box's Send does; `next` goes on to the next thread after. False when
+   * there was nothing to do.
+   */
+  readonly onSend: (next: boolean, event?: KeyboardEvent) => boolean;
   /** Asks the thread's bot in a side chat; absent where side chats aren't available. */
   readonly onExplain: ((prompt: string, title: string) => void) | undefined;
 }) {
   const { threadRef, blocked } = props;
-  const key = askPanelKey(threadRef);
-  const open = useOpenAsks().get(key) ?? NO_ASKS;
-  const sending = useSendingAsksStore((all) => all[key]);
-  const asks = sending === undefined ? open : open.filter((ask) => !sending.has(askVersion(ask)));
-  const state = useAskPanelStore((all) => all[key]) ?? NEW_ASK_PANEL;
+  const messages = useMessages();
+  const { key, open, asks, sending, state, filesOf, model } = useAskPanel(threadRef);
   const hasMessage = useComposerDraftStore((store) =>
     composerDraftHasUserContent(store.getComposerDraft(threadRef)),
   );
@@ -101,59 +78,20 @@ export function ThreadAskPanel(props: {
   const backgroundThread = use(BackgroundThreadContext);
   const ownerDocument = useOwnerWindow().document;
   const navigate = useNavigate();
-  const versions = [...new Set([...asks.map(askVersion), ...askDrafts(state)])];
-  const filesOf = useAskFileRevisions(key, versions);
   const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef), filesOf);
-  const model = askPanelModel(asks, state, filesOf);
   const folded = state.folded || blocked || model.allSkipped;
   const panelRef = useRef<HTMLDivElement>(null);
-  const shownRef = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells a send that lands later whether its thread still shows
-  useEffect(() => {
-    shownRef.current = true;
-    return () => {
-      shownRef.current = false;
-    };
-  }, []);
-  const send = useSendAskPicks(
-    threadRef,
-    props.settings,
-    () => shownRef.current,
-    () => boxInUse(threadRef),
-  );
-  /** The send-and-next key: sends what Send names, or goes on past asks all left for later. */
-  const sendOrGoOn = useStableCallback(() => {
-    if (model.answers.length > 0) {
-      send();
-      return true;
-    }
-    if (!model.allSkipped || boxInUse(threadRef)) return false;
-    const advance = planAdvanceToNextThread(threadRef);
-    advance?.();
-    return advance !== null;
-  });
-  // Folded by hand, the panel names no answers, so no key sends any.
-  const listens =
-    asks.length > 0 && (!folded || (model.allSkipped && !blocked)) && !backgroundThread;
-  const sendFromEmptyBox = useStableCallback(() => {
-    if (boxInUse(threadRef)) return false;
-    sendOrGoOn();
-    return true;
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the send-and-next key in an empty message box do what it does here
-  useEffect(
-    () => (listens ? registerAskPanel(key, sendFromEmptyBox) : undefined),
-    [key, listens, sendFromEmptyBox],
-  );
+  const listens = asks.length > 0 && !blocked && !backgroundThread;
 
   const choose = useStableCallback((row: AskPanelRow, index: number) => {
     const choice = row.ask.choices[index];
     if (choice === undefined) return;
     setAskProblem(key, null);
     pickAsk(key, asks, row.ask, { answer: choice.label, choice: index });
-    if (asks.length === 1 && !boxInUse(threadRef)) send();
+    if (asks.length === 1 && !boxInUse(threadRef)) props.onSend(true);
   });
   const current = model.rows[model.current];
+  const hasMoved = useMovedMessage(key, current);
   const choices = current?.ask.choices.length ?? 0;
   // The one after the choices answers in words.
   const digits =
@@ -190,7 +128,12 @@ export function ThreadAskPanel(props: {
     ) {
       return;
     }
-    if (isAskSendKey(event, keybindings) && sendOrGoOn()) event.preventDefault();
+    const next = isAskSendKey(event, keybindings);
+    const plain =
+      event.key === "Enter" &&
+      !(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) &&
+      sendsOnEnter(event.target);
+    if ((next || plain) && props.onSend(next, event)) event.preventDefault();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the document's digit and send keys while an ask can be answered
   useEffect(() => {
@@ -210,10 +153,6 @@ export function ThreadAskPanel(props: {
     </>
   );
   if (asks.length === 0) return notes;
-  const sendKeys =
-    shortcutLabelForCommand(keybindings, "composer.sendAndNextThread", {
-      context: { composerFocus: true },
-    }) ?? "";
   const mac = isMacPlatform(navigator.platform);
   return (
     <div
@@ -231,7 +170,7 @@ export function ThreadAskPanel(props: {
         digitModifier={mac ? "⌥" : "Alt+"}
         digitsModified={composerFocused}
         hasMessage={hasMessage}
-        sendKeys={sendKeys}
+        hasMoved={hasMoved}
         problem={state.problem}
         onFold={(next) => foldAsks(key, asks, next)}
         onOpen={(version) => openAsk(key, version)}
@@ -240,16 +179,22 @@ export function ThreadAskPanel(props: {
         onOpenWords={(row) => openWords(key, row.ask)}
         onCloseWords={(row) => closeWords(key, row.version)}
         onWords={(row, text) => writeAsk(key, row.ask, text)}
-        onWordsDone={(row, sends) => {
-          if (!hasWritten(row)) return;
-          if (sends) send();
-          else pickAsk(key, asks, row.ask, { answer: row.words, choice: null });
+        onWordsDone={(row) => {
+          if (hasWritten(row)) pickAsk(key, asks, row.ask, { answer: row.words, choice: null });
+        }}
+        onUseMessage={(row) => {
+          const refused = moveMessageToAsk(threadRef, row.ask, row.version);
+          setAskProblem(key, refused === null ? null : messages(refused));
+        }}
+        onMessageBack={(row) => {
+          const refused = moveMessageBack(threadRef, row.version);
+          setAskProblem(key, refused === null ? null : messages(refused));
         }}
         onSkip={(row) => {
           setAskProblem(key, null);
           skipAsk(key, asks, row.version);
         }}
-        onSend={send}
+        onSend={(next) => props.onSend(next)}
         onShowInChat={({ ask }) => {
           const text = ask.question.slice(0, QUOTE_LENGTH);
           openAssistantCitation(

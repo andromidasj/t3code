@@ -182,10 +182,23 @@ export function askBlocks(text: string): readonly AskBlock[] {
 export const parseAskEvents = (text: string): readonly AskEvent[] =>
   askBlocks(text).map(({ event }) => event);
 
+const ANSWERED_QUESTION = /^\*\*.*\*\*\n/mu;
+const ANSWER_LENGTH = 200;
+
 /** The asks a message from the user answers, each once. */
 function parseAnswers({ text, moved }: AskMessage): readonly AskEvent[] {
   const answers = new Map<string, AskEvent>();
-  for (const [, answer = "", marked, askedBy, typed] of text.matchAll(ANSWER)) {
+  let from = 0;
+  for (const match of text.matchAll(ANSWER)) {
+    const [, lastLine = "", marked, askedBy, typed] = match;
+    // The panel's answer can have more lines, back to the question it repeats.
+    const said = text.slice(from, match.index + lastLine.length);
+    const question = marked === undefined ? null : ANSWERED_QUESTION.exec(said);
+    const whole = question === null ? lastLine : said.slice(question.index + question[0].length);
+    const short = whole.replace(/\s+/gu, " ").trim();
+    const answer =
+      short.length > ANSWER_LENGTH ? `${short.slice(0, ANSWER_LENGTH).trimEnd()}…` : short;
+    from = match.index + match[0].length;
     // A queued message edited down to its marker answers nothing.
     if (marked !== undefined && answer === "") continue;
     const id = marked ?? typed!;
@@ -231,6 +244,15 @@ const askedLast = (log: readonly AskLogEntry[]) =>
 /** The thread whose message this one works on; null for anyone else's, or when it isn't known. */
 export const worksFor = (log: readonly AskLogEntry[]): string | null =>
   askedLast(log)?.askedFrom ?? null;
+
+/**
+ * Whether the thread's bot said something after the message. Until then it can be taken back, or
+ * stopped unread.
+ */
+export const isReadBy = (log: readonly AskLogEntry[], messageId: string): boolean =>
+  log
+    .slice(log.findIndex((entry) => entry.messageId === messageId) + 1)
+    .some((entry) => entry.askedFrom === undefined && entry.queued === undefined);
 
 /** What became of an ask as one message asked it. */
 export type AskOutcome =
@@ -329,19 +351,34 @@ const TYPED_ANSWER = new RegExp(`\\(ask:(?=${ASK_ID}\\)[ \\t]*$)`, "gmu");
 const withoutMarkers = (text: string) =>
   text.replace(TYPED_ANSWER, "(ask ").replace(/<!--(?=\s*ask:)/gu, "<!- -");
 
+const fileNames = (files: readonly string[]) =>
+  withoutMarkers(files.join(", ").replace(/\s+/gu, " "));
+
+/** What the message box holds, sent along behind the answers. */
+export interface AskNote {
+  readonly text: string;
+  readonly files: readonly string[];
+}
+
 /**
  * One ordinary message that names each question and its answer in words. The ask's id, for the
- * bot, goes in a comment, which the clients leave out.
+ * bot, goes in a comment, which the clients leave out. A line sets the user's own message apart
+ * after them: nothing in it reads as part of an answer, or answers another ask.
  */
-export const askAnswerMessage = (answers: readonly AskAnswer[]): string =>
-  answers
-    .map(({ ask, answer, files = [] }) => {
+export const askAnswerMessage = (
+  answers: readonly AskAnswer[],
+  note: AskNote | null = null,
+): string =>
+  [
+    ...answers.map(({ ask, answer, files = [] }) => {
       const said = withoutMarkers(answer.trim() || ATTACHED_ANSWER);
-      const attached = withoutMarkers(files.join(", ").replace(/\s+/gu, " "));
       return [
         `**${withoutMarkers(ask.question)}**`,
         `${said} <!-- ask:${ask.id} answered:${ask.messageId} -->`,
-        ...(files.length === 0 ? [] : [`Attached: ${attached}`]),
+        ...(files.length === 0 ? [] : [`Attached: ${fileNames(files)}`]),
       ].join("\n");
-    })
-    .join("\n\n");
+    }),
+    ...(note === null
+      ? []
+      : ["---", withoutMarkers(note.text.trim()) || `Also attached: ${fileNames(note.files)}`]),
+  ].join("\n\n");

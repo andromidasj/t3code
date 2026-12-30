@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { askExplainPrompt, shrinkAsks } from "./askChat.logic";
-import { askPanelModel, NEW_ASK_PANEL, unsentPicks, type AskPanelState } from "./askPanel.logic";
+import {
+  askPanelModel,
+  askSendPlan,
+  goesOnFrom,
+  isCommand,
+  NEW_ASK_PANEL,
+  unsentPicks,
+  type AskPanelState,
+} from "./askPanel.logic";
 import { askAnswerMessage, askLogEntry, askOutcomes, openAsks } from "./threadAsks.logic";
 
 const block = (id: string, question: string) =>
@@ -34,7 +42,7 @@ describe("asks in the chat", () => {
     expect(shrink(true, "copy")).toBeNull();
   });
 
-  it("sends an answer still being written once no other ask is left, never to a changed question", () => {
+  it("counts words as an answer as they are written, never to a changed question", () => {
     const pick = { answer: "No", choice: 1, question: ship!.question };
     const words = { text: "Hold until", question: name!.question };
     const state = {
@@ -45,8 +53,16 @@ describe("asks in the chat", () => {
     };
     const model = askPanelModel([ship!, name!], state);
     expect(model.answers.map(({ answer }) => answer)).toEqual(["No", "Hold until"]);
-    expect(model.left).toBe(1);
-    expect(askPanelModel([ship!, name!], { ...state, picks: {} }).answers).toEqual([]);
+    expect(model.left).toBe(0);
+    // Wherever the panel is, the label and every key read the same answers.
+    const unpicked = askPanelModel([ship!, name!], { ...state, picks: {}, opened: "ship\nm1" });
+    expect(unpicked.answers.map(({ answer }) => answer)).toEqual(["Hold until"]);
+    expect(goesOnFrom(unpicked.rows, unpicked.rows[1]!)).toBe(true);
+    expect(goesOnFrom(model.rows, model.rows[1]!)).toBe(false);
+    const skipped = { ...state, skipped: new Set(["name\nm1"]) };
+    expect(askPanelModel([ship!, name!], skipped).answers.map(({ answer }) => answer)).toEqual([
+      "No",
+    ]);
     // With every one settled on and none opened, as after a reload, one is still there to change.
     const settled = {
       ...state,
@@ -79,6 +95,30 @@ describe("asks in the chat", () => {
     // Nor do words whose field was closed go without a trace when their question does.
     const closed = { ...state, picks: {}, writing: new Set<string>() };
     expect(unsentPicks([], closed, undefined, new Map())).toMatchObject([{ answer: "Hold until" }]);
+  });
+
+  it("plans what Send takes: everything filled in, but a command alone", () => {
+    const pick = { answer: "No", choice: 1, question: ship!.question };
+    const one = askPanelModel([ship!, name!], { ...NEW_ASK_PANEL, picks: { "ship\nm1": pick } });
+    const none = askPanelModel([ship!, name!]);
+    expect(askSendPlan(one, { message: true, command: false })).toEqual({
+      answers: 1,
+      message: true,
+      staysOpen: 1,
+      alone: false,
+    });
+    expect(askSendPlan(none, { message: true, command: true })).toMatchObject({
+      answers: 0,
+      staysOpen: 2,
+      alone: false,
+    });
+    expect(askSendPlan(one, { message: true, command: true })).toMatchObject({
+      answers: 0,
+      staysOpen: 2,
+      alone: true,
+    });
+    const texts = ["/compact", " /side why?", "/tmp/notes is full", "/ or not", "and/or"];
+    expect(texts.map(isCommand)).toEqual([true, true, false, false, false]);
   });
 
   it("gives back a choice and the words kept beside it, and files put in place of sent ones", () => {

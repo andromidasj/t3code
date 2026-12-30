@@ -10,7 +10,7 @@ import { RelativeTime } from "~/components/RelativeTime";
 import { Badge } from "~/components/ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
+import { useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
@@ -31,13 +31,13 @@ import {
 } from "./runningThreads.logic";
 
 /**
- * The sidebar footer's count of threads working right now, across every connected machine, and
- * the popover that lists them by machine. Nothing while none run, and nothing with the sidebar
- * hierarchy off.
+ * The count of threads working right now, across every connected machine, at the right end of the
+ * sidebar's title row, and the popover that lists them by machine. Nothing while none run, and
+ * nothing with the sidebar hierarchy off. `onBackdrop` when the row has a picture behind it.
  */
-export function RunningThreadsIndicator() {
+export function RunningThreadsIndicator(props: { readonly onBackdrop?: boolean }) {
   const { sidebarHierarchyEnabled } = useForkSettings();
-  return sidebarHierarchyEnabled ? <RunningThreadsPill /> : null;
+  return sidebarHierarchyEnabled ? <RunningThreadsPill {...props} /> : null;
 }
 
 function useRunningThreads() {
@@ -59,13 +59,14 @@ function useRunningThreads() {
   });
 }
 
-function RunningThreadsPill() {
+function RunningThreadsPill(props: { readonly onBackdrop?: boolean }) {
   const gt = useGT();
   const model = useRunningThreads();
   if (model.totalCount === 0) return null;
   const machineCount = model.groups.length;
   return (
     <RunningThreadsPopover
+      onBackdrop={props.onBackdrop ?? false}
       totalCount={model.totalCount}
       tooltip={
         machineCount > 1
@@ -77,12 +78,20 @@ function RunningThreadsPill() {
 }
 
 /** Its own component, so a thread change that leaves the count alone does not render it again. */
-function RunningThreadsPopover(props: { readonly totalCount: number; readonly tooltip: string }) {
+function RunningThreadsPopover(props: {
+  readonly onBackdrop: boolean;
+  readonly totalCount: number;
+  readonly tooltip: string;
+}) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
-    <SidebarMenuItem className="ml-auto shrink-0">
-      <SharedTooltipTrigger render={<span className="flex shrink-0" />} label={props.tooltip}>
+    <div className="relative z-10 ml-auto shrink-0 [-webkit-app-region:no-drag]">
+      <SharedTooltipTrigger
+        render={<span className="flex shrink-0" />}
+        label={props.tooltip}
+        side="bottom"
+      >
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
             render={
@@ -91,19 +100,25 @@ function RunningThreadsPopover(props: { readonly totalCount: number; readonly to
                 data-testid="running-threads-pill"
                 aria-label={gt`${{ count: props.totalCount }} running threads`}
                 className={cn(
-                  "flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-sidebar-border px-2 text-xs tabular-nums text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                  open && "bg-sidebar-row-hover text-sidebar-foreground",
+                  "flex h-6 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-xs tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+                  props.onBackdrop
+                    ? "border-white/30 text-white/90 hover:bg-white/10 hover:text-white focus-visible:ring-white"
+                    : "border-sidebar-border text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-ring",
+                  open &&
+                    (props.onBackdrop
+                      ? "bg-white/10 text-white"
+                      : "bg-sidebar-row-hover text-sidebar-foreground"),
                 )}
               />
             }
           >
-            <span className={cn("inline-flex", RUNNING_TEXT_CLASS)}>
+            <span className={cn("inline-flex", !props.onBackdrop && RUNNING_TEXT_CLASS)}>
               <Spinner aria-hidden role="presentation" size="xs" />
             </span>
             <span>{props.totalCount}</span>
           </PopoverTrigger>
           <PopoverPopup
-            side="top"
+            side="bottom"
             align="end"
             width="md"
             padding="compact"
@@ -114,7 +129,7 @@ function RunningThreadsPopover(props: { readonly totalCount: number; readonly to
           </PopoverPopup>
         </Popover>
       </SharedTooltipTrigger>
-    </SidebarMenuItem>
+    </div>
   );
 }
 

@@ -182,8 +182,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      it changed. A click switches to that Space (to the parent's, without reopening the Space's
      last thread), opens the parent row, and opens the lane. It
      takes no room while nothing waits. While any thread is
-     running on any connected machine, a small pill with a spinner and the count appears in the
-     footer beside Settings and Usage; click it for the running threads grouped by machine
+     running on any connected machine, a small pill with a spinner and the count appears at
+     the right end of the sidebar's title row (in a narrow desktop window's sidebar "T3 Code" makes
+     room for it; the back and forward arrows stay); click it for the running threads grouped by machine
      (bots' background lanes tagged Background), and click a row to open that thread. It hides when
      nothing runs. Right-click a thread in the list: "Nest
      under parent" or "Move to main sidebar" overrides that rule for the one thread (kept on
@@ -927,7 +928,7 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Only bot lanes nest under a parent                          | none (fork-only)           | the sidebar filter patch is dropped     |
 | Per-thread nest-under-parent placement override             | none (fork-only)           | the sidebar filter patch is dropped     |
 | Hide the Space dots with one Space; New Space in •••        | none (fork-only)           | the Spaces patch is dropped             |
-| Running threads pill in the footer, by machine              | none (fork-only)           | upstream shows running threads          |
+| Running threads pill in the sidebar's title row, by machine | none (fork-only)           | upstream shows running threads          |
 | Native in-app image preview from Board items                | none (fork-only)           | the Board patch is dropped              |
 | Only fold explicitly routine bot turns & keep images        | none (fork-only)           | the folding patch is dropped            |
 | Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)           | none (fork-only)           | the Board patch is dropped              |

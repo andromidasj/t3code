@@ -2,10 +2,12 @@ import appCss from "../index.css?inline";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { SidebarMenu, SidebarProvider } from "~/components/ui/sidebar";
+import { SidebarChromeHeader } from "~/components/sidebar/SidebarChrome";
+import { SidebarProvider } from "~/components/ui/sidebar";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
 import {
@@ -18,7 +20,6 @@ import type { Project } from "~/types";
 
 import { render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
-import { RunningThreadsIndicator } from "./RunningThreadsIndicator";
 
 /* oxlint-disable t3code/no-mock-soup-in-tests -- the Sidebar suites' harness: the pill alone, over fixed threads and machines */
 vi.mock("../state/entities", { spy: true });
@@ -84,6 +85,8 @@ async function setup(
   threads: ReturnType<typeof shell>[],
   options: { readonly hierarchy?: boolean } = {},
 ) {
+  // Under a desktop width the sidebar is a sheet, without the wordmark and arrows.
+  await page.viewport(1280, 800);
   const style = document.createElement("style");
   style.textContent = appCss;
   document.head.append(style);
@@ -108,15 +111,14 @@ async function setup(
   vi.mocked(usePrimaryEnvironmentId).mockReturnValue(null);
 }
 
-const renderFooter = () =>
+/** The sidebar's title row, `left` being where a desktop window's own buttons end. */
+const renderTitleRow = (width = 268, left = 8) =>
   render(
-    <div style={{ width: 268, display: "flex" }}>
-      <SidebarProvider>
-        <SidebarMenu className="flex-row items-center">
-          <RunningThreadsIndicator />
-        </SidebarMenu>
-      </SidebarProvider>
-    </div>,
+    <SidebarProvider style={{ "--workspace-controls-left": `${left}px` } as CSSProperties}>
+      <div data-testid="title-row" className="bg-sidebar" style={{ width }}>
+        <SidebarChromeHeader isElectron />
+      </div>
+    </SidebarProvider>,
   );
 
 const pill = () => document.querySelector<HTMLElement>('[data-testid="running-threads-pill"]');
@@ -125,17 +127,15 @@ describe("running threads pill", () => {
   it("renders nothing while no thread runs", async () => {
     using stack = new DisposableStack();
     await setup(stack, [shell(eagle, "idle"), shell(chief, "also idle")]);
-    await using screen = await renderFooter();
+    await using _screen = await renderTitleRow();
     expect(pill()).toBeNull();
-    expect(screen.container.textContent).toBe("");
   });
 
   it("renders nothing with the sidebar hierarchy off, even while threads run", async () => {
     using stack = new DisposableStack();
     await setup(stack, [shell(eagle, "busy", { running: true })], { hierarchy: false });
-    await using screen = await renderFooter();
+    await using _screen = await renderTitleRow();
     expect(pill()).toBeNull();
-    expect(screen.container.textContent).toBe("");
   });
 
   it("shows the total running across machines and lists them by machine", async () => {
@@ -150,14 +150,12 @@ describe("running threads pill", () => {
       shell(chief, "Chief brief", { running: true }),
       shell(chief, "Chief done"),
     ]);
-    await using screen = await renderFooter();
+    await using screen = await renderTitleRow();
 
     const trigger = screen.getByTestId("running-threads-pill");
     await expect.element(trigger).toBeVisible();
     expect(trigger.element().textContent?.trim()).toBe("3");
     expect(trigger.element().getAttribute("aria-label")).toBe("3 running threads");
-    // The pill sits in the footer's row without growing it.
-    expect(trigger.element().getBoundingClientRect().height).toBeLessThanOrEqual(24);
 
     await userEvent.click(trigger);
     const popover = page.getByTestId("running-threads-popover");
@@ -185,13 +183,29 @@ describe("running threads pill", () => {
     expect(botsGroup.firstElementChild?.textContent).toMatch(/bots\s*1$/);
   });
 
+  it("ends the title row, where the wordmark makes room for it and the arrows don't", async () => {
+    using stack = new DisposableStack();
+    await setup(
+      stack,
+      Array.from({ length: 24 }, (_, index) => shell(eagle, `lane ${index}`, { running: true })),
+    );
+    // The narrowest sidebar the desktop app allows beside a Mac window's buttons.
+    await using screen = await renderTitleRow(261, 90);
+    const row = screen.getByTestId("title-row").element().getBoundingClientRect();
+    const trigger = screen.getByTestId("running-threads-pill").element().getBoundingClientRect();
+    const forward = screen.getByRole("button", { name: "Go forward" }).element();
+    expect(row.right - trigger.right).toBe(12);
+    expect(forward.getBoundingClientRect().right).toBeLessThanOrEqual(trigger.left);
+    expect(forward.getBoundingClientRect().width).toBe(28);
+  });
+
   it("opens the clicked thread and closes the popover", async () => {
     using stack = new DisposableStack();
     await setup(stack, [
       shell(eagle, "Eagle lane one", { running: true }),
       shell(chief, "Chief brief", { running: true }),
     ]);
-    await using screen = await renderFooter();
+    await using screen = await renderTitleRow();
     const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
 
     await userEvent.click(screen.getByTestId("running-threads-pill"));

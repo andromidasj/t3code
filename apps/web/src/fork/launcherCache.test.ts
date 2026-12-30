@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createLauncherCache, type LauncherReader } from "./launcherCache";
-import type { LaunchedLaneRef } from "./launchedLanes";
+import type { LaneSender, LaunchedLaneRef } from "./launchedLanes";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 const env = EnvironmentId.make("env");
@@ -120,7 +120,7 @@ describe("createLauncherCache", () => {
   it("clears failures for a reconnected environment and notifies onAnswer", async () => {
     let now = 0;
     const otherEnv = EnvironmentId.make("other");
-    const recorded: Array<[string, ThreadId | null]> = [];
+    const recorded: Array<[string, LaneSender]> = [];
     const cache = createLauncherCache({
       concurrency: 2,
       retryAfterMs: 60_000,

@@ -6,6 +6,7 @@ import { HOME_SPACE, type SidebarSpace } from "./spaces.logic";
 import {
   spaceWorkflowSnapshot,
   spaceWorkflowSlug,
+  threadRuns,
   threadWorkflowQuestions,
   waitingWorkflows,
   workflowWaits,
@@ -164,6 +165,31 @@ describe("workflows by Space", () => {
     ]);
     expect(of(LAPTOP, "t")).toEqual([]);
     expect(of(TOWER, "t1")).toEqual([]);
+  });
+
+  it("tells how a thread's runs stand, by what they and the runs they invoked wait for", () => {
+    const main = run("main", { tags: ["thread:t1"], status: "waiting" });
+    const child = (over: Partial<WorkflowRun> = {}) =>
+      run("child", { parentRunId: "main", ...over });
+    const ended = "2026-03-01T11:00:00.000Z";
+    const stand = (...listed: Parameters<typeof list>) => {
+      const work = threadRuns(list(...listed)).get("t1");
+      return work && [work.moving, work.waiting, work.endedAt];
+    };
+    expect(stand([main])).toEqual([true, false, 0]);
+    expect(stand([main, child()], ["child"])).toEqual([true, true, 0]);
+    expect(stand([main, child({ status: "paused" })])).toEqual([true, true, 0]);
+    expect(stand([{ ...main, retired: true }])).toEqual([true, true, 0]);
+    // A step's own run ends for the run it belongs to, not for the thread.
+    expect(stand([main, child({ status: "completed", endedAt: ended })])).toEqual([true, false, 0]);
+    expect(stand([{ ...main, status: "stopped", endedAt: ended }])).toEqual([
+      false,
+      false,
+      Date.parse(ended),
+    ]);
+    expect(stand([run("check", { tags: ["thread:t1", "helper"] })])).toEqual([false, false, 0]);
+    expect(stand([run("other", { tags: ["thread:t2"] })])).toBeUndefined();
+    expect(stand([main], [], { runs: 1, questions: 0 })).toBeUndefined();
   });
 
   it("takes a tag typed with or without its prefix", () => {

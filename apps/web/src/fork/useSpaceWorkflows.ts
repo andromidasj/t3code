@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -12,13 +13,16 @@ import { serverEnvironment } from "~/state/server";
 import { useForkSettings } from "./forkSettings";
 import { savedWorkflowWaitsAtom, saveWorkflowWaits } from "./savedWorkflowWaits";
 import { sharedResult } from "./sharedResult";
+import { sidebarThreadKey } from "./sidebarHierarchy";
 import { resolveSpaces, type SidebarSpace } from "./spaces.logic";
 import {
   spaceWorkflowSnapshot,
+  threadRuns,
   threadWorkflowQuestions,
   waitingWorkflows,
   workflowWaits,
   type MachineWorkflows,
+  type ThreadRuns,
   type ThreadWorkflowQuestion,
   type WorkflowWaits,
 } from "./spaceWorkflows.logic";
@@ -55,6 +59,30 @@ const workflowsOffAtom = Atom.make((get) => {
 });
 const NO_MACHINES: readonly MachineWorkflows[] = [];
 const noMachinesAtom = Atom.make(NO_MACHINES);
+
+/** The runs of connected machines' threads, by the thread's sidebar key. */
+export type RunsByThread = ReadonlyMap<string, ThreadRuns>;
+
+const NO_RUNS: RunsByThread = new Map();
+const noRunsAtom = Atom.make(NO_RUNS);
+const sharedRuns = sharedResult(
+  (live: Atom.Type<typeof liveWorkflowsAtom>): RunsByThread =>
+    new Map(
+      live.flatMap(({ environmentId, snapshot }) =>
+        snapshot === null
+          ? []
+          : [...threadRuns(snapshot)].map(
+              ([id, runs]) =>
+                [sidebarThreadKey({ environmentId, id: ThreadId.make(id) }), runs] as const,
+            ),
+      ),
+    ),
+);
+const threadRunsAtom = Atom.make((get) => sharedRuns(get(liveWorkflowsAtom)));
+
+/** How each thread's workflow runs stand, while some Space's threads are its inbox. */
+export const useThreadRuns = (): RunsByThread =>
+  useAtomValue(threadsInboxSpaces(useForkSettings()).length > 0 ? threadRunsAtom : noRunsAtom);
 
 const sharedWaits = sharedResult(
   (

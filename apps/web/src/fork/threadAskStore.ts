@@ -1,6 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
 import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
@@ -14,11 +13,13 @@ import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import {
   createThreadAskCache,
+  threadState,
   type AskLogStorage,
   type AskReadRequest,
   type AskThreadRef,
   type OpenAsksByThread,
   type SavedAskLog,
+  type ThreadReads,
 } from "./threadAskCache";
 import { readThreadAskLog } from "./threadAskReads";
 import {
@@ -128,6 +129,9 @@ export const useSendingAsksStore = create<Readonly<Record<string, ReadonlySet<st
 /** Every thread's open asks as last read, by sidebar key. */
 export const useOpenAsks = (): OpenAsksByThread =>
   useSyncExternalStore(threadAskCache.subscribe, threadAskCache.snapshot, threadAskCache.snapshot);
+/** What each thread's last read found beside its asks, by sidebar key. */
+export const useThreadReads = (): ThreadReads =>
+  useSyncExternalStore(threadAskCache.subscribe, threadAskCache.found, threadAskCache.found);
 export const readOpenAsks = (): OpenAsksByThread => threadAskCache.snapshot();
 
 /** The thread's open asks that have no answer on its way. */
@@ -147,14 +151,6 @@ export function useAskOutcomes(ref: ScopedThreadRef | null): ReadonlyMap<string,
   const log = useSyncExternalStore(threadAskCache.subscribe, read, read);
   return log === null ? NO_OUTCOMES : outcomesOf(log);
 }
-
-const threadState = (shell: EnvironmentThreadShell) =>
-  JSON.stringify([
-    shell.latestRun?.runId ?? null,
-    shell.latestRun?.status ?? null,
-    shell.latestRun?.completedAt ?? null,
-    shell.latestUserMessageAt,
-  ]);
 
 /** Keeps the asks of `threadKeys` (one a line) read while mounted, the open one's within seconds. */
 export function useReadThreadAsks(threadKeys: string, openThreadKey: string | null): void {

@@ -46,6 +46,8 @@ export interface AskLogEntry {
   readonly events?: readonly AskEvent[];
   /** The user's, waiting for the running turn to end; it can still be taken back. */
   readonly queued?: true;
+  /** The thread whose agent wrote it, or null for anyone else who gave this one work. */
+  readonly askedFrom?: string | null;
 }
 
 export interface AskMessage {
@@ -57,6 +59,7 @@ export interface AskMessage {
   readonly fromUser: boolean;
   /** The thread moved here from another machine with it, so its answers name messages of old. */
   readonly moved?: boolean;
+  readonly askedFrom?: string | null | undefined;
 }
 
 const ASK_ID = "[A-Za-z0-9][\\w.-]*";
@@ -218,8 +221,16 @@ export function askLogEntry(message: AskMessage): AskLogEntry {
     messageId: message.messageId,
     at: message.at,
     ...(events.length > 0 ? { events } : {}),
+    ...(message.askedFrom === undefined ? {} : { askedFrom: message.askedFrom }),
   };
 }
+
+const askedLast = (log: readonly AskLogEntry[]) =>
+  log.findLast((entry) => entry.askedFrom !== undefined);
+
+/** The thread whose message this one works on; null for anyone else's, or when it isn't known. */
+export const worksFor = (log: readonly AskLogEntry[]): string | null =>
+  askedLast(log)?.askedFrom ?? null;
 
 /** What became of an ask as one message asked it. */
 export type AskOutcome =
@@ -279,10 +290,13 @@ export const askOutcomes = (log: readonly AskLogEntry[]): ReadonlyMap<string, As
 /** How many of the newest messages without asks a log keeps, to find where a later read joins it. */
 export const ASK_LOG_TAIL = 60;
 
-/** The log without the older messages that asked, closed and answered nothing. */
+/** The log without the older messages that did nothing to its asks, but for who it works for. */
 export function compactAskLog(log: readonly AskLogEntry[]): readonly AskLogEntry[] {
   const tail = log.length - ASK_LOG_TAIL;
-  return log.filter((entry, index) => index >= tail || entry.events !== undefined);
+  const asked = askedLast(log);
+  return log.filter(
+    (entry, index) => index >= tail || entry.events !== undefined || entry === asked,
+  );
 }
 
 /**

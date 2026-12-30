@@ -80,6 +80,13 @@ const isFromUser = (message: Sent) =>
   message.linkedSender === undefined &&
   message.scheduledTaskId === undefined;
 
+/** AskLogEntry's `askedFrom`; undefined for a wake, which goes on with the work the thread has. */
+function askedFrom(threadId: string, message: Sent): string | null | undefined {
+  if (message.linkedSender !== undefined || message.scheduledTaskId !== undefined) return null;
+  if (message.senderThreadId === undefined) return message.createdBy === "user" ? null : undefined;
+  return message.senderThreadId === threadId ? undefined : message.senderThreadId;
+}
+
 /** The ids a server gives the messages of a thread that moved to it. */
 const isMovedId = (threadId: string, messageId: string) =>
   messageId.startsWith(`${threadId}:`) && /^\d{6,}$/u.test(messageId.slice(threadId.length + 1));
@@ -119,6 +126,7 @@ export function askLogFromItems(
         at: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
         fromUser: item.type === "user_message" && isFromUser(item),
         moved: isMovedId(item.threadId, item.messageId),
+        askedFrom: item.type === "user_message" ? askedFrom(item.threadId, item) : undefined,
       }),
     ];
   });

@@ -2,10 +2,13 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readWorkflowQuestion } from "@t3tools/client-runtime/workflows";
 import type { WorkflowRun, WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 
+import type { OutsideWork } from "./outsideWork.logic";
 import type { ResolvedSpaces, SidebarSpace } from "./spaces.logic";
 
 const TAG_PREFIX = "space:";
 const THREAD_PREFIX = "thread:";
+/** A run that only serves another one, such as a check it started. */
+const HELPER_TAG = "helper";
 
 /** What of a run says whose it is and whether it waits. */
 type ListedRun = Pick<
@@ -136,6 +139,57 @@ export function threadWorkflowQuestions(
       spaceId: spaceOf(question.runId),
       reached: machine.reached,
     }));
+}
+
+/** A thread's workflow runs. */
+export interface ThreadRuns extends OutsideWork {
+  readonly runIds: ReadonlySet<string>;
+}
+
+/**
+ * How the runs tagged `thread:<id>` stand, those they invoked included, by thread id. None while
+ * the list leaves out some that wait for a person: one of them could be a thread's.
+ */
+export function threadRuns(list: WorkflowRunsSnapshot): ReadonlyMap<string, ThreadRuns> {
+  if (list.unlisted !== undefined && list.unlisted.runs + list.unlisted.questions > 0) {
+    return new Map();
+  }
+  const byThread = new Map<string, WorkflowRun[]>();
+  const threadsOf = nearestTags(list.runs, (tag) => tag.startsWith(THREAD_PREFIX));
+  const helps = nearestTags(list.runs, (tag) => tag === HELPER_TAG);
+  for (const run of list.runs) {
+    for (const tag of threadsOf(run.runId)) {
+      const id = tag.slice(THREAD_PREFIX.length);
+      byThread.set(id, [...(byThread.get(id) ?? []), run]);
+    }
+  }
+  const asking = new Set(list.questions.map((question) => question.runId));
+  return new Map(
+    [...byThread].map(([id, runs]) => {
+      const runIds = new Set(runs.map((run) => run.runId));
+      // A run that ends under one of the thread's own goes back to that one.
+      const own = runs.filter(
+        (run) =>
+          helps(run.runId).length === 0 &&
+          (run.parentRunId === null || !runIds.has(run.parentRunId)),
+      );
+      const ended = own.flatMap((run) => (run.endedAt === null ? [] : [Date.parse(run.endedAt)]));
+      return [
+        id,
+        {
+          runIds,
+          moving: own.some((run) => run.status === "running" || run.status === "waiting"),
+          waiting: runs.some(
+            (run) =>
+              asking.has(run.runId) ||
+              run.status === "paused" ||
+              (run.retired && run.endedAt === null),
+          ),
+          endedAt: Math.max(0, ...ended),
+        },
+      ];
+    }),
+  );
 }
 
 /** One machine's part of what waits on the user in a Space. */

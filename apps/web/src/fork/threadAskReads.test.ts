@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { askLogFromItems, queuedAskLog } from "./threadAskReads";
+import { worksFor } from "./threadAsks.logic";
 
 it("counts only what still waits in the queue as said", () => {
   type Projection = Parameters<typeof queuedAskLog>[0];
@@ -28,6 +29,34 @@ it("counts only what still waits in the queue as said", () => {
     visibleTurnItems: [{ item: { type: "user_message", messageId: "placed" } }],
   } as unknown as Projection;
   expect(queuedAskLog(projection).map(({ messageId }) => messageId)).toEqual(["waiting"]);
+});
+
+it("knows whose message a thread works on, through its own wakes", () => {
+  const items = (...sent: readonly object[]) =>
+    sent.map((from, index) => ({
+      visibility: "local",
+      item: {
+        type: "user_message",
+        messageId: `m${index}`,
+        runId: `r${index}`,
+        threadId: "lane",
+        createdBy: "agent",
+        text: "Go on",
+        status: "completed",
+        startedAt: null,
+        updatedAt: 0,
+        ...from,
+      },
+    })) as unknown as Parameters<typeof askLogFromItems>[0];
+  const of = (...sent: readonly object[]) => worksFor(askLogFromItems(items(...sent)));
+  const desk = { senderThreadId: "desk" };
+  expect(of(desk)).toBe("desk");
+  expect(of(desk, {}, { senderThreadId: "lane" })).toBe("desk");
+  expect(of(desk, { senderThreadId: "other" })).toBe("other");
+  expect(of(desk, { createdBy: "user" })).toBeNull();
+  expect(of(desk, { scheduledTaskId: "nightly" })).toBeNull();
+  expect(of(desk, { ...desk, linkedSender: {} })).toBeNull();
+  expect(of({})).toBeNull();
 });
 
 it("reopens an ask whose answer Stop dropped before the bot read it, not one the bot was working on", () => {

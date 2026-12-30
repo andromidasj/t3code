@@ -5,6 +5,8 @@ import { makeThreadFixture } from "~/test-fixtures";
 
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { SidebarSpacesState } from "./spaces.logic";
+import type { ThreadRuns } from "./spaceWorkflows.logic";
+import { threadState } from "./threadAskCache";
 import type { ThreadAsk } from "./threadAsks.logic";
 import {
   buildSpacesView,
@@ -33,7 +35,7 @@ function thread(
   options: {
     readonly environmentId?: EnvironmentId;
     readonly delegatedFrom?: string;
-    readonly run?: "running" | "completed" | "failed";
+    readonly run?: "running" | "completed" | "failed" | "interrupted";
     readonly approval?: boolean;
     readonly unread?: boolean;
     readonly archived?: boolean;
@@ -173,6 +175,130 @@ describe("Space membership", () => {
     const side = thread("side", "repo", { approval: true });
     const chat = { ...side, lineage: { ...side.lineage, sideChat: true } };
     expect(needing(["home", "work"], parent, chat)).toEqual([0, 0, 0]);
+  });
+
+  describe("a thread that waits for its work", () => {
+    const REPLIED = "2026-11-25T10:00:00.000Z";
+    const LATER = "2026-11-25T11:00:00.000Z";
+    const inboxes = state({
+      spaces: state().spaces.map((space) => ({ ...space, threadsInbox: true })),
+    });
+    const ran = (entry: Thread, over: Partial<NonNullable<Thread["latestRun"]>> = {}): Thread => ({
+      ...entry,
+      lastVisitedAt: REPLIED,
+      latestRun: {
+        runId: RunId.make("r"),
+        status: "completed",
+        requestedAt: null,
+        startedAt: null,
+        completedAt: REPLIED,
+        assistantMessageId: null,
+        ...over,
+      },
+    });
+    const parent = ran(thread("parent", "chief"));
+    const moving: ThreadRuns = {
+      moving: true,
+      waiting: false,
+      endedAt: 0,
+      runIds: new Set(["flow"]),
+    };
+    const waits = (
+      entry: Thread,
+      input: {
+        readonly runs?: ThreadRuns;
+        readonly others?: readonly Thread[];
+        readonly launched?: boolean;
+        readonly worksFor?: string | null;
+        readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
+        readonly offline?: boolean;
+        readonly unread?: boolean;
+      },
+    ) => {
+      const threads = [entry, ...(input.others ?? [])];
+      const { inbox } = buildSpacesView({
+        state: inboxes,
+        groups,
+        threads,
+        routeThreadKey: null,
+        routeChanged: false,
+        routeDraftProject: null,
+        now: NOW,
+        localLastVisitedAt: {},
+        ...(input.asks ? { asks: input.asks } : {}),
+        requestLaunchers: new Map(
+          input.launched ? threads.slice(1).map((lane) => [key(lane), key(entry)]) : [],
+        ),
+        outsideWork: {
+          runs: new Map(input.runs ? [[key(entry), input.runs]] : []),
+          connected: input.offline ? [] : [bots],
+          reads: new Map(
+            threads.map((read) => [
+              key(read),
+              {
+                state: input.unread && read === entry ? "older" : threadState(read),
+                worksFor: read === entry ? null : (input.worksFor ?? null),
+              },
+            ]),
+          ),
+        },
+      });
+      return inbox?.waitingKeys.has(key(entry));
+    };
+
+    it("leaves the list while its workflow goes on by itself, and is back whenever that can't be told", () => {
+      expect(waits(parent, { runs: moving })).toBe(true);
+      expect(waits(parent, {})).toBe(false);
+      expect(waits(parent, { runs: { ...moving, moving: false } })).toBe(false);
+      expect(waits(parent, { runs: { ...moving, waiting: true } })).toBe(false);
+      // Another of its runs ended since its reply; one it already replied to is over.
+      expect(waits(parent, { runs: { ...moving, endedAt: Date.parse(LATER) } })).toBe(false);
+      expect(waits(parent, { runs: { ...moving, endedAt: Date.parse(REPLIED) - 1 } })).toBe(true);
+      expect(waits(parent, { runs: moving, offline: true })).toBe(false);
+      expect(waits(parent, { runs: moving, unread: true })).toBe(false);
+    });
+
+    it("stays listed until its latest reply is opened, and with anything of its own for the user", () => {
+      const runs = moving;
+      expect(waits({ ...parent, lastVisitedAt: null }, { runs })).toBe(false);
+      expect(waits(ran(parent, { completedAt: LATER }), { runs })).toBe(false);
+      expect(waits(ran(parent, { status: "failed" }), { runs })).toBe(false);
+      expect(waits(ran(parent, { status: "interrupted" }), { runs })).toBe(false);
+      expect(waits({ ...parent, hasPendingApprovals: true }, { runs })).toBe(false);
+      expect(waits({ ...parent, pinnedAt: REPLIED }, { runs })).toBe(false);
+      expect(waits({ ...parent, snoozedAt: REPLIED, snoozedUntil: LATER }, { runs })).toBe(false);
+      const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
+      expect(waits(parent, { runs, asks: new Map([[key(parent), [ask]]]) })).toBe(false);
+    });
+
+    it("is back while an agent in its workflow asks the user something", () => {
+      const step = {
+        ...thread("step", "chief", { bot: true, approval: true }),
+        workflowRun: { environmentId: bots, runId: "flow", workflow: "w", step: "s" },
+      };
+      expect(waits(parent, { runs: moving, others: [step] })).toBe(false);
+      expect(
+        waits(parent, { runs: moving, others: [{ ...step, hasPendingApprovals: false }] }),
+      ).toBe(true);
+    });
+
+    it("waits for a lane it launched only while that works on a message of its own", () => {
+      const lane = ran(thread("lane", "repo", { bot: true }), {
+        status: "running",
+        completedAt: null,
+      });
+      const launched = { launched: true, others: [lane] };
+      expect(waits(parent, { ...launched, worksFor: "parent" })).toBe(true);
+      expect(waits(parent, { ...launched, worksFor: "someone else" })).toBe(false);
+      expect(waits(parent, launched)).toBe(false);
+      expect(waits(parent, { others: [lane], worksFor: "parent" })).toBe(false);
+      const with2 = (other: Thread) =>
+        waits(parent, { launched: true, worksFor: "parent", others: [lane, other] });
+      const second = ran(thread("second", "repo", { bot: true }));
+      expect(with2(second)).toBe(true);
+      expect(with2(ran(second, { completedAt: LATER }))).toBe(false);
+      expect(with2({ ...second, hasPendingApprovals: true })).toBe(false);
+    });
   });
 
   it("groups open projects by Space, with unlisted ones in the default", () => {

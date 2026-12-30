@@ -672,6 +672,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
      clears all. A bot's hidden lane lists only while it has an ask or a request.
+     A read thread that only waits for its own work sits under Working, marked Waiting: a run tagged
+     `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a lane it launched
+     that works on its message. It lists again once any of that asks, pauses or ends without a new reply from
+     it, and whenever that can't be told, such as while its machine is away (`outsideWork.logic.ts`).
      A background command that waits on you, such as a sign-in, counts until you write after it was marked
      and a run starts after that; then it reads as plain background work (`spentUserActions.ts`), except on the
      dot of a Space with the switch off. A thread's row doesn't say which run took which message, so one still

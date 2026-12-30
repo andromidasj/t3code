@@ -56,10 +56,12 @@ function useThreadsInboxLists<T extends SidebarHierarchyThread>(
     if (held !== null) setHeld(null);
     return null;
   }
+  const waits = (thread: T) => inbox.waitingKeys.has(sidebarThreadKey(thread));
+  const listed = [...lists.pinnedThreads, ...lists.activeThreads];
   const arrange = (row: HeldRow | null) =>
     threadsInboxLists({
-      listed: [...lists.pinnedThreads, ...lists.activeThreads],
-      working: lists.workingThreads,
+      listed: listed.filter((thread) => !waits(thread)),
+      working: [...lists.workingThreads, ...listed.filter(waits)],
       hidden: lanes.filter((thread) => inbox.laneKeys.has(sidebarThreadKey(thread))),
       needs: inbox.needs,
       held: row,

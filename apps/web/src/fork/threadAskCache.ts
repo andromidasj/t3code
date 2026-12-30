@@ -1,7 +1,14 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { sidebarThreadKey } from "./sidebarHierarchy";
-import { compactAskLog, openAsks, type AskLogEntry, type ThreadAsk } from "./threadAsks.logic";
+import {
+  compactAskLog,
+  openAsks,
+  worksFor,
+  type AskLogEntry,
+  type ThreadAsk,
+} from "./threadAsks.logic";
 
 export interface AskThreadRef {
   readonly environmentId: EnvironmentId;
@@ -16,6 +23,17 @@ export interface AskReadRequest extends AskThreadRef {
   /** How long a read may trail `progress`. */
   readonly progressEveryMs: number;
 }
+
+/** What an AskReadRequest and a ThreadRead have as the thread's `state`. */
+export const threadState = (
+  shell: Pick<EnvironmentThreadShell, "latestRun" | "latestUserMessageAt">,
+) =>
+  JSON.stringify([
+    shell.latestRun?.runId ?? null,
+    shell.latestRun?.status ?? null,
+    shell.latestRun?.completedAt ?? null,
+    shell.latestUserMessageAt,
+  ]);
 
 /** Reads the thread's messages into a log, joining `known` where it can. */
 export type AskLogReader = (
@@ -36,11 +54,22 @@ export interface AskLogStorage {
   readonly removeEnvironment: (environmentId: EnvironmentId) => void;
 }
 
+/** What the last read of a thread that didn't fail found, beside its asks. */
+export interface ThreadRead {
+  /** The request's `state` it was read at. */
+  readonly state: string;
+  readonly worksFor: string | null;
+}
+
+export type ThreadReads = ReadonlyMap<string, ThreadRead>;
+
 export type OpenAsksByThread = ReadonlyMap<string, readonly ThreadAsk[]>;
 
 export interface ThreadAskCache {
   /** Listed threads with an open ask, by sidebar key; a new map only when one changes. */
   readonly snapshot: () => OpenAsksByThread;
+  /** Every thread read, listed or not; a new map only when one changes. */
+  readonly found: () => ThreadReads;
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Reads the threads that moved since their last read, a few at a time. The snapshot holds only
@@ -105,6 +134,9 @@ export function createThreadAskCache(options: {
       }),
     );
   let open = openInScope();
+  let found: ThreadReads = new Map(
+    [...saved].map(([key, { log, state }]) => [key, { state, worksFor: worksFor(log) }]),
+  );
   const emit = () => {
     for (const listener of listeners) listener();
   };
@@ -173,7 +205,16 @@ export function createThreadAskCache(options: {
       const finish = (failed: boolean) => {
         active.delete(key);
         reads.set(key, { state, progress, at: now(), failed });
-        if (!failed) options.storage?.save(key, { log: logs.get(key) ?? [], state, progress });
+        if (!failed) {
+          const log = logs.get(key) ?? [];
+          options.storage?.save(key, { log, state, progress });
+          const was = found.get(key);
+          const now = { state, worksFor: worksFor(log) };
+          if (was?.state !== now.state || was.worksFor !== now.worksFor) {
+            found = new Map(found).set(key, now);
+            emit();
+          }
+        }
         pump();
       };
       void read(key, request).then(
@@ -188,6 +229,7 @@ export function createThreadAskCache(options: {
 
   return {
     snapshot: () => open,
+    found: () => found,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -229,6 +271,7 @@ export function createThreadAskCache(options: {
         }
       }
       options.storage?.removeEnvironment(environmentId);
+      found = new Map([...found].filter(([key]) => logs.has(key)));
       open = openInScope();
       emit();
     },

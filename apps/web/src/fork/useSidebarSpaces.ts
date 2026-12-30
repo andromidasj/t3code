@@ -26,6 +26,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { readLocalApi } from "~/localApi";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { useQuietThreadShells } from "~/state/entities";
+import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { useUiStateStore } from "~/uiStateStore";
 
@@ -62,8 +63,9 @@ import {
   type ThreadPlacementMenuId,
 } from "./threadPlacementMenu";
 import { type SidePanelMenuId, withSidePanelItem } from "./sidePanelLanes";
-import { useOpenAsks } from "./threadAskStore";
+import { useOpenAsks, useThreadReads } from "./threadAskStore";
 import { toastDeleted } from "./toastDeleted";
+import { useThreadRuns } from "./useSpaceWorkflows";
 
 export type SpacesThread = EnvironmentThreadShell;
 export type SpacesGroup = SidebarProjectSnapshot;
@@ -237,6 +239,9 @@ export function useSidebarSpaces(input: {
   // and its pins wait for it.
   const inboxMode = isInboxMode(settings);
   const asks = useOpenAsks();
+  const runs = useThreadRuns();
+  const reads = useThreadReads();
+  const connected = useConnectedEnvironmentIds();
   const view = enabled
     ? buildSpacesView({
         state: withShownSpace(inboxMode ? withoutGrids(state) : state, swipe?.shown),
@@ -257,6 +262,7 @@ export function useSidebarSpaces(input: {
         placementOverrides: settings.threadPlacementOverrides,
         inboxMode,
         asks,
+        outsideWork: { runs, reads, connected },
       })
     : null;
   const routeSpaceId = view?.routeSpaceId ?? null;

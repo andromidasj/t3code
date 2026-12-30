@@ -4494,7 +4494,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onAcknowledgeWoke={acknowledgeWoke}
                             onFileDropThreads={handleFileDrop}
                             forkChildPill={forkNesting.rowPill(threadKey)}
-                            forkNeed={forkRowNeed(forkInbox?.needs.get(threadKey))}
+                            forkNeed={forkRowNeed(
+                              forkInbox?.needs.get(threadKey),
+                              forkInbox?.waitingKeys.has(threadKey) === true,
+                            )}
                           />
                         );
                       };

@@ -1,6 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -9,6 +10,7 @@ import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { inboxThreadRequest } from "./inbox.logic";
 import { isLiveThread } from "./liveThreads.logic";
+import { mergeWork, waitsForItsWork, type OutsideWork } from "./outsideWork.logic";
 import {
   isHumanThread,
   isInboxLane,
@@ -35,6 +37,8 @@ import {
   type SidebarSpace,
   type SidebarSpacesState,
 } from "./spaces.logic";
+import type { ThreadRuns } from "./spaceWorkflows.logic";
+import { threadState, type ThreadReads } from "./threadAskCache";
 import type { ThreadAsk } from "./threadAsks.logic";
 import { threadNeed, type ThreadNeed, type ThreadNeeds } from "./threadsInbox.logic";
 
@@ -166,6 +170,70 @@ export interface SpaceThreadsInbox {
   readonly needs: ThreadNeeds;
   /** Bots' lanes of this Space that need the user or are open, which its list otherwise leaves out. */
   readonly laneKeys: ReadonlySet<string>;
+  /** Threads that wait for work of theirs that goes on by itself (waitsForItsWork). */
+  readonly waitingKeys: ReadonlySet<string>;
+}
+
+/** What tells which threads wait for their work. */
+export interface OutsideWorkSources {
+  readonly runs: ReadonlyMap<string, ThreadRuns>;
+  readonly reads: ThreadReads;
+  readonly connected: readonly EnvironmentId[];
+}
+
+/**
+ * The threads that wait for their work: their workflow runs, and the lanes they launched while
+ * those work on a message of theirs. One whose machine is away, or whose asks may have changed
+ * since they were read, stays listed.
+ */
+function threadsWaitingForWork<T extends SpacesThread>(
+  { runs, reads, connected }: OutsideWorkSources,
+  lineage: LineageIndex<T>,
+  launchers: LauncherEdges | undefined,
+  needs: ThreadNeeds,
+  lastVisitedAt: (key: string, thread: T) => string | undefined,
+  now: string,
+): ReadonlySet<string> {
+  const asks = (key: string) => {
+    const kind = needs.get(key)?.kind;
+    return kind === "approval" || kind === "input" || kind === "ask";
+  };
+  const askingRuns = new Set<string>();
+  for (const [key, { workflowRun }] of lineage) {
+    if (workflowRun != null && asks(key)) askingRuns.add(workflowRun.runId);
+  }
+  const works = new Map<string, OutsideWork[]>();
+  const add = (key: string, work: OutsideWork) => works.set(key, [...(works.get(key) ?? []), work]);
+  for (const [key, work] of runs) {
+    const waiting = work.waiting || [...work.runIds].some((id) => askingRuns.has(id));
+    add(key, { ...work, waiting });
+  }
+  for (const [laneKey, launcherKey] of launchers ?? []) {
+    const lane = lineage.get(laneKey);
+    const launcher = lineage.get(launcherKey);
+    if (lane === undefined || launcher === undefined) continue;
+    if (reads.get(laneKey)?.worksFor !== launcher.id) continue;
+    const moving = isThreadRunning(lane);
+    add(launcherKey, {
+      moving,
+      waiting: asks(laneKey),
+      endedAt: moving ? 0 : Date.parse(lane.latestRun?.completedAt ?? "") || 0,
+    });
+  }
+  const waiting = new Set<string>();
+  for (const [key, work] of works) {
+    const thread = lineage.get(key);
+    if (
+      thread !== undefined &&
+      !needs.has(key) &&
+      connected.includes(thread.environmentId) &&
+      reads.get(key)?.state === threadState(thread) &&
+      waitsForItsWork(thread, lastVisitedAt(key, thread), mergeWork(work), now)
+    ) {
+      waiting.add(key);
+    }
+  }
+  return waiting;
 }
 
 const NO_ASKS: readonly ThreadAsk[] = [];
@@ -200,6 +268,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly unresolvedLanes?: ReadonlySet<string>;
   /** The threads' open asks, for the Spaces whose threads are their inbox. */
   readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
+  readonly outsideWork?: OutsideWorkSources;
 }): SpacesView<T, G> {
   const resolved = resolveSpaces(input.state);
   const projects = indexSpaceProjects(resolved, input.groups);
@@ -228,13 +297,12 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const shownSpace =
     resolved.spaces.find((space) => space.id === routeSpaceId) ?? resolved.activeSpace;
 
+  const lastVisitedAt = (key: string, thread: T) =>
+    resolveThreadLastVisitedAt(thread.lastVisitedAt, input.localLastVisitedAt[key]);
   const isUnread = (thread: T) =>
     hasUnseenCompletion({
       ...thread,
-      lastVisitedAt: resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        input.localLastVisitedAt[sidebarThreadKey(thread)],
-      ),
+      lastVisitedAt: lastVisitedAt(sidebarThreadKey(thread), thread),
     });
   const inboxSpaceIds = new Set(
     resolved.spaces.filter((space) => space.threadsInbox === true).map((space) => space.id),
@@ -251,10 +319,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       const need = threadNeed({
         thread,
         asks: input.asks?.get(key) ?? NO_ASKS,
-        lastVisitedAt: resolveThreadLastVisitedAt(
-          thread.lastVisitedAt,
-          input.localLastVisitedAt[key],
-        ),
+        lastVisitedAt: lastVisitedAt(key, thread),
         lane,
         now: input.now,
       });
@@ -395,7 +460,23 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     gridThreadKeys: new Set(gridThreads.map(({ key }) => key)),
     stats,
     spaceIdsByThreadKey,
-    inbox: inboxShown ? { needs: inboxNeeds, laneKeys: inboxLaneKeys } : null,
+    inbox: inboxShown
+      ? {
+          needs: inboxNeeds,
+          laneKeys: inboxLaneKeys,
+          waitingKeys:
+            input.outsideWork === undefined
+              ? new Set()
+              : threadsWaitingForWork(
+                  input.outsideWork,
+                  lineage,
+                  input.requestLaunchers ?? input.launcherEdges,
+                  inboxNeeds,
+                  lastVisitedAt,
+                  input.now,
+                ),
+        }
+      : null,
   };
 }
 

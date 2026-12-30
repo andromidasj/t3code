@@ -3,12 +3,17 @@ import type { useGT } from "gt-react";
 
 import type { ThreadNeed } from "./threadsInbox.logic";
 
-/** The state a row shows over its own: its open asks, or a failed run that reading doesn't clear. */
-export type ForkRowNeed = number | "failed" | null;
+/**
+ * The state a row shows over its own: its open asks, a failed run that reading doesn't clear, or
+ * its work outside it.
+ */
+export type ForkRowNeed = number | "failed" | "waits" | null;
 
-export const forkRowNeed = (need: ThreadNeed | undefined): ForkRowNeed =>
+export const forkRowNeed = (need: ThreadNeed | undefined, waits: boolean): ForkRowNeed =>
   need === undefined
-    ? null
+    ? waits
+      ? "waits"
+      : null
     : need.kind === "failed"
       ? "failed"
       : need.kind === "ask"
@@ -17,6 +22,16 @@ export const forkRowNeed = (need: ThreadNeed | undefined): ForkRowNeed =>
 
 export function forkNeedStatus(need: ForkRowNeed, gt: ReturnType<typeof useGT>) {
   if (need === null) return null;
+  if (need === "waits") {
+    return {
+      status: "waiting" as ThreadListStatus,
+      topStatus: {
+        label: gt({ context: "thread status" })`Waiting`,
+        icon: "waiting" as const,
+        className: "text-muted-foreground",
+      },
+    };
+  }
   return need === "failed"
     ? {
         status: "failed" as ThreadListStatus,

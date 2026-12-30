@@ -867,6 +867,8 @@ describe("sidebar settle sweep", () => {
       const below = rowAt(2).getBoundingClientRect();
       document.dispatchEvent(pointer("pointermove", outsideX, below.y + 10, 1));
       document.dispatchEvent(pointer("pointerup", outsideX, below.y + 10, 0));
+      // The browser's click after a drag, which the drag swallows.
+      document.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
     expect(settle).not.toHaveBeenCalled();

@@ -20,7 +20,7 @@ export function useAtomCommand<A, E, W>(
 
   return (value, call) => {
     // Fork: whatever answers, approves, sends or removes does it once a press.
-    checkActingPress(command.label);
+    checkActingPress(command.label, value);
     return runAtomCommand(registry, command, value, {
       label,
       reportFailure,

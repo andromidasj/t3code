@@ -1,3 +1,5 @@
+import * as Predicate from "effect/Predicate";
+
 import { isElementOfAnyWindow, isHTMLElementOfAnyWindow } from "~/lib/ownerWindow";
 
 import { ACTING_COMMANDS } from "./actingCommands";
@@ -40,8 +42,8 @@ function onClick(event: MouseEvent) {
   const acted = acts(event.target);
   if (second && (acted || last.acted)) {
     last = { ...last, detail };
-    // The browser's own click for this press still comes.
-    press.dropped = !event.isTrusted;
+    // The browser's own click for this press still comes, unless a script made the click alone.
+    press.dropped = !event.isTrusted && press.detail > 0;
     drop(event);
     return;
   }
@@ -87,9 +89,18 @@ export function watchPresses(view: Window): void {
 // Added as the app loads, so it hears a press before any of the app's own window listeners do.
 if (typeof window !== "undefined") watchPresses(window);
 
-/** Fails where a button without the mark, or a held key, runs a command that acts. */
-export function checkActingPress(label: string): void {
+const deletesOnlyUnused = (value: unknown) =>
+  Predicate.hasProperty(value, "input") &&
+  Predicate.hasProperty(value.input, "onlyIfUnused") &&
+  value.input.onlyIfUnused === true;
+
+/**
+ * Fails where a button without the mark, or a held key, runs a command that acts. Closing a tab
+ * asks to delete its thread only if nothing was ever written there, so that may repeat.
+ */
+export function checkActingPress(label: string, value?: unknown): void {
   if ((live !== "not marked" && live !== "held key") || !ACTING_COMMANDS.has(label)) return;
+  if (deletesOnlyUnused(value)) return;
   const message = `${label} ran from a ${live === "held key" ? "held key" : "button without data-acts"}`;
   if (import.meta.env.DEV) throw new Error(message);
   console.error(message);

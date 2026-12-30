@@ -1644,6 +1644,7 @@ function CheckoutGitActionsControl({
 
         return (
           <MenuItem
+            data-acts
             key={`${item.id}-${item.label}`}
             disabled={!canWriteSourceControl || item.disabled}
             onClick={() => {
@@ -1853,6 +1854,7 @@ function CheckoutGitActionsControl({
           {gitActionProgress && vcsActionState.cancel ? (
             <div className="flex h-8 shrink-0 items-center self-start overflow-clip pe-2">
               <Button
+                data-acts
                 size="xs"
                 variant="ghost-destructive"
                 aria-describedby={progressLabelId}

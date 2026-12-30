@@ -200,7 +200,7 @@ export function PreviewMoreMenu({
           <MenuItem data-acts onClick={actions.clearCookies}>
             <T>Clear cookies</T>
           </MenuItem>
-          <MenuItem onClick={actions.clearCache}>
+          <MenuItem data-acts onClick={actions.clearCache}>
             <T>Clear cache</T>
           </MenuItem>
         </MenuGroup>

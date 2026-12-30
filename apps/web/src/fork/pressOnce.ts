@@ -2,7 +2,7 @@ import * as Predicate from "effect/Predicate";
 
 import { isElementOfAnyWindow, isHTMLElementOfAnyWindow } from "~/lib/ownerWindow";
 
-import { ACTING_COMMANDS } from "./actingCommands";
+import { ACTING_COMMANDS, GIT_ACTION } from "./actingCommands";
 
 /** Marks what answers, approves, sends or removes: a button, or a place whose every press may. */
 const ACTS = "[data-acts]";
@@ -59,14 +59,17 @@ function onKeyDown(event: KeyboardEvent) {
   }
   handling("held key");
   if (event.key !== "Enter" && event.key !== " ") return;
-  if (event.target === held?.target && writes(event.target, event.key)) return;
-  if (held?.acted || acts(event.target)) drop(event);
+  // The focus moved under a held key, as into a menu or dialog it opened: it aims at nothing there.
+  if (event.target !== held?.target) return drop(event);
+  if (writes(event.target, event.key)) return;
+  if (held.acted || acts(event.target)) drop(event);
 }
 
 /**
  * One press acts once. A click or key can bring the next question, row or button under the
  * pointer or the focus, so where either press of a pair is on something marked `data-acts`, the
- * second click of a double-click reaches nothing, and neither does a key still held.
+ * second click of a double-click reaches nothing, and neither does a key still held. A held key
+ * reaches nothing anywhere once the focus has moved.
  */
 export function watchPresses(view: Window): void {
   view.addEventListener(
@@ -99,7 +102,8 @@ const deletesOnlyUnused = (value: unknown) =>
  * asks to delete its thread only if nothing was ever written there, so that may repeat.
  */
 export function checkActingPress(label: string, value?: unknown): void {
-  if ((live !== "not marked" && live !== "held key") || !ACTING_COMMANDS.has(label)) return;
+  if (live !== "not marked" && live !== "held key") return;
+  if (!ACTING_COMMANDS.has(label) && !label.startsWith(GIT_ACTION)) return;
   if (deletesOnlyUnused(value)) return;
   const message = `${label} ran from a ${live === "held key" ? "held key" : "button without data-acts"}`;
   if (import.meta.env.DEV) throw new Error(message);

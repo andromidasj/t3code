@@ -33,6 +33,30 @@ it("lets a double-click and a held key press a marked button once, and an ordina
   expect(pressed).toEqual(["step", "step", "step", "send"]);
 });
 
+it("ends a held key's repeats where the press moved the focus", async () => {
+  let ran = 0;
+  const Menu = () => {
+    const [open, setOpen] = useState(false);
+    return open ? (
+      <button key="item" ref={(item) => item?.focus()} type="button" onClick={() => (ran += 1)}>
+        Item
+      </button>
+    ) : (
+      <button key="menu" type="button" onClick={() => setOpen(true)}>
+        Menu
+      </button>
+    );
+  };
+  await using _screen = await render(<Menu />);
+
+  page.getByText("Menu").element().focus();
+  await userEvent.keyboard("{Enter>4/}");
+  expect(document.activeElement?.textContent).toBe("Item");
+  expect(ran).toBe(0);
+  await userEvent.keyboard("{Enter}");
+  expect(ran).toBe(1);
+});
+
 it("drops the second click on whatever the first one put under the pointer", async () => {
   let deleted = 0;
   const Swapping = () => {

@@ -325,6 +325,67 @@ describe("WorkflowInbox", () => {
     expect(state.commands[1]).toEqual({ runId: "a", name: "release", choice: "Bug" });
   });
 
+  it("Enter after a number that only scrolled answers nothing, from the list or a focused choice", async () => {
+    setup();
+    await using _ = await desktop();
+    await browserPage.viewport(1280, 420);
+    const asked = question("a", 1);
+    const choiceDetails = Array.from({ length: 9 }, (_, index) => ({
+      value: `Berth ${index + 1}`,
+      description: "It has room for the ferry at low tide. ".repeat(6),
+    }));
+    state.snapshot = {
+      workflows: [],
+      runs: [run("a", "#1 Crash")],
+      questions: [
+        {
+          ...asked,
+          request: {
+            title: "a: bug or intended?",
+            choices: choiceDetails.map(({ value }) => value),
+            choiceDetails,
+          },
+        },
+      ],
+    };
+    await using screen = await render(
+      <div style={{ height: 420, display: "flex" }}>
+        <WorkflowInbox
+          environmentId={environmentId}
+          scope="needs-you"
+          selectedRunId={null}
+          runOpen={false}
+          onOpenRunDetail={vi.fn()}
+          onCloseRunDetail={vi.fn()}
+          onOpenRun={vi.fn()}
+          shownTab={null}
+          onOpenReference={vi.fn()}
+          onCloseLinked={vi.fn()}
+          onOpenThread={vi.fn()}
+          onOpenDefinitions={vi.fn()}
+        />
+      </div>,
+    );
+    const choice = (place: number) =>
+      screen.container.querySelector<HTMLElement>(`[data-workflow-choice="${place}"]`)!;
+    await expect.element(screen.getByText("a: bug or intended?")).toBeVisible();
+
+    await screen.getByRole("option").click();
+    choice(1).scrollIntoView();
+    await userEvent.keyboard("1");
+    expect(choice(1).getAttribute("aria-pressed")).toBe("true");
+    await userEvent.keyboard("9{Enter}");
+    expect(state.commands).toEqual([]);
+
+    choice(1).focus();
+    choice(1).scrollIntoView();
+    await userEvent.keyboard("9{Enter}");
+    expect(state.commands).toEqual([]);
+    await userEvent.keyboard("9{Enter}");
+    await expect.poll(() => state.commands.length).toBe(1);
+    expect(state.commands[0]).toMatchObject({ choice: "Berth 9" });
+  });
+
   it("holds an unconfirmed choice across a remount, and keeps it when the run used another", async () => {
     setup();
     await using _ = await desktop();

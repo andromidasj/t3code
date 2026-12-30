@@ -41,6 +41,7 @@ export function heldComposerSendBannerItem(
     description: resolve(msg("Edit or press Esc to cancel")),
     actions: (
       <Button
+        data-acts
         size="xs"
         variant="ghost"
         onPointerDown={(event) => event.preventDefault()}

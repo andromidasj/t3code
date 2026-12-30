@@ -32,6 +32,8 @@ export function FileSurfaceAction(props: {
   readonly disabled?: boolean;
   /** Keeps a disabled button focusable, so pressing it does not drop keyboard focus. */
   readonly focusableWhenDisabled?: boolean;
+  /** Fork: it sends or removes something, so a double-click does it once. */
+  readonly acts?: boolean;
   readonly onPress: () => void;
   readonly children: ReactNode;
 }) {
@@ -43,6 +45,7 @@ export function FileSurfaceAction(props: {
       render={
         pressed === undefined ? (
           <Button
+            data-acts={props.acts}
             type="button"
             className="shrink-0"
             disabled={disabled && !focusable}

@@ -400,13 +400,13 @@ export function WorktreeSetupCard({
           </Button>
         ) : null}
         {onWorkLocally && !checkingProject ? (
-          <Button type="button" size="xs" variant="ghost-muted" onClick={onWorkLocally}>
+          <Button data-acts type="button" size="xs" variant="ghost-muted" onClick={onWorkLocally}>
             <LaptopIcon aria-hidden />
             <T>Work locally</T>
           </Button>
         ) : null}
         {onCancel && running && !checkingProject ? (
-          <Button type="button" size="xs" variant="ghost-muted" onClick={onCancel}>
+          <Button data-acts type="button" size="xs" variant="ghost-muted" onClick={onCancel}>
             <XIcon aria-hidden />
             <T>Cancel</T>
           </Button>

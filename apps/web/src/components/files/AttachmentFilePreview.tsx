@@ -700,7 +700,7 @@ export function AttachmentFilePreview(props: {
         </FileSurfaceAction>
       ) : null}
       {props.onRemove ? (
-        <FileSurfaceAction label={gt`Remove from draft`} onPress={props.onRemove}>
+        <FileSurfaceAction acts label={gt`Remove from draft`} onPress={props.onRemove}>
           <Trash2Icon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}

@@ -751,7 +751,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
 
    - One press acts once, in every window: the second click of a double-click, or a key still held, does nothing
      where either press is on a button or place marked `data-acts`: whatever answers, approves, sends, stops or
-     removes, in upstream's views too (`pressOnce.ts`). Other buttons take both clicks. No timer: the
+     removes, in upstream's views too (`pressOnce.ts`). Other buttons take both clicks. A
+     held key also does nothing anywhere once the focus has moved, as into a menu it opened. No timer: the
      browser counts the clicks, so two taps on a touch screen too slow for it count as two. The lint rule
      `t3code/acting-buttons-are-marked` fails on a button without the mark whose words or handler say it acts, and a
      command in `actingCommands.ts` run from an unmarked button throws in development and tests. After an

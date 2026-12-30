@@ -65,6 +65,7 @@ export function ReactionBar({
           key={reaction.content}
           render={
             <button
+              data-acts
               type="button"
               aria-pressed={reaction.viewerHasReacted}
               aria-label={gt({
@@ -111,6 +112,7 @@ export function ReactionBar({
                   shown.find((reaction) => reaction.content === content)?.viewerHasReacted ?? false;
                 return (
                   <button
+                    data-acts
                     key={content}
                     type="button"
                     aria-pressed={reacted}

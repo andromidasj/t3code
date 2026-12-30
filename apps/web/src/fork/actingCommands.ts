@@ -1,3 +1,6 @@
+/** Commits, pushes or opens a pull request; each has its own name. */
+export const GIT_ACTION = "vcs-action:run-stacked:";
+
 const label = (name: string) => `environment-data:${name}`;
 
 /**
@@ -31,6 +34,8 @@ export const ACTING_COMMANDS: ReadonlySet<string> = new Set(
     "device:shutdown",
     "issues:comment",
     "issues:create",
+    "issues:react",
+    "issues:set-state",
     "orchestration:force-stop-thread",
     "orchestration:stop-workflow",
     "peer-links:answer-request",
@@ -43,6 +48,8 @@ export const ACTING_COMMANDS: ReadonlySet<string> = new Set(
     "pull-requests:comment",
     "pull-requests:reply-to-thread",
     "pull-requests:run-action",
+    "pull-requests:set-reaction",
+    "pull-requests:set-thread-resolution",
     "pull-requests:submit-review",
     "server:acp-registry:delete-session",
     "server:acp-registry:logout",
@@ -53,7 +60,9 @@ export const ACTING_COMMANDS: ReadonlySet<string> = new Set(
     "server:auth-revoke-connect-device",
     "server:auth-revoke-other-clients",
     "server:auth-revoke-pairing-link",
+    "server:consume-reset-credit",
     "server:home-widget:delete",
+    "server:reclaim-database-space",
     "server:remove-keybinding",
     "server:run-storage-cleanup",
     "server:scheduled-task:delete",
@@ -65,9 +74,11 @@ export const ACTING_COMMANDS: ReadonlySet<string> = new Set(
     "server:workflows:delete-definition",
     "server:workflows:resume",
     "server:workflows:run",
+    "source-control:publish-repository",
     "thread-handoff:adopt",
     "thread-handoff:cancel",
     "thread-handoff:start",
+    "threads:move-workspace",
     "vcs:remove-worktree",
     "workspace:approve-layout-commands",
   ].map(label),

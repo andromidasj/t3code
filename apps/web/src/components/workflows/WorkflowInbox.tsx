@@ -844,9 +844,11 @@ export function WorkflowInbox({
       // Fork: a held key, or a choice scrolled out of sight, arms nothing.
       const shown = `[data-workflow-choice="${event.key}"]`;
       if (event.repeat) return true;
-      if (!numberPicks(detailSection.current?.querySelector<HTMLElement>(shown))) return true;
-      setArmed({ key: ask.key, choice: choice.value });
-      if (choice.requireReason && reasonFor(ask.key) === "") {
+      const picks = numberPicks(detailSection.current?.querySelector<HTMLElement>(shown));
+      // A number that only scrolls takes back the pick and the focus before it: the Enter that
+      // follows was meant for this one.
+      setArmed(picks ? { key: ask.key, choice: choice.value } : null);
+      if (picks && choice.requireReason && reasonFor(ask.key) === "") {
         reasonInput.current?.focus();
       } else if (toList) {
         focusList();

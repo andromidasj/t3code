@@ -219,7 +219,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (!option) return;
       event.preventDefault();
       if (event.repeat) return;
-      const choices = optionsRef.current?.querySelectorAll<HTMLElement>("button[aria-pressed]");
+      const choices = optionsRef.current?.querySelectorAll<HTMLElement>("[data-question-option]");
       if (!numberPicks(choices?.[optionIndex])) return;
       selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
     };
@@ -400,6 +400,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   <div key={`${activeQuestion.id}:${optionValue}`}>
                     <button
                       type="button"
+                      data-question-option
                       aria-pressed={isSelected}
                       disabled={disabled || isResponding}
                       onClick={() => {

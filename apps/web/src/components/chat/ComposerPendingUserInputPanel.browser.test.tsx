@@ -200,6 +200,48 @@ it("lets active option digits answer the question before type-to-focus types int
   expect(composerKeys).toEqual(["2", "a", "1"]);
 });
 
+it("picks by number only an option on screen, whatever buttons a preview holds", async () => {
+  const onToggleOption = vi.fn(() => false);
+  const preview = `\`\`\`ts\n${"const berth = 1;\n".repeat(60)}\`\`\``;
+  const previewed: PendingUserInput = {
+    ...prompt,
+    questions: [
+      {
+        ...prompt.questions[0]!,
+        options: [
+          { label: "East", description: "", preview },
+          { label: "West", description: "" },
+        ],
+        multiSelect: false,
+      },
+    ],
+  };
+  await using screen = await render(
+    <div style={{ height: 400 }}>
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[previewed]}
+        cwd={undefined}
+        threadRef={threadRef}
+        respondingRequestIds={[]}
+        answers={{}}
+        questionIndex={0}
+        onToggleOption={onToggleOption}
+        onAdvance={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByRole("button", { name: /wrap/i }).first()).toBeVisible();
+  const viewport = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  viewport.scrollTop = 0;
+
+  await userEvent.keyboard("2");
+  expect(onToggleOption).not.toHaveBeenCalled();
+  expect(viewport.scrollTop).toBeGreaterThan(0);
+  await userEvent.keyboard("2");
+  expect(onToggleOption.mock.calls).toEqual([["question", "West"]]);
+});
+
 it("shows the next question from the top after the previous one was scrolled", async () => {
   const tallQuestion = (index: number) => ({
     id: `tall-${index}`,

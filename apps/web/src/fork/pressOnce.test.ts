@@ -7,7 +7,7 @@ import { ACTING_COMMANDS } from "./actingCommands";
 
 const STATE = new URL("../../../../packages/client-runtime/src/state/", import.meta.url);
 const ACTS =
-  /\b(?:adopt|answer|approve|archive|cancel|clear|close|comment|confirm|create|delete|deny|disable|dismiss|disconnect|force|interrupt|logout|merge|promote|remove|reply|resolve|respond|resume|retry|revert|revoke|run|send|settle|shutdown|signal|snooze|start|stop|submit|uninstall|unlink)\b/;
+  /\b(?:adopt|answer|approve|archive|cancel|clear|close|comment|confirm|consume|create|delete|deny|disable|dismiss|disconnect|force|interrupt|logout|merge|move|promote|publish-repository|react|reaction|reclaim|remove|reply|resolution|resolve|respond|resume|retry|reviewers|revert|revoke|run|send|settle|shutdown|set-state|signal|snooze|start|stop|submit|uninstall|unlink)\b/;
 
 /** Sets up, opens or closes something here: a second press changes nothing the user could miss. */
 const DOES_NOT_ACT = new Set([
@@ -29,6 +29,7 @@ const DOES_NOT_ACT = new Set([
   "provider:auth-start",
   "provider:install-cancel",
   "provider:install-start",
+  "pull-requests:request-reviewers",
   "pull-requests:update-comment",
   "server:acp-registry:disable-provider",
   "server:auth-create-pairing-credential",

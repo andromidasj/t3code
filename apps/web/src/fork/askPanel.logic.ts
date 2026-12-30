@@ -112,8 +112,10 @@ export function askPanelModel(
     const settled = state.picks[version] ?? null;
     // What the open field holds is the answer, so a choice picked before waits behind it.
     const written = writing && (words.trim() !== "" || files > 0);
-    const pick = settled !== null && settled.choice !== null && written ? null : settled;
     const skipped = state.skipped.has(version);
+    // So it does for one left for later, whose file a reload lost.
+    const waits = settled !== null && settled.choice !== null && writing && (written || skipped);
+    const pick = waits ? null : settled;
     const answered = pick !== null && pick.choice !== null ? true : written && !skipped;
     return {
       ask,

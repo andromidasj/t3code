@@ -709,20 +709,21 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      where it is narrow) when the box holds anything, and then the same button reads "Send message". They are always two
      messages, never one: the answers in the order asked, each with its files, and the box as an ordinary message, a slash
      command too. Enter, ⌘Enter and the button send the same from the box, a field for words or the chat, folded panel or not
-     (`submitComposer`, `useSendAskPicks.ts`, `AskSendLabel.tsx`), and the setting for which key sends holds in all of them. A held key
-     or a double-click sends one of the two (`pressOnce.ts`). As the answers go the box keeps its text, files and caret, and takes the focus if it
+     (`submitComposer`, `useSendAskPicks.ts`, `AskSendLabel.tsx`), and the setting for which key sends holds in all of them. Any other way to send,
+     as from a citation's comment or into a new thread, sends the message alone. A held key
+     or a double-click sends one of the two, and a press that ends once the button says something else sends nothing (`pressOnce.ts`, `data-sends`). As the answers go the box keeps its text, files and caret, and takes the focus if it
      was in the panel. ⌘Enter goes on to the next thread only with nothing filled in left here, so with a message in the box
-     it stays, and its next press sends that and goes on. In a field Enter goes to the next question while one is left. Words
+     it stays, and its next press sends that and goes on, though the bot is at work on the answers by then. In a field Enter goes to the next question while one is left. Words
      count as an answer as they are typed; a skipped ask's don't, and adding a file accepts none. Answers always queue behind a running turn,
      whatever a plain message does then, and "Waits its turn" stands by the button. While an approval, a provider's question or a
-     queued message's edit is up, the panel folds and answers wait. While an ask is open the send keys never send a queued message. No key sends a
+     queued message's edit is up, the panel folds and answers wait. While Send has a label its keys never send a queued message. No key sends a
      queued message while the chat is hidden or something beside it has the focus.
      **Answer with my message** moves the box's text and files into the open question's words, and **Put my message back** undoes
      it while the answer is exactly as the move left it (`askFromMessage.ts`). It moves nothing, and says why, while a file or dictation is still arriving,
      when the files don't fit, or when the box holds a chip words can't carry: a thread, terminal, review, page or reply reference.
      A file that can't be uploaded or an ask that changed stops all the answers, and the panel says why. As their turn to send comes, behind any message of
      yours still going out, the asks are read again (for up to 10 seconds), and if one changed or closed meanwhile nothing is sent: the panel keeps showing its answer, to
-     copy or dismiss. Two devices that answer the same ask within those seconds can still both reach the bot, as the
+     copy or dismiss, or with **Put in message box** to get its words and files back. Two devices that answer the same ask within those seconds can still both reach the bot, as the
      server takes no conditional message; the first counts. A sent answer shows as "Sending your answer…" until the
      conversation holds it. One still in the queue can be sent now, moved or removed but not edited; removed, its
      question comes back with the pick, words and files as they were. So
@@ -734,7 +735,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      words** is the last choice, with the next number, and opens a field that takes pasted, dropped and picked files, which go out as attachments named
      under their question; one that can't be uploaded stops the send. **Back to choices** or Escape closes the field:
      what is in it stays a draft but answers nothing. Picks, words and files outlast a switch of question or thread, and a
-     reload (`askPanelStore.ts`; words whose file didn't answer nothing until you accept them), each for its question as it was asked: once that changed or closed, they show as not
+     reload (`askPanelStore.ts`; words whose file didn't, or that a build up to 09af004f820 saved unsettled, answer nothing until you accept them, and nor does a choice they had replaced), each for its question as it was asked: once that changed or closed, they show as not
      sent. An answer not sent yet marks its thread's row as a draft, like a message in the box, and the row's **Discard
      draft** drops both, with one Undo (`askDrafts.ts`).
      **Show in chat** goes to the question in the conversation, however far back, and **Explain** asks the

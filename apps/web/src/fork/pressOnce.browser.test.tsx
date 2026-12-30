@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -31,6 +32,41 @@ it("lets a double-click and a held key press a marked button once, and an ordina
   page.getByText("Send").element().focus();
   await userEvent.keyboard("{Enter>3/}");
   expect(pressed).toEqual(["step", "step", "step", "send"]);
+});
+
+it("sends only what the button said as the press on it began", async () => {
+  const sent: string[] = [];
+  let say: (sends: string) => void = () => {};
+  const Send = () => {
+    const [sends, setSends] = useState("answer");
+    say = (next) => flushSync(() => setSends(next));
+    return (
+      <button type="button" data-acts data-sends={sends} onClick={() => sent.push(sends)}>
+        Send
+      </button>
+    );
+  };
+  await using _screen = await render(<Send />);
+  const button = page.getByText("Send").element() as HTMLElement;
+
+  const down = () => button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  const click = () => button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  down();
+  say("message");
+  click();
+  expect(sent).toEqual([]);
+  down();
+  click();
+  expect(sent).toEqual(["message"]);
+
+  // Space presses as it comes up.
+  button.focus();
+  await userEvent.keyboard("{ >}");
+  say("answer");
+  await userEvent.keyboard("{/ }");
+  expect(sent).toEqual(["message"]);
+  await userEvent.keyboard(" ");
+  expect(sent).toEqual(["message", "answer"]);
 });
 
 it("ends a held key's repeats where the press moved the focus", async () => {

@@ -223,6 +223,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   hasSendableContent: boolean;
   askSendLabel: string | null;
   askSendNote: string | null;
+  sends: string;
   canResume: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage: boolean;
@@ -258,6 +259,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         hasSendableContent={props.hasSendableContent}
         askSendLabel={props.askSendLabel}
         askSendNote={props.askSendNote}
+        sends={props.sends}
         canResume={props.canResume}
         preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
         isEditingQueuedMessage={props.isEditingQueuedMessage}

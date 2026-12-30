@@ -103,16 +103,21 @@ function readSaved(): Readonly<Record<string, AskPanelState>> {
     const version = rest.join("\n");
     const { pick, words, tried, writing, skipped, files } = JSON.parse(
       localStorage.getItem(name) ?? "{}",
-    ) as Partial<SavedDraft & { readonly files: readonly string[] }>;
+    ) as Partial<SavedDraft & { readonly files: readonly string[] }> & {
+      /** Up to 09af004f820 the files were named here, and nothing said an ask was skipped. */
+      readonly pick?: { readonly files?: readonly string[] };
+    };
     const state = states[key] ?? NEW_ASK_PANEL;
     // Words whose file wasn't kept answer nothing until the user has looked at them again, a
     // closed field's too, once it is opened. A choice picked beside those still stands.
     const held = fileIds(key, version);
     const inWords = writing === true || pick?.choice === null;
-    const lost = files?.every((id) => held.includes(id)) === false;
-    const waits = skipped === true || lost;
+    const kept = files ?? pick?.files;
+    const lost = kept?.every((id) => held.includes(id)) === false;
+    const maybeSkipped = files === undefined && writing === true && pick?.choice !== null;
+    const waits = skipped === true || lost || maybeSkipped;
     const stands = pick !== undefined && (!waits || pick.choice !== null);
-    savedFiles.set(name, (files ?? held).join());
+    savedFiles.set(name, (kept ?? held).join());
     states[key] = {
       ...state,
       picks: stands ? { ...state.picks, [version]: pick } : state.picks,
@@ -120,7 +125,7 @@ function readSaved(): Readonly<Record<string, AskPanelState>> {
       tried: tried === undefined ? state.tried : { ...state.tried, [version]: tried },
       writing: inWords ? new Set(state.writing).add(version) : state.writing,
       skipped: waits ? new Set(state.skipped).add(version) : state.skipped,
-      opened: lost ? version : state.opened,
+      opened: lost || maybeSkipped ? version : state.opened,
       problem: lost ? FILE_LOST : state.problem,
     };
   }

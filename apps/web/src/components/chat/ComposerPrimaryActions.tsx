@@ -68,6 +68,8 @@ interface ComposerPrimaryActionsProps {
   /** Fork: what Send takes while the thread asks something, in place of its icon. */
   askSendLabel?: string | null;
   askSendNote?: string | null;
+  /** Fork: names what Send takes; a press that ends after it changed sends nothing. */
+  sends?: string;
   canResume?: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
@@ -295,6 +297,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   hasSendableContent,
   askSendLabel = null,
   askSendNote = null,
+  sends,
   canResume = false,
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
@@ -519,6 +522,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const sendButton = (
     <button
       data-acts
+      data-sends={sends}
       type={showResume ? "button" : "submit"}
       className={cn(
         "relative isolate flex h-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none sm:h-8 [&_svg]:pointer-events-none",

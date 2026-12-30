@@ -10,7 +10,7 @@ type KeyEvent = Parameters<typeof resolveShortcutCommand>[0] & {
 };
 
 /**
- * What the key means to Send while the thread asks something, whatever it means while a turn runs:
+ * What the key means to Send while that says what it takes, whatever it means while a turn runs:
  * "send", "next" for the key that also goes on to the next thread, or null. A setting can ask for
  * the modifier, for some texts only: a field's own, or the message box's `prompt` elsewhere.
  */

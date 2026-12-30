@@ -6719,6 +6719,7 @@
   "57e03a99c8802084": "Explain",
   "2c41adce0f0e9ad8": [["count", "plural", { "one": "답변을 보내는 중…", "other": ["답변 ", ["count"], "개를 보내는 중…"] }]],
   "bb67cfb8d4cb9eae": ["Not sent, the question changed or closed: ", ["question"]],
+  "dc9f7e2ad7ee8b2c": "Put in message box",
   "c317fa79a76d4963": "소스",
   "552a619e54d5a384": "이 리비전에는 아티팩트가 없습니다",
   "92bb23bf0e906311": ["이 브랜치는 ", ["baseBranch"], "보다 오래되었습니다."],

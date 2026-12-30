@@ -75,7 +75,6 @@ import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
 import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
-import { hasAskToAnswer } from "~/fork/askPicks";
 import { askSendKey } from "~/fork/askSendKey";
 import { useSendAskPicks } from "~/fork/useSendAskPicks";
 import { isChatsKey } from "~/fork/chatKeys";
@@ -3675,10 +3674,9 @@ export default function ChatView(props: ChatViewProps) {
         if (event.isComposing || event.keyCode === 229) return false;
         // Fork: a key for something beside the chat, or while it is hidden, sends nothing waiting.
         if (!isChatsKey(composerOverlayElement, event.target)) return false;
-        // Fork: while the thread asks something, this key is Send's.
+        // Fork: while Send says what it takes, its keys do only that.
         if (
-          forkAnswersRef !== null &&
-          hasAskToAnswer(forkAnswersRef) &&
+          composerRef.current?.labelsSend() === true &&
           askSendKey(event, keybindings, settings.sendShortcut, promptRef.current) !== null
         )
           return false;

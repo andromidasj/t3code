@@ -32,8 +32,15 @@ let held: {
   /** It sent something from a field that still holds other text. */
   readonly sent?: boolean;
 } | null = null;
+/** What Send said it takes as the press or key now on it went down. */
+let began: { readonly on: Element; readonly sends: string | undefined } | null = null;
 /** What the event being handled may do; null outside a press. The next press can beat the timer. */
 let live: "act" | "not marked" | "held key" | null = null;
+
+const readSends = (target: EventTarget | null) => {
+  const on = isElementOfAnyWindow(target) ? target.closest<HTMLElement>("[data-sends]") : null;
+  return on && { on, sends: on.dataset.sends };
+};
 
 const handling = (state: typeof live) => {
   live = state;
@@ -45,6 +52,13 @@ function onClick(event: MouseEvent) {
   // iPad Safari can drop a quick pair's first tap: the lone second then counts as a first.
   const second = press.dropped || (detail > 1 && detail > last.detail);
   const acted = acts(event.target);
+  const now = readSends(event.target);
+  // It would send something other than the button said as the press on it began.
+  if (now !== null && began?.on === now.on && began.sends !== now.sends) {
+    last = { acted, detail };
+    drop(event);
+    return;
+  }
   if (second && (acted || last.acted)) {
     last = { ...last, detail };
     // The browser's own click for this press still comes, unless a script made the click alone.
@@ -59,6 +73,7 @@ function onClick(event: MouseEvent) {
 function onKeyDown(event: KeyboardEvent) {
   if (!event.repeat) {
     live = null;
+    began = readSends(event.target);
     held = { target: event.target, acted: acts(event.target) };
     return;
   }
@@ -72,12 +87,12 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 /**
- * One press acts once. A click or key can bring the next question, row or button under the
- * pointer or the focus, so where either press of a pair is on something marked `data-acts`, the
- * second click of a double-click reaches nothing, and neither does a key still held. A held key
- * reaches nothing anywhere once the focus has moved.
+ * One press acts once, and only as Send said when it began. It can bring something new under the
+ * pointer or focus, so near `data-acts` a double-click's second click and a held key reach
+ * nothing, and a held key reaches nothing anywhere once the focus has moved.
  */
 export function watchPresses(view: Window): void {
+  view.addEventListener("pointerdown", ({ target }) => (began = readSends(target)), true);
   view.addEventListener(
     "mousedown",
     ({ detail }) => {

@@ -22,7 +22,13 @@ import { isMacPlatform } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { askExplainPrompt } from "./askChat.logic";
-import { boxInUse, moveMessageBack, moveMessageToAsk, useMovedMessage } from "./askFromMessage";
+import {
+  boxInUse,
+  moveMessageBack,
+  moveMessageToAsk,
+  moveUnsentToBox,
+  useMovedMessage,
+} from "./askFromMessage";
 import { AskPanelView, SendingAnswers, UnsentAnswers } from "./AskPanelView";
 import { hasWritten, unsentPicks, type AskPanelRow } from "./askPanel.logic";
 import {
@@ -146,7 +152,14 @@ export function ThreadAskPanel(props: {
 
   const unsentAnswers =
     unsent.length === 0 ? null : (
-      <UnsentAnswers picks={unsent} onDismiss={(pick) => dropUnsent(key, pick)} />
+      <UnsentAnswers
+        picks={unsent}
+        onPutInBox={(pick) => {
+          const refused = moveUnsentToBox(threadRef, pick);
+          return refused === null ? null : messages(refused);
+        }}
+        onDismiss={(pick) => dropUnsent(key, pick)}
+      />
     );
   const notes = (
     <>

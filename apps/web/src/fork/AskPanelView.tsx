@@ -478,10 +478,13 @@ export function SendingAnswers({ count }: { readonly count: number }) {
 /** Answers that never went out, because their question changed or closed first. */
 export function UnsentAnswers(props: {
   readonly picks: readonly UnsentPick[];
+  /** Puts the words and files in the message box; says why when it can't. */
+  readonly onPutInBox: (pick: UnsentPick) => string | null;
   readonly onDismiss: (pick: UnsentPick) => void;
 }) {
   const gt = useGT();
   const fileCount = useFileCountLabel();
+  const [refused, setRefused] = useState<{ version: string; why: string } | null>(null);
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root data-testid="ask-unsent" variant="warning">
@@ -497,9 +500,27 @@ export function UnsentAnswers(props: {
                   <span className="line-clamp-3 text-foreground" dir={textDirection(answer)}>
                     {[answer, files > 0 ? fileCount(files) : ""].filter(Boolean).join(" · ")}
                   </span>
+                  {part === "words" && refused?.version === version ? (
+                    <span role="alert" className="block text-destructive">
+                      {refused.why}
+                    </span>
+                  ) : null}
                 </span>
               </ComposerBanner.Content>
               <ComposerBanner.Actions>
+                {part === "words" ? (
+                  <Button
+                    data-acts
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      const why = props.onPutInBox(pick);
+                      setRefused(why === null ? null : { version, why });
+                    }}
+                  >
+                    {gt`Put in message box`}
+                  </Button>
+                ) : null}
                 {answer === "" ? null : <MessageCopyButton text={answer} />}
                 <Button
                   data-acts

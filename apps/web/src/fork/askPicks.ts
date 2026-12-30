@@ -63,10 +63,6 @@ const readAnswers = (ref: ScopedThreadRef) => {
 /** Whether the thread holds an answer to send, which then goes before what the message box holds. */
 export const hasAskAnswers = (ref: ScopedThreadRef): boolean => readAnswers(ref).length > 0;
 
-/** Whether the thread has an ask without an answer on its way. */
-export const hasAskToAnswer = (ref: ScopedThreadRef): boolean =>
-  readThreadsInboxSpace() !== null && readAsksToAnswer(askPanelKey(ref)).length > 0;
-
 /** Takes the thread's answers for one message, or null with none, or while one is on its way. */
 export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
   const key = askPanelKey(ref);

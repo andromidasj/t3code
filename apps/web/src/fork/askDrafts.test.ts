@@ -59,7 +59,7 @@ async function load(log: readonly AskLogEntry[], listed = true) {
   const { askFilesItem } = await import("./askFiles");
   const { replyAttachmentsDraftId } = await import("./inboxReply");
   const { readAsksToAnswer, threadAskCache } = await import("./threadAskStore");
-  const { moveMessageBack, moveMessageToAsk } = await import("./askFromMessage");
+  const { moveMessageBack, moveMessageToAsk, moveUnsentToBox } = await import("./askFromMessage");
   if (listed) threadAskCache.request([], new Set([KEY]));
   const asks = readAsksToAnswer(KEY);
   const version = "ship\nm1";
@@ -82,6 +82,7 @@ async function load(log: readonly AskLogEntry[], listed = true) {
       ]),
     moveIn: () => moveMessageToAsk(REF, asks[0]!, version),
     moveBack: () => moveMessageBack(REF, version),
+    putUnsent: (unsent: Parameters<typeof moveUnsentToBox>[1]) => moveUnsentToBox(REF, unsent),
     box: () => useComposerDraftStore.getState().getComposerDraft(REF),
     addToBox: (...names: readonly string[]) => {
       const { addFiles, addImages } = useComposerDraftStore.getState();
@@ -216,6 +217,43 @@ it("holds words whose picture was lost while their field was closed", async () =
   expect(again.readAskPanel(KEY, [again.ship]).answers).toEqual([]);
 });
 
+it("brings back no choice that a lost picture had taken the place of", async () => {
+  const both = [entry("m1", `${ask("Ship it?")}\n${ask("Rename it?", "name")}`)];
+  const [ship, name] = openAsks(both);
+  const asks = [ship!, name!];
+  const app = await load(both);
+  app.pickAsk(KEY, asks, ship!, { answer: "Yes", choice: 0 });
+  app.openWords(KEY, ship!);
+  app.attach();
+  localStorage.removeItem("t3code:composer-drafts:v1");
+  await load(both);
+  const again = await load(both);
+  again.pickAsk(KEY, asks, name!, { answer: "No", choice: 1 });
+  expect(again.readAskPanel(KEY, asks).answers).toMatchObject([{ ask: { id: "name" } }]);
+  // Back at the choices the user sees it marked, and it counts again.
+  again.closeWords(KEY, "ship\nm1");
+  expect(again.readAskPanel(KEY, asks).answers).toHaveLength(2);
+});
+
+it("sends nothing by itself that an older build may have saved as left for later", async () => {
+  const old = (draft: object) =>
+    localStorage.setItem("t3code:fork:ask-drafts:1:mac:t1\nship\nm1", JSON.stringify(draft));
+  const words = { text: "Ship now", question: "Ship it?" };
+  const settled = { answer: "Ship now", choice: null, question: "Ship it?" };
+  const answers = async () => {
+    const app = await load(ASKED);
+    expect(app.panel()).toMatchObject({ words: "Ship now", writing: true });
+    return app.readAskPanel(KEY, [app.ship]).answers.length;
+  };
+  old({ words, writing: true });
+  expect(await answers()).toBe(0);
+  expect(await answers()).toBe(0);
+  old({ words, writing: true, pick: { ...settled, files: ["f1"] } });
+  expect(await answers()).toBe(0);
+  old({ words, writing: true, pick: { ...settled, files: [] } });
+  expect(await answers()).toBe(1);
+});
+
 it("misses a file that joined after the words, too", async () => {
   const app = await load(ASKED);
   app.writeAsk(KEY, app.ship, "Use this chart");
@@ -323,6 +361,21 @@ it("takes a moved message back only from the answer as the move left it", async 
   other.moveBack();
   expect(other.message()).toBe("Not before noon");
   expect(other.panel()).toMatchObject({ words: "Go ahead", state: "skipped" });
+});
+
+it("gives back the words and files of an answer whose question ended", async () => {
+  const app = await load(ASKED);
+  app.write("See");
+  app.addToBox("quay.png");
+  app.moveIn();
+  app.write("One more thing");
+  const version = "ship\nm1";
+  app.putUnsent({ version, part: "words", question: "Ship it?", answer: "See", files: 2 });
+  const box = app.box()!;
+  // A file its text doesn't name goes with the next edit.
+  expect(box.prompt).toMatch(/^One more thing\n\nSee.*tides\.csv/);
+  expect([box.images.length, box.files.length, app.panel().files]).toEqual([1, 1, 0]);
+  expect(app.useAskPanelStore.getState()[KEY]?.words).toEqual({});
 });
 
 it("moves nothing where an answer can't hold it all", async () => {

@@ -15,17 +15,23 @@ import {
 import { hasActiveVoiceInput } from "~/speech/voiceInputSession";
 
 import { askFilesItem } from "./askFiles";
-import type { AskFileRevisions, AskPanelRow, AskPanelState } from "./askPanel.logic";
+import type { AskFileRevisions, AskPanelRow, AskPanelState, UnsentPick } from "./askPanel.logic";
 import {
   askDraftMark,
   askPanelKey,
+  dropUnsent,
   putAskDraft,
   readAskDraft,
   readAskDraftMark,
   readAskWords,
   writeAsk,
 } from "./askPanelStore";
-import { replyAttachmentsDraftId, saveReplyImages, splitPrompt } from "./inboxReply";
+import {
+  moveReplyAttachments,
+  replyAttachmentsDraftId,
+  saveReplyImages,
+  splitPrompt,
+} from "./inboxReply";
 import type { ThreadAsk } from "./threadAsks.logic";
 
 const REFUSED = {
@@ -118,19 +124,42 @@ export function useMovedMessage(
   return moved.mark === askDraftMark(state, row.version, filesOf(row.version));
 }
 
+/** Why the box can't take `count` files from the answer now; null when it can. */
+const refusal = (ref: ScopedThreadRef, answer: ComposerThreadTarget, count: number) => {
+  if (isTaking(ref) || isTaking(answer)) return REFUSED.adding;
+  const full = countDraftAttachments(ref) + count > PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
+  return full ? REFUSED.full : null;
+};
+
+const addToBox = (ref: ScopedThreadRef, text: string) => {
+  const { getComposerDraft, setPrompt } = useComposerDraftStore.getState();
+  const parts = [getComposerDraft(ref)?.prompt ?? "", text];
+  setPrompt(ref, parts.filter((part) => part.trim() !== "").join("\n\n"));
+};
+
+/** Puts an answer in words whose question ended in the box, with its files. */
+export function moveUnsentToBox(ref: ScopedThreadRef, unsent: UnsentPick): string | null {
+  const key = askPanelKey(ref);
+  const item = askFilesItem(key, unsent.version);
+  const refused = refusal(ref, replyAttachmentsDraftId(item), unsent.files);
+  if (refused !== null) return refused;
+  addToBox(ref, unsent.answer);
+  moveReplyAttachments(item, ref);
+  void saveReplyImages(ref);
+  dropUnsent(key, unsent);
+  return null;
+}
+
 /** Puts the moved message back in the box, behind anything written there since. */
 export function moveMessageBack(ref: ScopedThreadRef, version: string): string | null {
   const key = askPanelKey(ref);
   const moved = useMovedStore.getState()[nameOf(key, version)];
   if (moved?.mark !== readAskDraftMark(key, version)) return null;
   const answer = replyAttachmentsDraftId(askFilesItem(key, version));
-  if (isTaking(ref) || isTaking(answer)) return REFUSED.adding;
-  if (countDraftAttachments(ref) + moved.files.size > PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
-    return REFUSED.full;
-  const store = useComposerDraftStore.getState();
-  const typed = store.getComposerDraft(ref)?.prompt ?? "";
+  const refused = refusal(ref, answer, moved.files.size);
+  if (refused !== null) return refused;
   moveDraftAttachments(answer, ref, moved.files, { allowDuplicates: true });
-  store.setPrompt(ref, typed.trim() === "" ? moved.prompt : `${typed}\n\n${moved.prompt}`);
+  addToBox(ref, moved.prompt);
   void saveReplyImages(ref);
   putAskDraft(key, version, moved.before);
   useMovedStore.setState(({ [nameOf(key, version)]: _back, ...others }) => others, true);

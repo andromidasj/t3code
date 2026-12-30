@@ -414,11 +414,12 @@ import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { boxInUse } from "~/fork/askFromMessage";
-import { hasAskAnswers, hasAskToAnswer } from "~/fork/askPicks";
+import { hasAskAnswers } from "~/fork/askPicks";
 import { askPanelKey, setAskProblem } from "~/fork/askPanelStore";
 import { askSendKey } from "~/fork/askSendKey";
 import { AskSendLabel, AskSendNote, useAskSend } from "~/fork/AskSendLabel";
 import { pressSent } from "~/fork/pressOnce";
+import { askVersion } from "~/fork/threadAsks.logic";
 import { useAskPanel } from "~/fork/useAskPanel";
 import { planAdvanceToNextThread } from "~/advanceToNextThread";
 import { composerProjectMentionText } from "~/fork/composerProjectMentions";
@@ -487,6 +488,8 @@ export interface ChatComposerHandle {
   requestStop: () => boolean;
   /** Fork: Send, pressed away from the message box; `next` goes on to the next thread after. */
   sendWithAsks: (next: boolean, event?: KeyboardEvent) => boolean;
+  /** Fork: Send says what it takes, so its keys do only that. */
+  labelsSend: () => boolean;
   isCaretAtStart: () => boolean;
   compactContext: () => void;
   readSnapshot: () => {
@@ -2495,6 +2498,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     left: messageLeftFor === attachmentTargetKey,
     running: phase === "running" || phase === "connecting",
   });
+  // What Send takes, whose and which, for a press that ends after that has changed.
+  const sends = [
+    attachmentTargetKey,
+    ...(sendsAnswers ? asks.answers.map(({ ask }) => askVersion(ask)) : ["message"]),
+  ].join("\n");
   const compactsBeforeSend =
     props.resumeCompactionTokens !== null && !props.keepFullHistory && !sendsAnswers;
   const collapsedComposerPrimaryActionDisabled =
@@ -3117,12 +3125,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly send?: ChatComposerProps["onSend"];
       readonly sendsQueuedMessage?: boolean;
       readonly staysInThread?: boolean;
-      readonly forkAskKey?: ReturnType<typeof askSendKey>;
+      /** Fork: from the button that says what it sends, or one of its own keys. */
+      readonly forkSend?: ReturnType<typeof askSendKey>;
     },
   ) => {
-    // Fork: one press sends one thing, the thread's answers first and the message box with the
-    // next. What the box already sent off, and waits for its dictation, goes on as it was.
-    if (forkAsksRef !== null && !options?.afterDictation && hasAskAnswers(forkAsksRef)) {
+    const forkSend = options?.forkSend ?? null;
+    // Fork: one press of Send sends one thing, the thread's answers first and the message box with
+    // the next. Any other way to send is about the message alone.
+    if (forkAsksRef !== null && forkSend !== null && hasAskAnswers(forkAsksRef)) {
       event?.preventDefault();
       pressSent();
       const reason = askAnswersBlockedReason();
@@ -3131,22 +3141,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return false;
       }
       setMessageLeftFor(boxInUse(forkAsksRef) ? attachmentTargetKey : null);
-      onSendAskAnswers(options?.forkAskKey === "next" || submissionIntent === "next");
+      onSendAskAnswers(forkSend === "next");
       return true;
     }
-    // While the thread asks something this key is Send's alone, whatever else it does elsewhere.
-    const sendsForAsks =
-      forkAsksRef !== null && (options?.forkAskKey ?? null) !== null && hasAskToAnswer(forkAsksRef);
-    if (sendsForAsks && options?.forkAskKey === "next" && !boxInUse(forkAsksRef)) {
+    // While Send says what it takes this key is Send's alone, whatever else it does elsewhere.
+    const sendsAsLabelled = forkSend !== null && askSend !== null;
+    if (sendsAsLabelled && forkSend === "next" && forkAsksRef !== null && !boxInUse(forkAsksRef)) {
       event?.preventDefault();
       goOnPastAsks();
       return true;
     }
-    // The message the answers left behind was no follow-up to the turn those started.
-    const sendIntent =
-      options?.staysInThread && messageLeftFor !== attachmentTargetKey
-        ? "foreground"
-        : submissionIntent;
+    // The message the answers left behind is no follow-up to the turn those started, so the key
+    // that goes on still does.
+    const goesOn = messageLeftFor === attachmentTargetKey && forkSend === "next";
+    if (goesOn) dispatchMode = undefined;
+    const sendIntent = goesOn ? "next" : options?.staysInThread ? "foreground" : submissionIntent;
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -3253,7 +3262,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       options?.sendsQueuedMessage &&
-      !sendsForAsks &&
+      !sendsAsLabelled &&
       !activePendingProgress &&
       !isEditingQueuedMessage &&
       onSteerNextQueuedMessage()
@@ -3262,7 +3271,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       options?.fromShortcut &&
-      !sendsForAsks &&
+      !sendsAsLabelled &&
       // Send-and-next shares Mod+Shift+Enter with the queue shortcut when sending needs a modifier,
       // and migrated non-Mac configs keep composer Mod+Enter after prepended Ctrl+Enter.
       ((submissionIntent === "next" &&
@@ -3317,12 +3326,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return true;
   };
   const submitComposerStable = useStableCallback(submitComposer);
+  const labelsSendStable = useStableCallback(() => askSend !== null);
   const sendWithAsksStable = useStableCallback((next: boolean, event?: KeyboardEvent) => {
     if (forkAsksRef === null) return false;
     const answers = hasAskAnswers(forkAsksRef);
     if (!answers && !boxInUse(forkAsksRef)) return next && goOnPastAsks();
     const sent = submitComposer(undefined, undefined, next ? "next" : undefined, {
-      forkAskKey: next ? "next" : "send",
+      forkSend: next ? "next" : "send",
       ...(next && event ? { staysInThread: readSendAndNextChord(event).staysInThread } : {}),
     });
     // The panel, and the focus in it, goes with the answers: the same key now means the message.
@@ -3360,6 +3370,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           activeTurnDefault: followUpBehavior,
         }),
         intent === "next" && readSendAndNextChord(event).staysInThread ? "foreground" : intent,
+        { forkSend: askSendKey(event, keybindings, settings.sendShortcut, promptRef.current) },
       );
     },
   });
@@ -3376,6 +3387,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         canSteer,
       }),
       running && alternateModifier ? "alternate" : undefined,
+      { forkSend: "send" },
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
@@ -3541,7 +3553,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !event.shiftKey &&
             !event.altKey,
           ...(intent === "next" ? readSendAndNextChord(event) : {}),
-          forkAskKey: askSendKey(event, keybindings, settings.sendShortcut, promptRef.current),
+          forkSend: askSendKey(event, keybindings, settings.sendShortcut, promptRef.current),
         }),
       promptSuggestion: offeredPromptSuggestion,
       dismissPromptSuggestion,
@@ -4927,6 +4939,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return stop !== null;
       },
       sendWithAsks: sendWithAsksStable,
+      labelsSend: labelsSendStable,
       isCaretAtStart: () => {
         const range = composerEditorRef.current?.readSelectionRange();
         return range !== undefined && range.start === 0 && range.end === 0;
@@ -5350,6 +5363,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 >
                   <button
                     data-acts
+                    data-sends={sends}
                     type="button"
                     data-chat-composer-transition-actions="true"
                     className={cn(
@@ -5364,7 +5378,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       event.stopPropagation();
                       if (showResumeAction) onResume();
                       else if (compactsBeforeSend) expandMobileComposer();
-                      else submitComposer();
+                      else submitComposer(undefined, undefined, undefined, { forkSend: "send" });
                     }}
                   >
                     {!sendsAnswers && (composerSendHeld || isSendBusy) ? (
@@ -5693,6 +5707,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     hasSendableContent={hasMessageToSend || voiceInputActive || sendsAnswers}
                     askSendLabel={askSend?.label ?? null}
                     askSendNote={askSend?.note ?? null}
+                    sends={sends}
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}

@@ -23,6 +23,16 @@ export interface ThreadNeed {
 const ms = (value: string | null | undefined): number => Date.parse(value ?? "");
 const known = (value: number, fallback: number) => (Number.isNaN(value) ? fallback : value);
 
+/** When its latest run failed, in epoch milliseconds, unless the user wrote after or it resumes. */
+export function failedAt(thread: EnvironmentThreadShell): number | null {
+  const run = thread.latestRun;
+  if (run?.status !== "failed" || isThreadRunning(thread)) return null;
+  // A usage limit that resumes by itself needs nobody.
+  if (thread.limitRecovery?.autoResume === true) return null;
+  const at = known(ms(run.completedAt ?? run.startedAt ?? run.requestedAt), ms(thread.createdAt));
+  return known(ms(thread.latestUserMessageAt), 0) > at ? null : at;
+}
+
 /**
  * Whether a thread needs the user in a Space whose threads are the inbox: an open ask, a pending
  * request, a failed run they haven't written after, or an unread reply in a thread they started or
@@ -56,10 +66,7 @@ export function threadNeed(input: {
   if (!input.lane && run !== null && !isThreadRunning(thread)) {
     const endedAt = known(ms(run.completedAt ?? run.startedAt ?? run.requestedAt), created);
     if (run.status === "failed") {
-      // A usage limit that resumes by itself needs nobody.
-      const resumes = thread.limitRecovery?.autoResume === true;
-      const wroteAfter = known(ms(thread.latestUserMessageAt), 0) > endedAt;
-      if (!resumes && !wroteAfter) ended = "failed";
+      if (failedAt(thread) !== null) ended = "failed";
     } else if (
       (input.readByUser === true ||
         thread.source.createdBy === "user" ||

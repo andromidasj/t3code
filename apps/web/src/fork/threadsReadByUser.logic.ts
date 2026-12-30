@@ -15,16 +15,17 @@ import type { LauncherEdges } from "./sidebarLineage";
 
 const JOBS_TITLE = /·\s*(?:scheduled jobs\b|automations\s*\()/i;
 
-interface Launcher {
-  readonly id: ThreadId;
-  /** Undefined while this client has neither its shell nor its title. */
+/** What a launcher was when this client last had its shell or read it; undefined parts are unknown. */
+export interface Launcher {
   readonly title: string | undefined;
-  readonly written: boolean;
+  /** Whether the user wrote in it. */
+  readonly written: boolean | undefined;
 }
 
 /** A thread schedules run in, so nobody reads there what a lane it launched reports. */
-const runsJobs = (launcher: Launcher): boolean =>
-  JOBS_TITLE.test(launcher.title ?? "") || (isScheduledThreadId(launcher.id) && !launcher.written);
+const runsJobs = (id: ThreadId, launcher: Launcher | undefined): boolean =>
+  JOBS_TITLE.test(launcher?.title ?? "") ||
+  (isScheduledThreadId(id) && launcher?.written === false);
 
 type TaskFields = Pick<ScheduledTask, "threadId" | "threadMode" | "projectId" | "title" | "prompt">;
 
@@ -47,11 +48,15 @@ function isSilent(thread: EnvironmentThreadShell, tasks: readonly TaskFields[]):
 }
 
 /** A lane in a worktree of its own builds for someone, whoever launched it; others only report. */
-const reportsPastLauncher = (thread: EnvironmentThreadShell, launcher: Launcher): boolean =>
-  thread.worktreePath === null && runsJobs(launcher);
+const reportsPastLauncher = (
+  thread: EnvironmentThreadShell,
+  id: ThreadId,
+  launcher: Launcher | undefined,
+): boolean => thread.worktreePath === null && runsJobs(id, launcher);
 
-const launcherOf = (shell: EnvironmentThreadShell): Launcher => ({
-  id: shell.id,
+const launcherOf = (
+  shell: Pick<EnvironmentThreadShell, "title" | "latestUserAuthoredMessageAt">,
+): Launcher => ({
   title: shell.title,
   written: shell.latestUserAuthoredMessageAt != null,
 });
@@ -65,13 +70,38 @@ const mayReport = (thread: EnvironmentThreadShell): boolean =>
   // A scheduled run that ended without a reply has nothing to read.
   thread.source.latestRunQuiet !== true;
 
+/** `seen` and the launchers listed now, so one that is archived or left out later is still known. */
+export function withListedLaunchers(
+  seen: ReadonlyMap<string, Launcher>,
+  threads: readonly EnvironmentThreadShell[],
+  senders: LauncherSenders,
+): ReadonlyMap<string, Launcher> {
+  const byKey = new Map(threads.map((thread) => [sidebarThreadKey(thread), thread]));
+  const next = new Map(seen);
+  let changed = false;
+  for (const [lane, { environmentId }] of byKey) {
+    const sender = senders.get(lane) ?? null;
+    if (sender === null || sender === SENT_BY_SCRIPT) continue;
+    const key = sidebarThreadKey({ environmentId, id: sender });
+    const shell = byKey.get(key);
+    if (shell === undefined) continue;
+    const now = launcherOf(shell);
+    const before = next.get(key);
+    if (before?.title === now.title && before?.written === now.written) continue;
+    next.set(key, now);
+    changed = true;
+  }
+  return changed ? next : seen;
+}
+
 /**
- * The launchers whose titles threadsReadByUser still needs, by machine: the server leaves threads
- * settled a while ago out of what it sends.
+ * The launchers threadsReadByUser still has to read, by machine: the server leaves threads settled
+ * a while ago out of what it sends.
  */
 export function unlistedLaunchers(
   threads: readonly EnvironmentThreadShell[],
   senders: LauncherSenders,
+  seen: ReadonlyMap<string, Launcher> = new Map(),
 ): ReadonlyMap<EnvironmentId, readonly ThreadId[]> {
   const listed = new Set(threads.map(sidebarThreadKey));
   const missing = new Map<EnvironmentId, Set<ThreadId>>();
@@ -79,9 +109,10 @@ export function unlistedLaunchers(
     if (thread.archivedAt !== null || thread.settledOverride === "settled") continue;
     if (thread.worktreePath !== null || !mayReport(thread)) continue;
     const sender = senders.get(sidebarThreadKey(thread)) ?? null;
-    if (sender === null || sender === SENT_BY_SCRIPT || isScheduledThreadId(sender)) continue;
+    if (sender === null || sender === SENT_BY_SCRIPT) continue;
     const { environmentId } = thread;
-    if (listed.has(sidebarThreadKey({ environmentId, id: sender }))) continue;
+    const key = sidebarThreadKey({ environmentId, id: sender });
+    if (listed.has(key) || seen.has(key)) continue;
     missing.set(environmentId, (missing.get(environmentId) ?? new Set()).add(sender));
   }
   return new Map([...missing].map(([environmentId, ids]) => [environmentId, [...ids].toSorted()]));
@@ -98,7 +129,7 @@ export function launchersThatRead(
       const thread = byKey.get(lane);
       const shell = byKey.get(launcher);
       if (thread === undefined || shell === undefined) return true;
-      return !reportsPastLauncher(thread, launcherOf(shell));
+      return !reportsPastLauncher(thread, shell.id, launcherOf(shell));
     }),
   );
 }
@@ -112,8 +143,8 @@ export function threadsReadByUser(
   threads: readonly EnvironmentThreadShell[],
   senders: LauncherSenders,
   tasks: ScheduledTasksByEnvironment,
-  /** The titles of unlistedLaunchers, by thread key, as far as they are read. */
-  launcherTitles: ReadonlyMap<string, string> = new Map(),
+  /** The launchers no longer listed, by thread key, as far as they were seen or read. */
+  launchers: ReadonlyMap<string, Launcher> = new Map(),
 ): ReadonlySet<string> {
   const byKey = new Map(threads.map((thread) => [sidebarThreadKey(thread), thread]));
   const reportsToUser = (key: string, thread: EnvironmentThreadShell): boolean => {
@@ -128,9 +159,8 @@ export function threadsReadByUser(
     const shell = byKey.get(launcherKey);
     return reportsPastLauncher(
       thread,
-      shell === undefined
-        ? { id: sender, title: launcherTitles.get(launcherKey), written: false }
-        : launcherOf(shell),
+      sender,
+      shell === undefined ? launchers.get(launcherKey) : launcherOf(shell),
     );
   };
   const keys = new Set<string>();

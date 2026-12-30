@@ -680,7 +680,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      launched it (titled `<desk> · scheduled jobs` or `<desk> · automations (<area>)`, or opened by a schedule and never
      written in) and it has no worktree of its own, which only builders get. Such reports don't settle with their jobs thread.
      It stays hidden while its run goes on, after a scheduled run without a reply, while every task that runs in it has Delivery set to Silent, and until its first
-     message, its machine's scheduled tasks, or the title of a launcher settled long ago, are read. A schedule's thread is told by its id (`thread:project:…`), as the server
+     message, its machine's scheduled tasks, or a launcher settled long ago (its title, and for a schedule's thread whether you wrote in it), are read. A launcher
+     seen once stays known for the session, archived or not. A schedule's thread is told by its id (`thread:project:…`), as the server
      names its first message after the task and the time. A one-time task is gone once it ran, so its Silent isn't known. There is no hiding by hand: a settled thread comes back with its next message.
      A read thread that only waits for its own work sits under Working, marked Waiting: a run tagged
      `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a thread it launched
@@ -821,7 +822,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `t3-artifact://<environment>/<desk>/<slug>/<n>` (the latest without `<n>`), which opens in the
      app from a thread or an ask.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
-     trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
+     trailing `[t3-delivery: <mode>]` on its prompt, on a line of its own or after its last words, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
      failures, approvals and questions still notify. Unmarked tasks notify as before.
      The Board's Jobs view, and the Scheduled jobs strip at the bottom of All (open while a job

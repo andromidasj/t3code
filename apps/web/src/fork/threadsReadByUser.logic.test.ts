@@ -11,6 +11,8 @@ import {
   launchersThatRead,
   threadsReadByUser,
   unlistedLaunchers,
+  withListedLaunchers,
+  type Launcher,
   type ScheduledTasksByEnvironment,
 } from "./threadsReadByUser.logic";
 
@@ -64,13 +66,18 @@ function shown(
     readonly sender?: LaneSender;
     readonly tasks?: ScheduledTasksByEnvironment;
     readonly readAt?: string;
-    readonly titles?: ReadonlyMap<string, string>;
+    readonly launchers?: ReadonlyMap<string, Launcher>;
   } = {},
 ) {
   const [thread] = threads;
   const key = sidebarThreadKey(thread);
   const senders = new Map(options.sender === undefined ? [] : [[key, options.sender]]);
-  const readByUser = threadsReadByUser(threads, senders, options.tasks ?? NO_TASKS, options.titles);
+  const readByUser = threadsReadByUser(
+    threads,
+    senders,
+    options.tasks ?? NO_TASKS,
+    options.launchers,
+  );
   const hidden = isInboxLane(thread, threadsInboxPlacements(undefined, readByUser));
   const need = threadNeed({
     thread,
@@ -143,11 +150,34 @@ describe("threadsReadByUser", () => {
     expect(asked(lane({ settledOverride: "settled" }))).toEqual([]);
 
     const titled = (title: string) =>
-      shown([lane()], { sender: gone, titles: new Map([[key, title]]) });
+      shown([lane()], { sender: gone, launchers: new Map([[key, { title, written: undefined }]]) });
     expect(shown([lane()], { sender: gone })).toBe("hidden");
     expect(titled("Desk · scheduled jobs")).toBe("reply");
     expect(titled("Desk · main")).toBe("hidden");
-    expect(shown([lane()], { sender: ThreadId.make("thread:project:p:old") })).toBe("reply");
+  });
+
+  it("takes a schedule's thread that is no longer listed for one the user works in or doesn't once read", () => {
+    const digest = scheduled();
+    const key = sidebarThreadKey(digest);
+    const senders = new Map([[sidebarThreadKey(lane()), digest.id]]);
+    expect([...unlistedLaunchers([lane()], senders)]).toEqual([[env, [digest.id]]]);
+    const from = (written: boolean) =>
+      shown([lane()], {
+        sender: digest.id,
+        launchers: new Map([[key, { title: digest.title, written }]]),
+      });
+    expect(shown([lane()], { sender: digest.id })).toBe("hidden");
+    expect(from(false)).toBe("reply");
+    expect(from(true)).toBe("hidden");
+  });
+
+  it("keeps a report listed when its launcher is archived", () => {
+    const jobs = botThread("mcp:launch:jobs", { title: "Desk · scheduled jobs" });
+    const senders = new Map([[sidebarThreadKey(lane()), jobs.id]]);
+    const seen = withListedLaunchers(new Map(), [lane(), jobs], senders);
+    expect(withListedLaunchers(seen, [lane()], senders)).toBe(seen);
+    expect([...unlistedLaunchers([lane()], senders, seen)]).toEqual([]);
+    expect(shown([lane()], { sender: jobs.id, launchers: seen })).toBe("reply");
   });
 
   it("lists what a jobs thread launched, but not a builder's lane or an ordinary thread's", () => {

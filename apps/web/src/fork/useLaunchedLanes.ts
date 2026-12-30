@@ -15,7 +15,6 @@ import { useForkSettings } from "./forkSettings";
 import { threadRequest } from "./threadRequest.logic";
 import {
   isAgentLaunched,
-  isLaunchedLane,
   isScheduleOpened,
   launcherLookupTargets,
   namesNoLauncher,
@@ -138,7 +137,9 @@ const sharedSnoozedUnanswered = sharedResult(
           thread.settledOverride !== "settled" &&
           thread.worktreePath === null &&
           effectiveSnoozed(thread, { now }) &&
-          isLaunchedLane(thread) &&
+          isAgentLaunched(thread) &&
+          thread.pinnedAt == null &&
+          thread.latestUserAuthoredMessageAt == null &&
           !isScheduleOpened(thread) &&
           !senders.has(sidebarThreadKey(thread)),
       )

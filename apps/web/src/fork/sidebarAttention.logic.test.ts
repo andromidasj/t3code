@@ -1,3 +1,4 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
@@ -73,9 +74,9 @@ it("counts what a closed sidebar hides", () => {
 it("counts a bot's report the user never opened, though its thread is a lane", () => {
   const { lastVisitedAt: _, ...unopened } = shell("report", { lane: true });
   const report = { ...unopened, createdAt: BEFORE };
-  const count = (readByUser: ReadonlySet<string>) =>
+  const count = (thread: EnvironmentThreadShell, readByUser: ReadonlySet<string>) =>
     countSidebarAttention({
-      threads: [report],
+      threads: [thread],
       openThreadKey: null,
       now: NOW,
       localLastVisitedAt: {},
@@ -84,7 +85,12 @@ it("counts a bot's report the user never opened, though its thread is a lane", (
       inboxMode: true,
       asks: new Map(),
       readByUser,
-    }).done;
-  expect(count(new Set())).toBe(0);
-  expect(count(new Set([sidebarThreadKey(report)]))).toBe(1);
+    });
+  const reported = new Set([sidebarThreadKey(report)]);
+  expect(count(report, new Set()).done).toBe(0);
+  expect(count(report, reported).done).toBe(1);
+  // Reading clears a reply, not a failure.
+  const failed = { ...report, latestRun: { ...report.latestRun, status: "failed" as const } };
+  expect(count({ ...report, lastVisitedAt: NOW }, reported)).toMatchObject({ failed: 0, done: 0 });
+  expect(count({ ...failed, lastVisitedAt: NOW }, reported)).toMatchObject({ failed: 1, done: 0 });
 });

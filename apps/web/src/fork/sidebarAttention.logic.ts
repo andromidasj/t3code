@@ -21,6 +21,7 @@ import {
 } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import type { OpenAsksByThread } from "./threadAskCache";
+import { failedAt } from "./threadsInbox.logic";
 
 /** Most urgent first: the badge takes the color of the first kind with any threads. */
 const KINDS = ["approval", "input", "request", "failed", "done"] as const;
@@ -80,6 +81,11 @@ export function countSidebarAttention(input: {
       ? isInboxLane(thread, input.placementOverrides)
       : isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);
     if (lane && !reported) continue;
+    // Reading a failed report leaves it waiting in the list (threadNeed).
+    if (reported && failedAt(thread) !== null) {
+      counts.failed += 1;
+      continue;
+    }
     const visited = {
       ...thread,
       lastVisitedAt:

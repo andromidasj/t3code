@@ -414,11 +414,11 @@ import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { boxInUse } from "~/fork/askFromMessage";
-import { hasAskToAnswer, readAskPress } from "~/fork/askPicks";
-import { isCommand } from "~/fork/askPanel.logic";
+import { hasAskAnswers, hasAskToAnswer } from "~/fork/askPicks";
 import { askPanelKey, setAskProblem } from "~/fork/askPanelStore";
-import { isAskSendKey } from "~/fork/askSendKey";
+import { askSendKey } from "~/fork/askSendKey";
 import { AskSendLabel, AskSendNote, useAskSend } from "~/fork/AskSendLabel";
+import { pressSent } from "~/fork/pressOnce";
 import { useAskPanel } from "~/fork/useAskPanel";
 import { planAdvanceToNextThread } from "~/advanceToNextThread";
 import { composerProjectMentionText } from "~/fork/composerProjectMentions";
@@ -562,14 +562,16 @@ export interface ChatComposerProps {
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
-  /** Fork: the same for a send that takes answers, which doesn't need the thread loaded. */
+  /** Fork: the same for the thread's answers, which don't need it loaded. */
   askSendDisabledReason?: string | null;
+  /** Fork: sends the answers alone; `next` goes on to the next thread after. */
+  onSendAskAnswers: (next: boolean) => void;
   isPreparingWorktree: boolean;
   canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
   /** Fork: the thread whose status pill shows the dictation level; null without one. */
   statusPillThreadKey: string | null;
-  /** Fork: the thread whose answers Send takes along; null where its panel can't be answered. */
+  /** Fork: the thread whose answers Send takes first; null where its panel can't be answered. */
   forkAsksRef: ScopedThreadRef | null;
   /** Fork: puts a key pasted into the message box in a waiting secret's field, if one takes it. */
   onFillPendingSecret: (value: string) => boolean;
@@ -650,11 +652,6 @@ export interface ChatComposerProps {
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-    directAnnotation?: undefined,
-    detachedOverride?: undefined,
-    pinnedAnswer?: undefined,
-    /** Fork: the answers it takes along, as they stood when it was pressed (readAskPress). */
-    askPress?: string | null,
   ) => void;
   onSteerNextQueuedMessage: () => boolean;
   /** Fork: in an Inbox ask, the send pinned to the ask as shown now, for a send after dictation. */
@@ -673,8 +670,6 @@ export interface ChatComposerProps {
       readonly prompt: string;
       readonly sendContext: ReturnType<ChatComposerHandle["getSendContext"]>;
     },
-    pinnedAnswer?: undefined,
-    askPress?: string | null,
   ) => void;
   onResume: () => void;
   onInterrupt: () => void;
@@ -808,6 +803,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
     askSendDisabledReason = externalSendDisabledReason,
+    onSendAskAnswers,
     isPreparingWorktree,
     canSteer,
     environmentUnavailable,
@@ -1404,6 +1400,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     m,
   );
   const composerSendDisabledReason =
+    externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
       ? attachmentBlockReason
@@ -1719,11 +1716,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   } = useRestingComposerControlsLayout(null, true);
   const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
   const { model: asks } = useAskPanel(forkAsksRef);
-  const sendsAnswers = asks.answers.length > 0 && !isCommand(prompt);
-  const answersDisabledReason = askSendDisabledReason ?? composerSendDisabledReason;
-  const sendDisabledReason = sendsAnswers
-    ? answersDisabledReason
-    : (externalSendDisabledReason ?? composerSendDisabledReason);
+  // Fork: Send takes these first, so only what holds them back holds it.
+  const sendsAnswers = asks.answers.length > 0;
+  const sendDisabledReason = sendsAnswers ? askSendDisabledReason : composerSendDisabledReason;
+  // Fork: the draft whose message stayed behind as the answers went, until it goes or is emptied.
+  const [messageLeftFor, setMessageLeftFor] = useState<string | null>(null);
   const showResumeAction =
     canResume &&
     !sendsAnswers &&
@@ -2490,29 +2487,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
+  if (messageLeftFor === attachmentTargetKey && !hasMessageToSend && !voiceInputActive) {
+    setMessageLeftFor(null);
+  }
   const askSend = useAskSend(asks, {
     message: hasMessageToSend || voiceInputActive,
-    command: isCommand(prompt),
+    left: messageLeftFor === attachmentTargetKey,
     running: phase === "running" || phase === "connecting",
   });
   const compactsBeforeSend =
     props.resumeCompactionTokens !== null && !props.keepFullHistory && !sendsAnswers;
   const collapsedComposerPrimaryActionDisabled =
     (phase === "running" && askSend === null) ||
-    isSendBusy ||
-    composerSendHeld ||
     sendDisabledReason !== null ||
-    noProviderAvailable ||
-    projectSelectionRequired ||
     environmentUnavailable !== null ||
-    (!hasMessageToSend && !sendsAnswers && !showResumeAction);
-  const collapsedComposerPrimaryActionLabel = composerSendHeld
-    ? gt`Sending when ready`
-    : showResumeAction
-      ? gt`Resume thread`
-      : compactsBeforeSend
-        ? gt`Open composer to compact and send`
-        : (askSend?.label ?? gt`Send message`);
+    (!sendsAnswers &&
+      (isSendBusy ||
+        composerSendHeld ||
+        noProviderAvailable ||
+        projectSelectionRequired ||
+        (!hasMessageToSend && !showResumeAction)));
+  const collapsedComposerPrimaryActionLabel =
+    composerSendHeld && !sendsAnswers
+      ? gt`Sending when ready`
+      : showResumeAction
+        ? gt`Resume thread`
+        : compactsBeforeSend
+          ? gt`Open composer to compact and send`
+          : (askSend?.label ?? gt`Send message`);
   // Another question in the same card may still be recording or transcribing while on the last question.
   const otherQuestionVoiceActive =
     speechInput.busyElsewhere &&
@@ -2557,15 +2559,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         : null;
   });
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
-  const isBlockedBy = (reason: string | null) =>
-    isComposerSubmissionBlocked({
-      submissionTarget,
-      noProviderAvailable,
-      sendDisabledReason: reason,
-      attachmentBlockReason,
-      environmentUnavailable: environmentUnavailable !== null,
-    });
-  const submissionBlocked = isBlockedBy(sendDisabledReason);
+  const submissionBlocked = isComposerSubmissionBlocked({
+    submissionTarget,
+    noProviderAvailable,
+    sendDisabledReason: composerSendDisabledReason,
+    attachmentBlockReason,
+    environmentUnavailable: environmentUnavailable !== null,
+  });
   const submitAfterPreparingImages = useSubmitAfterPreparingImages(
     attachmentTargetKey,
     submissionBlocked,
@@ -2578,10 +2578,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // The pending Submit button follows the answer's own blockers, matching submitComposer.
   const primaryActionSendDisabledReason =
     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
-    (speechInput.preparing ? gt`Preparing voice input` : null);
+    (speechInput.preparing && !sendsAnswers ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!activePendingProgress && !sendsAnswers && (noProviderAvailable || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -3067,7 +3067,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       options?: {
         readonly afterDictation?: boolean;
         readonly send?: ChatComposerProps["onSend"];
-        readonly askPress?: string | null;
       },
     ) => void
   >(() => {});
@@ -3095,6 +3094,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
     };
   };
+  const askAnswersBlockedReason = () =>
+    askSendDisabledReason ??
+    (environmentUnavailable !== null ||
+    !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+      ? gt`Nothing can be sent yet.`
+      : null);
   const goOnPastAsks = () => {
     const advance =
       forkAsksRef !== null && asks.allSkipped ? planAdvanceToNextThread(forkAsksRef) : null;
@@ -3112,32 +3117,36 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly send?: ChatComposerProps["onSend"];
       readonly sendsQueuedMessage?: boolean;
       readonly staysInThread?: boolean;
-      readonly forkAskSendKey?: boolean;
-      readonly askPress?: string | null;
+      readonly forkAskKey?: ReturnType<typeof askSendKey>;
     },
   ) => {
-    // Fork: read as Send is pressed, so nothing filled in while it waits goes along unseen.
-    const askPress =
-      options?.askPress !== undefined
-        ? options.askPress
-        : forkAsksRef === null || isCommand(promptRef.current)
-          ? null
-          : readAskPress(forkAsksRef);
+    // Fork: one press sends one thing, the thread's answers first and the message box with the
+    // next. What the box already sent off, and waits for its dictation, goes on as it was.
+    if (forkAsksRef !== null && !options?.afterDictation && hasAskAnswers(forkAsksRef)) {
+      event?.preventDefault();
+      pressSent();
+      const reason = askAnswersBlockedReason();
+      if (reason !== null) {
+        setAskProblem(askPanelKey(forkAsksRef), reason);
+        return false;
+      }
+      setMessageLeftFor(boxInUse(forkAsksRef) ? attachmentTargetKey : null);
+      onSendAskAnswers(options?.forkAskKey === "next" || submissionIntent === "next");
+      return true;
+    }
     // While the thread asks something this key is Send's alone, whatever else it does elsewhere.
     const sendsForAsks =
-      options?.forkAskSendKey === true && forkAsksRef !== null && hasAskToAnswer(forkAsksRef);
-    if (sendsForAsks && askPress === null && !boxInUse(forkAsksRef)) {
+      forkAsksRef !== null && (options?.forkAskKey ?? null) !== null && hasAskToAnswer(forkAsksRef);
+    if (sendsForAsks && options?.forkAskKey === "next" && !boxInUse(forkAsksRef)) {
       event?.preventDefault();
       goOnPastAsks();
       return true;
     }
-    // Answers wait for their turn, so the key that also steers a running one means only "next".
+    // The message the answers left behind was no follow-up to the turn those started.
     const sendIntent =
-      askPress !== null && options?.forkAskSendKey
-        ? "next"
-        : options?.staysInThread
-          ? "foreground"
-          : submissionIntent;
+      options?.staysInThread && messageLeftFor !== attachmentTargetKey
+        ? "foreground"
+        : submissionIntent;
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -3164,7 +3173,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (stillLive) {
           submitComposerRef.current(dispatchMode, sendIntent, {
             afterDictation: true,
-            askPress,
             ...(pinnedSend === null ? {} : { send: pinnedSend }),
           });
           return;
@@ -3194,32 +3202,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           submissionTarget: capturedSubmissionTarget,
           event: undefined,
           onSend: (sendEvent) => {
-            capturedDetachedSend(
-              sendEvent,
-              resolvedDispatchMode,
-              sendIntent,
-              undefined,
-              {
+            capturedDetachedSend(sendEvent, resolvedDispatchMode, sendIntent, undefined, {
+              prompt: transcribedText,
+              sendContext: {
+                ...capturedSendContext,
+                ...(latestDraft
+                  ? {
+                      images: latestDraft.images,
+                      files: latestDraft.files,
+                      terminalContexts: latestDraft.terminalContexts,
+                      previewAnnotations: latestDraft.previewAnnotations,
+                      reviewComments: latestDraft.reviewComments,
+                      threadContexts: latestDraft.threadContexts,
+                      environmentContexts: latestDraft.environmentContexts,
+                    }
+                  : {}),
                 prompt: transcribedText,
-                sendContext: {
-                  ...capturedSendContext,
-                  ...(latestDraft
-                    ? {
-                        images: latestDraft.images,
-                        files: latestDraft.files,
-                        terminalContexts: latestDraft.terminalContexts,
-                        previewAnnotations: latestDraft.previewAnnotations,
-                        reviewComments: latestDraft.reviewComments,
-                        threadContexts: latestDraft.threadContexts,
-                        environmentContexts: latestDraft.environmentContexts,
-                      }
-                    : {}),
-                  prompt: transcribedText,
-                },
               },
-              undefined,
-              askPress,
-            );
+            });
             return true;
           },
         });
@@ -3228,16 +3228,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
-      (askPress === null ? submissionBlocked : isBlockedBy(answersDisabledReason)) ||
+      submissionBlocked ||
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
     ) {
       event?.preventDefault();
-      if (askPress !== null && forkAsksRef !== null) {
-        setAskProblem(
-          askPanelKey(forkAsksRef),
-          answersDisabledReason ?? gt`Nothing can be sent yet.`,
-        );
-      }
       return false;
     }
     if (composerSendHeld) {
@@ -3259,7 +3253,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       options?.sendsQueuedMessage &&
-      askPress === null &&
       !sendsForAsks &&
       !activePendingProgress &&
       !isEditingQueuedMessage &&
@@ -3269,7 +3262,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       options?.fromShortcut &&
-      askPress === null &&
       !sendsForAsks &&
       // Send-and-next shares Mod+Shift+Enter with the queue shortcut when sending needs a modifier,
       // and migrated non-Mac configs keep composer Mod+Enter after prepended Ctrl+Enter.
@@ -3289,12 +3281,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return true;
     }
     // An empty draft has nothing to send; Enter does what the Resume thread button does.
-    if (
-      showResumeAction &&
-      askPress === null &&
-      !activePendingProgress &&
-      promptRef.current.trim().length === 0
-    ) {
+    if (showResumeAction && !activePendingProgress && promptRef.current.trim().length === 0) {
       event?.preventDefault();
       if (isSendBusy || environmentUnavailable !== null) return false;
       onResume();
@@ -3317,10 +3304,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               canSteer,
             }),
           sendIntent,
-          undefined,
-          undefined,
-          undefined,
-          askPress,
         );
         return !providerInputRejectedRef.current;
       },
@@ -3336,11 +3319,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const submitComposerStable = useStableCallback(submitComposer);
   const sendWithAsksStable = useStableCallback((next: boolean, event?: KeyboardEvent) => {
     if (forkAsksRef === null) return false;
-    if (readAskPress(forkAsksRef) === null && !boxInUse(forkAsksRef)) return next && goOnPastAsks();
-    submitComposer(undefined, undefined, next ? "next" : undefined, {
-      forkAskSendKey: next,
+    const answers = hasAskAnswers(forkAsksRef);
+    if (!answers && !boxInUse(forkAsksRef)) return next && goOnPastAsks();
+    const sent = submitComposer(undefined, undefined, next ? "next" : undefined, {
+      forkAskKey: next ? "next" : "send",
       ...(next && event ? { staysInThread: readSendAndNextChord(event).staysInThread } : {}),
     });
+    // The panel, and the focus in it, goes with the answers: the same key now means the message.
+    if (event && answers && sent && boxInUse(forkAsksRef)) composerEditorRef.current?.focus();
     return true;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed submission handler to the asynchronous dictation completion
@@ -3555,7 +3541,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !event.shiftKey &&
             !event.altKey,
           ...(intent === "next" ? readSendAndNextChord(event) : {}),
-          forkAskSendKey: isAskSendKey(event, keybindings),
+          forkAskKey: askSendKey(event, keybindings, settings.sendShortcut, promptRef.current),
         }),
       promptSuggestion: offeredPromptSuggestion,
       dismissPromptSuggestion,
@@ -5372,7 +5358,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     )}
                     disabled={collapsedComposerPrimaryActionDisabled}
                     aria-label={collapsedComposerPrimaryActionLabel}
-                    aria-busy={composerSendHeld || isSendBusy || undefined}
+                    aria-busy={(!sendsAnswers && (composerSendHeld || isSendBusy)) || undefined}
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -5381,7 +5367,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       else submitComposer();
                     }}
                   >
-                    {composerSendHeld || isSendBusy ? (
+                    {!sendsAnswers && (composerSendHeld || isSendBusy) ? (
                       <Spinner size="sm" aria-hidden="true" />
                     ) : showResumeAction ? (
                       <PlayIcon className="size-4 fill-current" aria-hidden="true" />
@@ -5699,8 +5685,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     stopShortcutLabel={stopShortcutLabel}
                     voiceInputActive={voiceInputActive}
-                    isSendBusy={isSendBusy}
-                    isSendHeld={composerSendHeld}
+                    isSendBusy={isSendBusy && !sendsAnswers}
+                    isSendHeld={composerSendHeld && !sendsAnswers}
                     sendDisabledReason={primaryActionSendDisabledReason}
                     isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
                     isPreparingWorktree={isPreparingWorktree}

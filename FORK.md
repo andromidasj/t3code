@@ -705,32 +705,30 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
      press or a new ask. Looking at skipped ones changes nothing: what was written for one stays out of a send, over a
      reload too, until you pick, write or press **Use this answer**. There is one Send, the message box's, and its
-     label is what it takes: "Send 2 answers + message", or "Send message" with "2 questions stay open" beside it (under it
-     where it is narrow). Words count as an answer as they are typed; a skipped ask's don't. All of it is one message:
-     the answers in the order asked, each with its files, then a line and what the box holds, whose text answers and closes
-     nothing. Enter, ⌘Enter and the button send the same from the box, a field for words or the chat, folded panel or not
-     (`askSendPlan`, `AskSendLabel.tsx`); in a field Enter goes to the next question while one is left, and ⌘Enter also goes on to the
-     next thread. A message with answers always queues behind a running turn, whatever a plain one does then, and "Waits its turn" stands by
-     the button. A slash command goes alone, and the
-     button says so. While an approval, a provider's question or a queued message's edit is up, the panel folds and answers wait.
-     While an ask is open ⌘Enter never sends a queued message, which off macOS it otherwise does. No key sends a
+     label is what its next press sends: "Send 2 answers" first, with "your message stays here" beside it (under it
+     where it is narrow) when the box holds anything, and then the same button reads "Send message". They are always two
+     messages, never one: the answers in the order asked, each with its files, and the box as an ordinary message, a slash
+     command too. Enter, ⌘Enter and the button send the same from the box, a field for words or the chat, folded panel or not
+     (`submitComposer`, `useSendAskPicks.ts`, `AskSendLabel.tsx`), and the setting for which key sends holds in all of them. A held key
+     or a double-click sends one of the two (`pressOnce.ts`). As the answers go the box keeps its text, files and caret, and takes the focus if it
+     was in the panel. ⌘Enter goes on to the next thread only with nothing filled in left here, so with a message in the box
+     it stays, and its next press sends that and goes on. In a field Enter goes to the next question while one is left. Words
+     count as an answer as they are typed; a skipped ask's don't, and adding a file accepts none. Answers always queue behind a running turn,
+     whatever a plain message does then, and "Waits its turn" stands by the button. While an approval, a provider's question or a
+     queued message's edit is up, the panel folds and answers wait. While an ask is open the send keys never send a queued message. No key sends a
      queued message while the chat is hidden or something beside it has the focus.
      **Answer with my message** moves the box's text and files into the open question's words, and **Put my message back** undoes
      it while the answer is exactly as the move left it (`askFromMessage.ts`). It moves nothing, and says why, while a file or dictation is still arriving,
      when the files don't fit, or when the box holds a chip words can't carry: a thread, terminal, review, page or reply reference.
-     What goes out is what stood as Send was pressed: an answer changed while a file or dictation finishes, a file that
-     can't be uploaded or an ask that changed stops the whole send, and the panel says why. As its turn to send comes, behind any message of
+     A file that can't be uploaded or an ask that changed stops all the answers, and the panel says why. As their turn to send comes, behind any message of
      yours still going out, the asks are read again (for up to 10 seconds), and if one changed or closed meanwhile nothing is sent: the panel keeps showing its answer, to
      copy or dismiss. Two devices that answer the same ask within those seconds can still both reach the bot, as the
      server takes no conditional message; the first counts. A sent answer shows as "Sending your answer…" until the
      conversation holds it. One still in the queue can be sent now, moved or removed but not edited; removed, its
-     question comes back with the pick, words and files as they were, and the message sent with it goes back to the box. So
+     question comes back with the pick, words and files as they were. So
      does one whose answer you sent into a running turn and then stopped before the bot read it.
-     A message that goes out with answers is moved out of the box whole, under its message id, before anything is sent, and
-     is let go only once the bot has said something after it (`askNotes.ts`). It moves back only into an empty box: with
-     something in it, it waits in a row over the box, with **Put it in the box** for when that is empty, and never mixes with
-     what is there. When the connection drops before the server confirmed, the row says it is being checked: only the
-     conversation, once read, says whether it arrived, and no answer goes out until then. No text from the message box answers an ask: a
+     Once the bot has said something after it, the panel lets go of the answer, so a rewind brings it back in the box
+     alone. No text from the message box answers an ask: a
      pasted, recalled or restored message loses its hidden answer comments as it goes (only `(ask:<id>)`, which you
      can see, still counts). **Answer in
      words** is the last choice, with the next number, and opens a field that takes pasted, dropped and picked files, which go out as attachments named

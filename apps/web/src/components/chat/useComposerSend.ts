@@ -128,12 +128,7 @@ import {
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
 import { checkActingPress } from "~/fork/pressOnce";
-import { boxInUse } from "~/fork/askFromMessage";
-import { giveNoteBack, setNoteAside } from "~/fork/askNotes";
-import { takeAskPicks, type AskPicksSend } from "~/fork/askPicks";
-import { startCheckedTurn } from "~/fork/checkedTurn";
 import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
-import { showMoment } from "~/fork/threadsInboxAdvance";
 import {
   forkBoardAnswerBlockedAtDispatch,
   forkBoardAnswerText,
@@ -441,7 +436,6 @@ export function useComposerSend(input: ComposerSendInput) {
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const startCheckedAnswers = useOrchestrationCommand(startCheckedTurn, { reportFailure: false });
   const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
     reportFailure: false,
   });
@@ -523,24 +517,16 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
     pinnedAnswer?: ForkBoardAnswer | null,
-    askPress: string | null = null,
   ) => {
     if (forkBoardAnswerRef === null && pinnedAnswer === undefined) {
-      const send = (askPicks: AskPicksSend | null) =>
-        sendComposerMessage(
-          null,
-          askPicks,
-          e,
-          dispatchMode,
-          submissionIntent,
-          directAnnotation,
-          detachedOverride,
-        );
-      if (askPress === null || !activeThread) return send(null);
-      e?.preventDefault();
-      const askPicks = takeAskPicks(scopeThreadRef(environmentId, activeThread.id), askPress);
-      if (askPicks === null) return;
-      return send(askPicks).finally(askPicks.end);
+      return sendComposerMessage(
+        null,
+        e,
+        dispatchMode,
+        submissionIntent,
+        directAnnotation,
+        detachedOverride,
+      );
     }
     e?.preventDefault();
     if (directAnnotation) {
@@ -572,7 +558,6 @@ export function useComposerSend(input: ComposerSendInput) {
     // A promise `finally`: React Compiler can't compile a `try`/`finally` block.
     await sendComposerMessage(
       answer,
-      null,
       e,
       dispatchMode,
       submissionIntent,
@@ -583,8 +568,6 @@ export function useComposerSend(input: ComposerSendInput) {
 
   const sendComposerMessage = async (
     forkBoardAnswer: ForkBoardAnswer | null,
-    /** Fork: the ask panel's answers, which this message carries ahead of what the box holds. */
-    askPicks: AskPicksSend | null,
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
     submissionIntent: ComposerSubmissionIntent = "foreground",
@@ -603,7 +586,6 @@ export function useComposerSend(input: ComposerSendInput) {
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     const fork =
-      !askPicks &&
       !queuedRunEdit.isEditing &&
       !activePendingUserInput &&
       pendingApprovals.length === 0 &&
@@ -648,7 +630,7 @@ export function useComposerSend(input: ComposerSendInput) {
       : composerRef.current?.getSendContext();
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
-      sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !forkBoardAnswer && !askPicks
+      sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !forkBoardAnswer
         ? parseSideChatCommand(promptAtSend)
         : null;
     const answeringQuestion =
@@ -684,8 +666,7 @@ export function useComposerSend(input: ComposerSendInput) {
         (!queuedRunEdit.isEditing || dispatchMode === "steer" || dispatchMode === "restart")) ||
       isRevertingCheckpoint ||
       !clientSettingsHydrated ||
-      // Fork: answers wait in the queue, so nothing about them hangs on what the thread did last.
-      (threadDetailLoading && !askPicks) ||
+      threadDetailLoading ||
       readPendingEnvironmentChange() !== null ||
       feedbackUploadsInFlightRef.current.has(routeThreadKey)
     ) {
@@ -959,14 +940,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
     // Fork: a Board answer is a queued turn of its own, never approval feedback or a decline.
-    const approvalFeedbackTarget =
-      forkBoardAnswer || askPicks
-        ? undefined
-        : pendingApprovalsRef.current.find(
-            (approval) =>
-              approval.supportsFeedback &&
-              approval.requestId === sendCtx.shownPendingApprovalIds[0],
-          );
+    const approvalFeedbackTarget = forkBoardAnswer
+      ? undefined
+      : pendingApprovalsRef.current.find(
+          (approval) =>
+            approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
+        );
     const multipleModelBlock =
       multipleModelSelections === null
         ? null
@@ -1081,7 +1060,6 @@ export function useComposerSend(input: ComposerSendInput) {
     });
     const feedbackCommand =
       ctxSelectedProvider === "codex" &&
-      !askPicks &&
       composerImages.length === 0 &&
       composerFiles.length === 0 &&
       sendableComposerTerminalContexts.length === 0 &&
@@ -1152,22 +1130,15 @@ export function useComposerSend(input: ComposerSendInput) {
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
       replyTo === null;
-    if (
-      freshSessionAvailable &&
-      !askPicks &&
-      composerHoldsOnlyText &&
-      isClearComposerCommand(trimmed)
-    ) {
+    if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
       armFreshSession(routeThreadKey);
       clearComposerDraftContent(composerDraftTarget);
       writeToEditor("");
       return;
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
-    // Fork: a new session wouldn't know what the answers answer.
-    const freshArm =
-      freshSessionAvailable && !askPicks ? readFreshSessionArm(routeThreadKey) : undefined;
-    if (!hasSendableContent && !askPicks) {
+    const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
+    if (!hasSendableContent) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
           expiredTerminalContextCount,
@@ -1267,22 +1238,20 @@ export function useComposerSend(input: ComposerSendInput) {
       messageText: messageTextForSend,
       sendQueuesBehindSetup,
       isServerThread,
-      // Fork: a thread that asks something has messages, loaded or not.
-      activeMessageCount: askPicks ? Math.max(1, activeMessageCount) : activeMessageCount,
+      activeMessageCount,
       sendEnvMode,
       worktreePath: activeThread.worktreePath,
       activeThreadBranch,
       projectIsGitRepo,
       plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
-      resumeCompactionTokens: askPicks ? null : resumeCompactionTokens,
+      resumeCompactionTokens,
       keepFullHistory,
       phase,
       // Fork: an Inbox answer always queues; a follow-up goes as a plain message does, except into
       // an approval, which the ask's composer never declines.
       dispatchMode:
-        askPicks ||
-        (forkBoardAnswer && !(forkBoardAnswer.followUp && pendingApprovals.length === 0))
+        forkBoardAnswer && !(forkBoardAnswer.followUp && pendingApprovals.length === 0)
           ? "queue"
           : dispatchMode,
       freshContext: freshArm !== undefined,
@@ -1361,8 +1330,7 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
-    if (askPicks?.roomFor(composerAttachmentsSnapshot.length, m) === false) return;
-    const ownMessageText = formatOutgoingPrompt({
+    const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
@@ -1371,16 +1339,6 @@ export function useComposerSend(input: ComposerSendInput) {
         ? forkBoardAnswerText(forkBoardAnswer, messageTextForSend)
         : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
-    const outgoingMessageText = askPicks
-      ? askPicks.text(
-          hasSendableContent
-            ? {
-                text: messageTextForSend === "" ? "" : ownMessageText,
-                files: composerAttachmentsSnapshot.map(({ name }) => name),
-              }
-            : null,
-        )
-      : ownMessageText;
     if (
       isCurrentRouteThread() &&
       composerRef.current?.validateProviderInput(outgoingMessageText) === false
@@ -1418,8 +1376,6 @@ export function useComposerSend(input: ComposerSendInput) {
     const draftChangedDuringPreparation = () => {
       if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
         return true;
-      // Fork: answers alone leave the box as it is, whatever is typed there meanwhile.
-      if (askPicks && !hasSendableContent) return false;
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       return composerDraftContentChanged(draftBeforePreparation, draft);
     };
@@ -1526,7 +1482,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // drafts leave them alone. After navigating away during an upload, the shown approvals
     // are another thread's, so this send leaves them alone too.
     const approvalsToDecline =
-      currentRouteThreadKeyRef.current === routeThreadKey && !forkBoardAnswer && !askPicks
+      currentRouteThreadKeyRef.current === routeThreadKey && !forkBoardAnswer
         ? pendingApprovalsRef.current.filter((approval) =>
             sendCtx?.shownPendingApprovalIds.includes(approval.requestId),
           )
@@ -1674,8 +1630,6 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
 
-    if (askPicks) showMoment({ kind: "sending" });
-    const answerFilesPromise = settlePromise(async () => (await askPicks?.attachments(m)) ?? []);
     const turnAttachmentsPromise = prepareTurnAttachments({
       environmentId,
       attachments: composerAttachmentsSnapshot,
@@ -1753,15 +1707,8 @@ export function useComposerSend(input: ComposerSendInput) {
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
     const messageSent = Promise.withResolvers<void>();
-    const forkSentRef = scopeThreadRef(environmentId, threadIdForSend);
-    if (hasSendableContent) {
-      // Fork: beside answers the draft is set aside whole, saved until its bot has read it.
-      if (askPicks) setNoteAside(forkSentRef, messageIdForSend, sendSnapshot.draftText);
-      else clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
-      writeToEditor("");
-    }
-    // Fork: the answers may have arrived all the same, which only their conversation can tell.
-    let forkUnsure = false;
+    clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
+    writeToEditor("");
 
     const title = deriveComposerSendTitle(sendSnapshot, m);
     const threadCreateModelSelection = createModelSelection(
@@ -1801,14 +1748,12 @@ export function useComposerSend(input: ComposerSendInput) {
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
       failure = turnAttachmentsResult;
     }
-    const answerFiles = await answerFilesPromise;
-    if (failure === null && answerFiles._tag === "Failure") failure = answerFiles;
 
     // Snapshot the next thread now; starting a turn can move this thread in the list.
     const advanceToNextThread =
       submissionIntent === "next" && !isLocalDraftThread && !forkBoardAnswer
         ? (planAdvanceToNextThread(scopeThreadRef(environmentId, threadIdForSend)) ??
-          (askPicks ? null : handleNewThreadInActiveProject))
+          handleNewThreadInActiveProject)
         : null;
     if (failure === null && compactBeforeSend) {
       const compactResult = await startThreadTurn({
@@ -1835,13 +1780,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
-    /** Fork: the answers no longer fit their questions, which the panel says. */
-    let refused = false;
-    if (
-      failure === null &&
-      turnAttachmentsResult._tag === "Success" &&
-      answerFiles._tag === "Success"
-    ) {
+    if (failure === null && turnAttachmentsResult._tag === "Success") {
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
         isLocalDraftThread || prepareWorktree
@@ -1900,59 +1839,37 @@ export function useComposerSend(input: ComposerSendInput) {
       // Fork: a Board answer's receipt dates from its dispatch, so a bot's check made while the
       // send prepared (uploads, compaction) doesn't read as having seen it.
       const dispatchedAt = new Date().toISOString();
-      const message = {
-        messageId: messageIdForSend,
-        role: "user" as const,
-        // Fork: the answers' files go first, numbered in the text as "file 1" on.
-        attachments: [...answerFiles.value, ...turnAttachmentsResult.value],
-        ...withMessageContext({
-          text: outgoingMessageText,
-          context: buildOutgoingMessageContext(
-            boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
-          ),
-        }),
-      };
-      const launch: Promise<AtomCommandResult<unknown, unknown>> = askPicks
-        ? startCheckedAnswers({
-            environmentId,
-            input: {
-              check: () => askPicks.check(messageIdForSend),
-              turn: {
-                threadId: threadIdForSend,
-                message,
-                // Answers alone change nothing about the thread, its model included.
-                ...(hasSendableContent ? { modelSelection: ctxSelectedModelSelection } : {}),
-                runtimeMode,
-                interactionMode: DEFAULT_INTERACTION_MODE,
-                dispatchMode: turnDispatchMode,
-                createdAt: messageCreatedAt,
-                // Checked just now, so it goes out now or not at all.
-                resendAfterSocketLoss: false,
-                onSent: messageSent.resolve,
-              },
-            },
-          })
-        : startThreadTurn({
-            environmentId,
-            input: {
-              threadId: threadIdForSend,
-              message,
-              // Fork: an existing thread keeps its own model for an Inbox answer.
-              ...(forkBoardAnswer && isServerThread
-                ? {}
-                : { modelSelection: ctxSelectedModelSelection }),
-              ...(forkBoardAnswer ? { resendUntilAnswered: true } : {}),
-              titleSeed: title,
-              runtimeMode,
-              interactionMode: DEFAULT_INTERACTION_MODE,
-              dispatchMode: turnDispatchMode,
-              ...(freshArm === undefined ? {} : { freshContext: true }),
-              ...(bootstrap ? { bootstrap } : {}),
-              createdAt: messageCreatedAt,
-              waitForSession: true,
-              onSent: messageSent.resolve,
-            },
-          });
+      const launch = startThreadTurn({
+        environmentId,
+        input: {
+          threadId: threadIdForSend,
+          message: {
+            messageId: messageIdForSend,
+            role: "user",
+            attachments: turnAttachmentsResult.value,
+            ...withMessageContext({
+              text: outgoingMessageText,
+              context: buildOutgoingMessageContext(
+                boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+              ),
+            }),
+          },
+          // Fork: an existing thread keeps its own model for an Inbox answer.
+          ...(forkBoardAnswer && isServerThread
+            ? {}
+            : { modelSelection: ctxSelectedModelSelection }),
+          ...(forkBoardAnswer ? { resendUntilAnswered: true } : {}),
+          titleSeed: title,
+          runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+          dispatchMode: turnDispatchMode,
+          ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(bootstrap ? { bootstrap } : {}),
+          createdAt: messageCreatedAt,
+          waitForSession: true,
+          onSent: messageSent.resolve,
+        },
+      });
       const startPromise = finishProjectCheck ? launch.finally(finishProjectCheck) : launch;
       if (backgroundThreadRef) {
         try {
@@ -1978,17 +1895,10 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
       const startResult = await startPromise;
-      refused = askPicks !== null && startResult._tag === "Success" && startResult.value === false;
-      const landed =
-        startResult._tag === "Failure" && askPicks !== null
-          ? await askPicks.landed(messageIdForSend)
-          : false;
-      if (startResult._tag === "Failure" && landed !== true) {
+      if (startResult._tag === "Failure") {
         failure = startResult;
-        forkUnsure = landed === null;
-      } else if (!refused) {
+      } else {
         turnStartSucceeded = true;
-        askPicks?.sent(messageIdForSend);
         // Fork: an Inbox answer's receipt keeps its message, which Show in thread opens.
         forkBoardAnswer?.onSent({
           environmentId,
@@ -2014,7 +1924,7 @@ export function useComposerSend(input: ComposerSendInput) {
           );
         }
         // Like the fresh-session arm, a toggle made during this send belongs to the next message.
-        if (keepFullHistory && !askPicks) setKeepFullHistory(routeThreadKey, false);
+        if (keepFullHistory) setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
@@ -2046,24 +1956,18 @@ export function useComposerSend(input: ComposerSendInput) {
               },
             });
           }
-        } else if (
-          currentRouteThreadKeyRef.current === routeThreadKey &&
-          // Fork: a message begun since is one they are still in this thread for.
-          !(askPicks && boxInUse(scopeThreadRef(environmentId, threadIdForSend)))
-        ) {
+        } else if (currentRouteThreadKeyRef.current === routeThreadKey) {
           if (submissionIntent === "background") handleNewThreadInActiveProject();
-          else if (advanceToNextThread) advanceToNextThread();
-          else if (askPicks) showMoment({ kind: "sent" });
-        } else if (askPicks) showMoment(null);
+          else advanceToNextThread?.();
+        }
         void recordPromptSent(environmentId);
       }
     }
 
     // A message can wait while its server is removed, which cleared the drafts of its threads.
     const serverRemoved = readEnvironmentPresentation(environmentId) === undefined;
-    if ((failure !== null || refused) && !serverRemoved) {
-      if (askPicks) showMoment(null);
-      if (failure !== null && isLocalDraftThread && draftId && draftThread) {
+    if (failure !== null && !serverRemoved) {
+      if (isLocalDraftThread && draftId && draftThread) {
         const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(
           draftId,
@@ -2081,27 +1985,7 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       // A restored draft clones its images, so the sent copies are no longer used.
       optimisticBlobPreviews.release(optimisticMessage);
-      if (askPicks && !hasSendableContent) {
-        // Fork: the box was never emptied, and the answers show in their panel again.
-      } else if (askPicks) {
-        // Fork: back in the box if that is still empty, else beside the answers.
-        const back = !forkUnsure && giveNoteBack(forkSentRef, messageIdForSend);
-        const restored = useComposerDraftStore.getState().getComposerDraft(forkSentRef);
-        const cursor = collapseExpandedComposerCursor(
-          sendSnapshot.draftText,
-          sendSnapshot.draftText.length,
-        );
-        if (
-          back &&
-          restored !== null &&
-          writeToEditor(restored.prompt, { cursor, detectTrigger: true })
-        ) {
-          composerImagesRef.current = [...restored.images];
-          composerFilesRef.current = [...restored.files];
-          composerTerminalContextsRef.current = [...restored.terminalContexts];
-        }
-      } else if (
-        failure !== null &&
+      if (
         composerDraftHasUserContent(
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
         )
@@ -2222,22 +2106,7 @@ export function useComposerSend(input: ComposerSendInput) {
           composerTerminalContextsRef.current = composerTerminalContextsSnapshot;
         }
       }
-      if (askPicks) {
-        if (failure !== null) {
-          askPicks.fail(
-            forkUnsure || isAtomCommandInterrupted(failure)
-              ? m(
-                  forkUnsure
-                    ? msg(
-                        "The connection dropped, so this may not have arrived. Sending again checks that first.",
-                      )
-                    : msg("The connection dropped before this went out. Send again."),
-                )
-              : (thrownErrorMessage(squashAtomCommandFailure(failure), m) ??
-                  m(msg("The answer couldn't be sent. Try again."))),
-          );
-        }
-      } else if (failure !== null && !isAtomCommandInterrupted(failure)) {
+      if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
         setThreadError(
           threadIdForSend,
@@ -2347,7 +2216,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const pinForkBoardAnswer = (args: Parameters<typeof onSend>): Parameters<typeof onSend> =>
     forkBoardAnswerRef === null || args[5] !== undefined
       ? args
-      : [args[0], args[1], args[2], args[3], args[4], forkBoardAnswerRef.current, args[6]];
+      : [args[0], args[1], args[2], args[3], args[4], forkBoardAnswerRef.current];
   const onSendWithRouting = async (...unpinned: Parameters<typeof onSend>) => {
     // Fork: here too, as the turn itself starts after waits the check can't see through.
     checkActingPress(threadEnvironment.startTurn.label);

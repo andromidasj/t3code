@@ -6,7 +6,6 @@ import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import { composerTargetKey } from "~/composerDraftStore";
 
 import { askFilesItem, readAskFiles } from "./askFiles";
-import { hasUnsureNote } from "./askNotes";
 import {
   askPanelKey,
   noteSentAsks,
@@ -14,13 +13,12 @@ import {
   readAskWords,
   setAskProblem,
   tryAsks,
-  useAskPanelStore,
 } from "./askPanelStore";
 import { holdAsks } from "./askSend";
 import { releaseBoardAnswer, reserveBoardAnswer, sendableAttachments } from "./boardAnswerSend";
 import { replyAttachmentsDraftId } from "./inboxReply";
 import { readAsksToAnswer } from "./threadAskStore";
-import { askAnswerMessage, askVersion, type AskNote } from "./threadAsks.logic";
+import { askAnswerMessage, askVersion } from "./threadAsks.logic";
 import { readThreadsInboxSpace } from "./threadsInboxMode";
 
 const BLOCKED = {
@@ -30,9 +28,6 @@ const BLOCKED = {
   adding: msg(
     "A file was still being added, so nothing was sent. Check your files and send again.",
   ),
-  edited: msg("Your answers changed after you pressed send, so nothing was sent. Send again."),
-  held: msg("Your answers weren't sent. Send again in a moment."),
-  unsure: msg("Still checking whether your last message arrived, so nothing was sent."),
 };
 
 type SendableAttachment = Extract<
@@ -40,14 +35,14 @@ type SendableAttachment = Extract<
   { readonly kind: "ready" }
 >["uploaded"][number];
 
-/** The thread's answers, taken for one message. */
+/** The thread's picked answers, taken for one message. */
 export interface AskPicksSend {
-  /** The message that carries them, and after them the message box's own. */
-  readonly text: (note: AskNote | null) => string;
-  /** Whether the message has room for that many files beside theirs; the panel says if not. */
-  readonly roomFor: (files: number, messages: Messages) => boolean;
-  /** Uploads their files; rejects unless all of them are up. */
-  readonly attachments: (messages: Messages) => Promise<readonly SendableAttachment[]>;
+  /** The message that carries them. */
+  readonly text: () => string;
+  /** Uploads their files; rejects, saying so in the panel, unless all of them are up. */
+  readonly attachments: (
+    messages: ReturnType<typeof useMessages>,
+  ) => Promise<readonly SendableAttachment[]>;
   /**
    * Whether they may still go out as `messageId`, read from the conversation just before; the
    * panel says why not. Notes that they do, so an app that reloads meanwhile knows.
@@ -56,50 +51,27 @@ export interface AskPicksSend {
   /** Whether they reached the conversation although their send failed; null when unread. */
   readonly landed: (messageId: string) => Promise<boolean | null>;
   readonly sent: (messageId: string) => void;
-  /** Why the message didn't go out, shown beside the answers. */
-  readonly fail: (reason: string) => void;
   /** Ends the send: picks that didn't go out show again. */
   readonly end: () => void;
 }
-
-type Messages = ReturnType<typeof useMessages>;
 
 const readAnswers = (ref: ScopedThreadRef) => {
   const key = askPanelKey(ref);
   return readThreadsInboxSpace() === null ? [] : readAskPanel(key, readAsksToAnswer(key)).answers;
 };
 
-/** The thread's answers as they stand when a send is pressed; null with none. */
-export function readAskPress(ref: ScopedThreadRef): string | null {
-  const key = askPanelKey(ref);
-  const answers = readAnswers(ref).map(({ ask, answer, inWords }) => {
-    const version = askVersion(ask);
-    const files = inWords ? readAskFiles(key, version).map(({ revision }) => revision) : [];
-    return [version, answer, inWords, files];
-  });
-  return answers.length === 0 ? null : JSON.stringify(answers);
-}
+/** Whether the thread holds an answer to send, which then goes before what the message box holds. */
+export const hasAskAnswers = (ref: ScopedThreadRef): boolean => readAnswers(ref).length > 0;
 
 /** Whether the thread has an ask without an answer on its way. */
 export const hasAskToAnswer = (ref: ScopedThreadRef): boolean =>
   readThreadsInboxSpace() !== null && readAsksToAnswer(askPanelKey(ref)).length > 0;
 
-/**
- * Takes the thread's answers for one message, as they were at `press`: a send that waited, for
- * dictation or a file, never takes others. Null when it may not go out, which the panel explains.
- */
-export function takeAskPicks(ref: ScopedThreadRef, press: string): AskPicksSend | null {
+/** Takes the thread's answers for one message, or null with none, or while one is on its way. */
+export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
   const key = askPanelKey(ref);
-  if (readAskPress(ref) !== press) {
-    setAskProblem(key, BLOCKED.edited);
-    return null;
-  }
-  // Sent again on their own, they could arrive without the message they went out with.
-  if (hasUnsureNote(ref)) {
-    setAskProblem(key, BLOCKED.unsure);
-    return null;
-  }
   const answers = readAnswers(ref);
+  if (answers.length === 0) return null;
   const asks = answers.map(({ ask }) => ask);
   const hold = holdAsks(ref, asks);
   if (hold === null) return null;
@@ -138,30 +110,14 @@ export function takeAskPicks(ref: ScopedThreadRef, press: string): AskPicksSend 
     );
   let out = false;
   return {
-    text: (note) => {
-      const all = total + (note?.files.length ?? 0);
+    text: () => {
       let place = 0;
       // Pasted images are often all named alike, so their place in the message tells them apart.
       const label = ({ name }: { readonly name: string }) => {
         place += 1;
-        return all === 1 ? name : `${name} (file ${place})`;
+        return total === 1 ? name : `${name} (file ${place})`;
       };
-      const said = parts.map((part) => ({ ...part, files: part.files.map(label) }));
-      return askAnswerMessage(
-        said,
-        note === null ? null : { ...note, files: note.files.map((name) => label({ name })) },
-      );
-    },
-    roomFor: (files, messages) => {
-      const max = PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
-      if (total + files <= max) return true;
-      setAskProblem(
-        key,
-        messages(
-          msg`Your answers and message have ${{ count: total + files }} files together, and one message takes ${{ max }}. Nothing was sent.`,
-        ),
-      );
-      return false;
+      return askAnswerMessage(parts.map((part) => ({ ...part, files: part.files.map(label) })));
     },
     attachments: async (messages) => {
       const upload = async ({ draft, files, adding }: (typeof parts)[number]) => {
@@ -178,7 +134,21 @@ export function takeAskPicks(ref: ScopedThreadRef, press: string): AskPicksSend 
           return uploaded;
         });
       };
-      return (await Promise.all(parts.map(upload))).flat();
+      const max = PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
+      try {
+        if (total > max) {
+          throw new Error(
+            messages(
+              msg`Your answers have ${{ count: total }} files together, and one message takes ${{ max }}. Nothing was sent.`,
+            ),
+          );
+        }
+        return (await Promise.all(parts.map(upload))).flat();
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : messages(BLOCKED.files);
+        setAskProblem(key, reason);
+        throw error;
+      }
     },
     check: async (messageId) => {
       const blocked = await hold.check();
@@ -192,13 +162,9 @@ export function takeAskPicks(ref: ScopedThreadRef, press: string): AskPicksSend 
       noteSentAsks(key, carried(messageId));
       void hold.sent(messageId);
     },
-    fail: (reason) => setAskProblem(key, reason),
     end: () => {
       for (const item of items) releaseBoardAnswer(item);
-      if (out) return;
-      hold.release();
-      // The composer has its own reasons to hold a send back, not all of them shown.
-      if (useAskPanelStore.getState()[key]?.problem == null) setAskProblem(key, BLOCKED.held);
+      if (!out) hold.release();
     },
   };
 }

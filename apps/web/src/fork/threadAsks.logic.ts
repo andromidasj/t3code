@@ -351,34 +351,19 @@ const TYPED_ANSWER = new RegExp(`\\(ask:(?=${ASK_ID}\\)[ \\t]*$)`, "gmu");
 const withoutMarkers = (text: string) =>
   text.replace(TYPED_ANSWER, "(ask ").replace(/<!--(?=\s*ask:)/gu, "<!- -");
 
-const fileNames = (files: readonly string[]) =>
-  withoutMarkers(files.join(", ").replace(/\s+/gu, " "));
-
-/** What the message box holds, sent along behind the answers. */
-export interface AskNote {
-  readonly text: string;
-  readonly files: readonly string[];
-}
-
 /**
  * One ordinary message that names each question and its answer in words. The ask's id, for the
- * bot, goes in a comment, which the clients leave out. A line sets the user's own message apart
- * after them: nothing in it reads as part of an answer, or answers another ask.
+ * bot, goes in a comment, which the clients leave out.
  */
-export const askAnswerMessage = (
-  answers: readonly AskAnswer[],
-  note: AskNote | null = null,
-): string =>
-  [
-    ...answers.map(({ ask, answer, files = [] }) => {
+export const askAnswerMessage = (answers: readonly AskAnswer[]): string =>
+  answers
+    .map(({ ask, answer, files = [] }) => {
       const said = withoutMarkers(answer.trim() || ATTACHED_ANSWER);
+      const attached = withoutMarkers(files.join(", ").replace(/\s+/gu, " "));
       return [
         `**${withoutMarkers(ask.question)}**`,
         `${said} <!-- ask:${ask.id} answered:${ask.messageId} -->`,
-        ...(files.length === 0 ? [] : [`Attached: ${fileNames(files)}`]),
+        ...(files.length === 0 ? [] : [`Attached: ${attached}`]),
       ].join("\n");
-    }),
-    ...(note === null
-      ? []
-      : ["---", withoutMarkers(note.text.trim()) || `Also attached: ${fileNames(note.files)}`]),
-  ].join("\n\n");
+    })
+    .join("\n\n");

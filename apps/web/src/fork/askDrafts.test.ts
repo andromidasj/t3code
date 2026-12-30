@@ -60,9 +60,6 @@ async function load(log: readonly AskLogEntry[], listed = true) {
   const { replyAttachmentsDraftId } = await import("./inboxReply");
   const { readAsksToAnswer, threadAskCache } = await import("./threadAskStore");
   const { moveMessageBack, moveMessageToAsk } = await import("./askFromMessage");
-  const { hasUnsureNote, putNoteInBox, setNoteAside, settleAskNotes } = await import("./askNotes");
-  const { readAskPress, takeAskPicks } = await import("./askPicks");
-  const { createThreadAskCache } = await import("./threadAskCache");
   if (listed) threadAskCache.request([], new Set([KEY]));
   const asks = readAsksToAnswer(KEY);
   const version = "ship\nm1";
@@ -83,8 +80,6 @@ async function load(log: readonly AskLogEntry[], listed = true) {
           file: new File(["1,2"], "tides.csv", { type: "text/csv" }),
         },
       ]),
-    press: () => readAskPress(REF),
-    take: (press: string) => takeAskPicks(REF, press),
     moveIn: () => moveMessageToAsk(REF, asks[0]!, version),
     moveBack: () => moveMessageBack(REF, version),
     box: () => useComposerDraftStore.getState().getComposerDraft(REF),
@@ -92,32 +87,6 @@ async function load(log: readonly AskLogEntry[], listed = true) {
       const { addFiles, addImages } = useComposerDraftStore.getState();
       addImages(REF, names.map(image));
       addFiles(REF, [CSV], { appendReference: true });
-    },
-    /** The box goes out with the answers as `m2`; `log` is what the conversation says next. */
-    sendNote: () => {
-      setNoteAside(REF, "m2", useComposerDraftStore.getState().getComposerDraft(REF)!.prompt);
-    },
-    /** Every message set aside, as the store keeps it. */
-    aside: () =>
-      Object.entries(useComposerDraftStore.getState().draftsByThreadKey).flatMap(([name, draft]) =>
-        name.includes("ask-note") ? [draft] : [],
-      ),
-    unsure: () => hasUnsureNote(REF),
-    putInBox: () => putNoteInBox(REF, "m2"),
-    drafts: useComposerDraftStore,
-    /** What the conversation says next, one read after another; null is one that fails. */
-    settle: async (...reads: ReadonlyArray<readonly AskLogEntry[] | null>) => {
-      let read: readonly AskLogEntry[] | null = [];
-      const cache = createThreadAskCache({
-        read: async () => read ?? Promise.reject(new Error("offline")),
-        concurrency: 1,
-        retryAfterMs: 1_000,
-      });
-      for (read of reads) {
-        await cache.readNow(REF).catch(() => undefined);
-        settleAskNotes(cache);
-        await vi.advanceTimersByTimeAsync(1);
-      }
     },
     message: () => useComposerDraftStore.getState().getComposerDraft(REF)?.prompt ?? "",
     write: (text: string) => useComposerDraftStore.getState().setPrompt(REF, text),
@@ -231,6 +200,22 @@ it("says so where a file beside words settled on wasn't kept", async () => {
   expect(later.panel()).toMatchObject({ state: "picked" });
 });
 
+it("holds words whose picture was lost while their field was closed", async () => {
+  const app = await load(ASKED);
+  app.writeAsk(KEY, app.ship, "Use this chart");
+  app.attach();
+  app.closeWords(KEY, "ship\nm1");
+  app.pickAsk(KEY, [app.ship], app.ship, { answer: "No", choice: 1 });
+  localStorage.removeItem("t3code:composer-drafts:v1");
+  const again = await load(ASKED);
+  expect(again.useAskPanelStore.getState()[KEY]?.problem).toContain("wasn't kept");
+  // The choice they waited behind still stands.
+  expect(again.readAskPanel(KEY, [again.ship]).answers).toMatchObject([{ answer: "No" }]);
+  again.openWords(KEY, again.ship);
+  expect(again.panel()).toMatchObject({ words: "Use this chart", state: "skipped" });
+  expect(again.readAskPanel(KEY, [again.ship]).answers).toEqual([]);
+});
+
 it("misses a file that joined after the words, too", async () => {
   const app = await load(ASKED);
   app.writeAsk(KEY, app.ship, "Use this chart");
@@ -254,6 +239,11 @@ it("keeps words left for later out of a send while the user only looks", async (
   app.openAsk(KEY, "name\nm1");
   app.openWords(KEY, name!);
   expect(answers()).toBe(0);
+  // A file accepts nothing either, least of all one that is then refused.
+  app.attach();
+  app.openWords(KEY, ship!);
+  expect(answers()).toBe(0);
+  app.openAsk(KEY, "name\nm1");
   app.foldAsks(KEY, asks, true);
   expect(app.readAskPanel(KEY, asks).rests).toBe(true);
   const again = await load(both);
@@ -288,14 +278,6 @@ it("forgets a sent answer on the next load once its bot has read it", async () =
   expect(await picks([...ASKED, answer, entry("m3", "Not shipped.")])).toEqual([]);
   expect(await picks(ASKED)).toEqual([]);
 });
-
-const inbox = () => {
-  localStorage.setItem(
-    "t3code:fork:settings:v1",
-    JSON.stringify({ spacesEnabled: true, spaces: [{ id: "s1", threadsInbox: true }] }),
-  );
-  vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage }));
-};
 
 it("moves the box's words and files into an answer whole, and back", async () => {
   const app = await load(ASKED);
@@ -350,130 +332,4 @@ it("moves nothing where an answer can't hold it all", async () => {
   const held = app.box()!.images.length;
   expect(app.moveIn()).toContain("no room");
   expect([app.box()!.images.length, app.panel().files]).toEqual([held, 1]);
-});
-
-it("takes only the answers that stood as Send was pressed", async () => {
-  inbox();
-  const app = await load(ASKED);
-  expect(app.press()).toBeNull();
-  app.writeAsk(KEY, app.ship, "After lunch");
-  const pressed = app.press()!;
-  // Without a press of Next, and with a file attached or edited, it is another answer.
-  app.attach();
-  expect(app.press()).not.toBe(pressed);
-  expect(app.take(pressed)).toBeNull();
-  expect(app.useAskPanelStore.getState()[KEY]?.problem).toContain("changed after you pressed");
-  const picks = app.take(app.press()!)!;
-  expect(picks.text({ text: "Then the rest.", files: [] })).toBe(
-    "**Ship it?**\nAfter lunch <!-- ask:ship answered:m1 -->\nAttached: tides.csv\n\n---\n\nThen the rest.",
-  );
-  expect(picks.text({ text: "", files: ["low.png"] })).toContain(
-    "tides.csv (file 1)\n\n---\n\nAlso attached: low.png (file 2)",
-  );
-  expect(app.press()).toBeNull();
-  picks.end();
-  expect(app.press()).not.toBeNull();
-});
-
-it("gives a message sent with answers back when it is withdrawn, not once its bot read it", async () => {
-  const answer = entry(
-    "m2",
-    askAnswerMessage([{ ask: openAsks(ASKED)[0]!, answer: "No" }]),
-    "user",
-  );
-  const queued = { ...answer, queued: true as const };
-  const send = async () => {
-    const app = await load(ASKED);
-    app.write("Then the rest.");
-    app.addToBox("low.png");
-    app.sendNote();
-    expect(app.box()).toBeNull();
-    return app;
-  };
-  const withdrawn = await send();
-  await withdrawn.settle([...ASKED, queued]);
-  expect(withdrawn.box()).toBeNull();
-  await withdrawn.settle([...ASKED, queued], ASKED);
-  expect(withdrawn.box()!.prompt).toMatch(/^Then the rest\./u);
-  expect([withdrawn.box()!.images.length, withdrawn.box()!.files.length]).toEqual([1, 1]);
-  expect(withdrawn.aside()).toEqual([]);
-  await withdrawn.settle(ASKED);
-  expect(withdrawn.box()!.images).toHaveLength(1);
-
-  const read = await send();
-  await read.settle([...ASKED, answer], [...ASKED, answer, entry("m3", "On it.")], ASKED);
-  expect(read.box()).toBeNull();
-});
-
-const REPLY = { contextId: "reply-a" } as never;
-const TERMINAL = {
-  id: "t1",
-  threadId: ThreadId.make("t1"),
-  terminalId: "default",
-  terminalLabel: "Terminal 1",
-  lineStart: 1,
-  lineEnd: 2,
-  text: "tide 3.1\ntide 3.4",
-  createdAt: "2026-01-01T00:00:00.000Z",
-};
-
-it("never mixes a message that comes back with one in the box", async () => {
-  const app = await load(ASKED);
-  app.write("Monday's data");
-  app.addToBox("low.png");
-  app.drafts.getState().setTerminalContexts(REF, [TERMINAL]);
-  app.drafts.getState().setReplyTo(REF, REPLY);
-  const sent = app.box()!;
-  app.sendNote();
-  expect(app.box()).toBeNull();
-  app.write("Tuesday's data");
-  app.addToBox("low.png");
-  const typed = app.box()!;
-  // Not in the conversation, so it never arrived.
-  await app.settle(ASKED);
-  expect(app.box()).toEqual(typed);
-  expect(app.putInBox()).toBe(false);
-  expect(app.aside()).toHaveLength(1);
-
-  // An empty box takes it only when the user says so, not as a key that sent the other repeats.
-  app.drafts.getState().clearComposerContent(REF);
-  await app.settle(ASKED);
-  expect(app.box()).toBeNull();
-  expect(app.putInBox()).toBe(true);
-  expect(app.box()).toMatchObject({ prompt: sent.prompt, replyTo: REPLY });
-  expect(app.box()!.terminalContexts).toMatchObject([{ text: TERMINAL.text }]);
-  expect([app.box()!.images.length, app.box()!.files.length]).toEqual([1, 1]);
-  expect(app.aside()).toEqual([]);
-});
-
-it("holds the answers while it isn't known whether their message arrived", async () => {
-  inbox();
-  const app = await load(ASKED);
-  app.pickAsk(KEY, [app.ship], app.ship, { answer: "No", choice: 1 });
-  app.write("Also post the update");
-  app.sendNote();
-  await app.settle(null);
-  expect(app.unsure()).toBe(true);
-  expect(app.take(app.press()!)).toBeNull();
-  expect(app.useAskPanelStore.getState()[KEY]?.problem).toContain("Still checking");
-  // It had arrived: neither part is there to send again.
-  const answer = askAnswerMessage([{ ask: app.ship, answer: "No" }], { text: "Also", files: [] });
-  await app.settle([...ASKED, entry("m2", answer, "user")]);
-  expect(app.message()).toBe("");
-  expect(app.unsure()).toBe(false);
-});
-
-it("gives a message back after a reload that came before its send was confirmed", async () => {
-  const app = await load(ASKED);
-  app.write("Also post the update");
-  app.sendNote();
-  app.write("A newer one");
-  await vi.advanceTimersByTimeAsync(5_000);
-  const again = await load(ASKED);
-  expect(again.message()).toBe("A newer one");
-  await again.settle(ASKED);
-  expect(again.message()).toBe("A newer one");
-  again.write("");
-  expect(again.putInBox()).toBe(true);
-  expect(again.message()).toBe("Also post the update");
 });

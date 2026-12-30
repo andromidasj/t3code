@@ -142,28 +142,6 @@ export function askPanelModel(
   };
 }
 
-/** What the one Send of a thread with open asks takes, which its label says. */
-export interface AskSendPlan {
-  readonly answers: number;
-  readonly message: boolean;
-  /** The asks still open after it. */
-  readonly staysOpen: number;
-  /** The box holds a command, which works only as a message of its own: the answers wait. */
-  readonly alone: boolean;
-}
-
-/** A provider's or the app's command, not a path such as `/tmp/notes`. */
-export const isCommand = (text: string): boolean => /^\s*\/[^\s/]+(?:\s|$)/u.test(text);
-
-export function askSendPlan(
-  model: Pick<AskPanelModel, "answers" | "rows">,
-  box: { readonly message: boolean; readonly command: boolean },
-): AskSendPlan {
-  const alone = box.command && model.answers.length > 0;
-  const answers = alone ? 0 : model.answers.length;
-  return { answers, message: box.message, staysOpen: model.rows.length - answers, alone };
-}
-
 /** Whether Enter in the words of `row` goes on to another ask still without an answer. */
 export const goesOnFrom = (rows: readonly AskPanelRow[], row: AskPanelRow): boolean =>
   rows.some((other) => other !== row && other.state === "left");
@@ -180,7 +158,13 @@ export function panelFolded(
   return (
     state.folded ||
     (open.length > 0 &&
-      open.every((version) => state.skipped.has(version) && version !== state.opened))
+      open.every(
+        (version) =>
+          state.skipped.has(version) &&
+          version !== state.opened &&
+          // Words left for later can wait behind a choice picked.
+          state.picks[version] === undefined,
+      ))
   );
 }
 

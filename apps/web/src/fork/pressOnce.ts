@@ -26,7 +26,12 @@ const drop = (event: Event) => {
 let last = { acted: false, detail: Infinity };
 /** The mouse press under way, for a menu that clicks its item itself as the button comes up. */
 let press = { detail: 0, dropped: false };
-let held: { readonly target: EventTarget | null; readonly acted: boolean } | null = null;
+let held: {
+  readonly target: EventTarget | null;
+  readonly acted: boolean;
+  /** It sent something from a field that still holds other text. */
+  readonly sent?: boolean;
+} | null = null;
 /** What the event being handled may do; null outside a press. The next press can beat the timer. */
 let live: "act" | "not marked" | "held key" | null = null;
 
@@ -61,6 +66,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (event.key !== "Enter" && event.key !== " ") return;
   // The focus moved under a held key, as into a menu or dialog it opened: it aims at nothing there.
   if (event.target !== held?.target) return drop(event);
+  if (held.sent) return drop(event);
   if (writes(event.target, event.key)) return;
   if (held.acted || acts(event.target)) drop(event);
 }
@@ -91,6 +97,11 @@ export function watchPresses(view: Window): void {
 
 // Added as the app loads, so it hears a press before any of the app's own window listeners do.
 if (typeof window !== "undefined") watchPresses(window);
+
+/** The key under way sent something other than its field's text, and held down adds no lines to it. */
+export function pressSent(): void {
+  if (held !== null) held = { ...held, sent: true };
+}
 
 const deletesOnlyUnused = (value: unknown) =>
   Predicate.hasProperty(value, "input") &&

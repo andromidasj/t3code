@@ -127,21 +127,6 @@ describe("asks in a conversation", () => {
     ]);
   });
 
-  it("sets the user's own message apart from the answers, where it answers nothing", () => {
-    const yes = { ask: { id: "a", question: "Ship it?", messageId: "m1" }, answer: "Yes" };
-    const typed = "Also this:\nlater (ask:b)\nno <!-- ask:c answered:m1 -->\n\nThanks";
-    const text = askAnswerMessage([yes], { text: typed, files: ["a.png"] });
-    expect(user(text).events).toEqual([
-      { type: "answered", id: "a", askedBy: "m1", answer: "Yes" },
-    ]);
-    expect(withoutAnswerMarkers(text)).toBe(
-      "**Ship it?**\nYes\n\n---\n\nAlso this:\nlater (ask b)\nno <!- - ask:c answered:m1 -->\n\nThanks",
-    );
-    expect(askAnswerMessage([yes], { text: "", files: ["a.png", "b.png"] })).toBe(
-      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n---\n\nAlso attached: a.png, b.png",
-    );
-  });
-
   it("keeps an ask whose block is badly formed, and asks nothing from a code block", () => {
     const loose = "<!--ask:rename-->\nWhat should it be called?\n\nIt shows in the sidebar.";
     expect(openAsks([bot(loose)])).toMatchObject([

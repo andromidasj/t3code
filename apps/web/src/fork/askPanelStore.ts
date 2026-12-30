@@ -105,15 +105,17 @@ function readSaved(): Readonly<Record<string, AskPanelState>> {
       localStorage.getItem(name) ?? "{}",
     ) as Partial<SavedDraft & { readonly files: readonly string[] }>;
     const state = states[key] ?? NEW_ASK_PANEL;
-    // Words whose file wasn't kept answer nothing until the user has looked at them again.
+    // Words whose file wasn't kept answer nothing until the user has looked at them again, a
+    // closed field's too, once it is opened. A choice picked beside those still stands.
     const held = fileIds(key, version);
     const inWords = writing === true || pick?.choice === null;
-    const lost = inWords && files?.every((id) => held.includes(id)) === false;
+    const lost = files?.every((id) => held.includes(id)) === false;
     const waits = skipped === true || lost;
+    const stands = pick !== undefined && (!waits || pick.choice !== null);
     savedFiles.set(name, (files ?? held).join());
     states[key] = {
       ...state,
-      picks: pick === undefined || waits ? state.picks : { ...state.picks, [version]: pick },
+      picks: stands ? { ...state.picks, [version]: pick } : state.picks,
       words: words === undefined ? state.words : { ...state.words, [version]: words },
       tried: tried === undefined ? state.tried : { ...state.tried, [version]: tried },
       writing: inWords ? new Set(state.writing).add(version) : state.writing,
@@ -125,17 +127,20 @@ function readSaved(): Readonly<Record<string, AskPanelState>> {
   return states;
 }
 
+function withoutSpent(key: string, state: AskPanelState): AskPanelState {
+  const spent = spentDrafts(key, state);
+  if (spent.length === 0) return state;
+  for (const version of spent) {
+    discardAskFiles(key, version).forget();
+    save(key, version, draftOf(undefined, version));
+  }
+  return withoutDrafts(state, spent);
+}
+
 function loadSaved(): Readonly<Record<string, AskPanelState>> {
   try {
     return Object.fromEntries(
-      Object.entries(readSaved()).map(([key, state]) => {
-        const spent = spentDrafts(key, state);
-        for (const version of spent) {
-          discardAskFiles(key, version).forget();
-          save(key, version, draftOf(undefined, version));
-        }
-        return [key, withoutDrafts(state, spent)];
-      }),
+      Object.entries(readSaved()).map(([key, state]) => [key, withoutSpent(key, state)]),
     );
   } catch {
     // Unreadable storage: nothing was kept.
@@ -148,6 +153,16 @@ function loadSaved(): Readonly<Record<string, AskPanelState>> {
  * an ask is open. Only what they mean to send outlasts a reload.
  */
 export const useAskPanelStore = create<Readonly<Record<string, AskPanelState>>>(loadSaved);
+
+// A rewind puts an answer its bot has read in the message box, so by then it is gone from here.
+threadAskCache.subscribe(() => {
+  const all = useAskPanelStore.getState();
+  const changed = Object.entries(all).flatMap(([key, state]) => {
+    const left = withoutSpent(key, state);
+    return left === state ? [] : [[key, left] as const];
+  });
+  if (changed.length > 0) useAskPanelStore.setState(Object.fromEntries(changed));
+});
 
 useAskPanelStore.subscribe((all, before) => {
   for (const key of new Set([...Object.keys(all), ...Object.keys(before)])) {
@@ -331,15 +346,14 @@ export function pickAsk(
   });
 }
 
-/** Opens the field for words of `ask`, with any written before; `adding` a file to them, too. */
-export function openWords(key: string, ask: ThreadAsk, adding = false): void {
+/** Opens the field for words of `ask`, with any written before; one left for later stays so. */
+export function openWords(key: string, ask: ThreadAsk): void {
   const state = read(key);
   const version = askVersion(ask);
   const words = state.words[version] ?? { text: "", question: ask.question };
   patch(key, {
     words: { ...state.words, [version]: words },
     writing: new Set(state.writing).add(version),
-    skipped: adding ? without(state.skipped, version) : state.skipped,
     opened: version,
   });
 }
@@ -442,7 +456,7 @@ export function readPassedOver(keys: readonly string[]): {
   for (const key of keys) {
     const asks = readAsksToAnswer(key);
     if (asks.length === 0) sent.add(key);
-    else if (asks.every((ask) => read(key).skipped.has(askVersion(ask)))) skipped.add(key);
+    else if (readAskPanel(key, asks).allSkipped) skipped.add(key);
   }
   return { skipped, sent };
 }

@@ -1,38 +1,45 @@
 import { part, plural, useGT } from "gt-react";
 
-import { askSendPlan, type AskPanelModel } from "./askPanel.logic";
+import type { AskPanelModel } from "./askPanel.logic";
 
 /**
- * What the message box's Send takes while the thread asks something, in the words of its button,
- * and what it leaves; null for a thread that asks nothing.
+ * What the next press of the message box's Send takes while the thread asks something, in the
+ * words of its button, and what stays: the answers go first, and the message with the press after.
+ * Null for a thread that asks nothing, unless its message was `left` behind as the answers went.
  */
 export function useAskSend(
-  model: AskPanelModel,
-  box: Parameters<typeof askSendPlan>[1] & { readonly running: boolean },
+  { answers, rows }: Pick<AskPanelModel, "answers" | "rows">,
+  box: { readonly message: boolean; readonly left: boolean; readonly running: boolean },
 ) {
   const gt = useGT();
-  if (model.rows.length === 0) return null;
-  const { answers: count, message, staysOpen, alone } = askSendPlan(model, box);
-  const label =
-    count === 0
-      ? message
-        ? gt`Send message`
-        : gt({ context: "send the answers" })`Send`
-      : message
-        ? gt`${plural({ count }, { one: part`Send answer + message`, other: part`Send ${{ count }} answers + message` })}`
-        : gt`${plural({ count }, { one: part`Send answer`, other: part`Send ${{ count }} answers` })}`;
-  const stays = staysOpen > 0 && (count > 0 || message);
+  if (rows.length === 0 && !(box.left && box.message)) return null;
+  const count = answers.length;
+  const staysOpen = rows.length - count;
+  if (count === 0) {
+    return {
+      label: box.message ? gt`Send message` : gt({ context: "send the answers" })`Send`,
+      note:
+        box.message && staysOpen > 0
+          ? gt`${plural({ count: staysOpen }, { one: part`${{ count: staysOpen }} question stays open`, other: part`${{ count: staysOpen }} questions stay open` })}`
+          : null,
+    };
+  }
   // A plain message may steer the bot, so what goes behind its turn says so first.
-  const note = alone
-    ? gt`A command goes alone. Your answers wait.`
-    : box.running && count > 0
-      ? stays
+  const stays = box.message
+    ? box.running
+      ? gt`Waits its turn · your message stays here`
+      : gt`your message stays here`
+    : box.running
+      ? staysOpen > 0
         ? gt`${plural({ count: staysOpen }, { one: part`Waits its turn · ${{ count: staysOpen }} stays open`, other: part`Waits its turn · ${{ count: staysOpen }} stay open` })}`
         : gt`Waits its turn`
-      : stays
+      : staysOpen > 0
         ? gt`${plural({ count: staysOpen }, { one: part`${{ count: staysOpen }} question stays open`, other: part`${{ count: staysOpen }} questions stay open` })}`
         : null;
-  return { label, note };
+  return {
+    label: gt`${plural({ count }, { one: part`Send answer`, other: part`Send ${{ count }} answers` })}`,
+    note: stays,
+  };
 }
 
 interface AskSend {

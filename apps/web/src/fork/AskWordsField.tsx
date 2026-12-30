@@ -5,12 +5,13 @@ import type { DragEvent, KeyboardEvent, Ref } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
-import { resolveShortcutCommand } from "~/keybindings";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { askFilesItem } from "./askFiles";
 import { hasWritten, type AskPanelRow } from "./askPanel.logic";
+import { askSendKey } from "./askSendKey";
 import { useBoardReplyAttachments } from "./BoardReplyAttachments";
 
 /** An ask's answer in the user's words, which takes images and files as the message box does. */
@@ -25,16 +26,17 @@ export function AskWordsField(props: {
   readonly onWords: (text: string) => void;
   readonly onAttach: () => void;
   readonly onDone: () => void;
-  /** Enter goes on to the next ask, or does what the message box's Send does. */
-  readonly onEnter: () => void;
+  /** The send key goes on to the next ask, or does what the message box's Send does. */
+  readonly onEnter: (event: globalThis.KeyboardEvent) => void;
   /** The send-and-next key. */
-  readonly onSendKey: () => void;
+  readonly onSendKey: (event: globalThis.KeyboardEvent) => void;
   /** Back to the choices; absent without any. */
   readonly onClose: (() => void) | undefined;
   readonly onProblem: (problem: string | null) => void;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const { row, onClose } = props;
   const { ask, version } = row;
   const attached = useBoardReplyAttachments({
@@ -94,21 +96,14 @@ export function AskWordsField(props: {
           onPaste={attached.onPaste}
           onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
             if (event.nativeEvent.isComposing) return;
-            const plain =
-              event.key === "Enter" &&
-              !(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey);
             // Other keys with Enter keep their own meaning, such as steering a queued message.
-            const sends =
-              !plain &&
-              resolveShortcutCommand(event.nativeEvent, keybindings, {
-                context: { composerFocus: true },
-              }) === "composer.sendAndNextThread";
-            if (!plain && !sends) return;
+            const key = askSendKey(event.nativeEvent, keybindings, sendShortcut, row.words);
+            if (key === null) return;
             event.preventDefault();
             event.stopPropagation();
             if (event.repeat) return;
-            if (sends) props.onSendKey();
-            else props.onEnter();
+            if (key === "next") props.onSendKey(event.nativeEvent);
+            else props.onEnter(event.nativeEvent);
           }}
         />
         {attached.button}

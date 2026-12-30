@@ -3,9 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { askExplainPrompt, shrinkAsks } from "./askChat.logic";
 import {
   askPanelModel,
-  askSendPlan,
   goesOnFrom,
-  isCommand,
   NEW_ASK_PANEL,
   unsentPicks,
   type AskPanelState,
@@ -95,30 +93,6 @@ describe("asks in the chat", () => {
     // Nor do words whose field was closed go without a trace when their question does.
     const closed = { ...state, picks: {}, writing: new Set<string>() };
     expect(unsentPicks([], closed, undefined, new Map())).toMatchObject([{ answer: "Hold until" }]);
-  });
-
-  it("plans what Send takes: everything filled in, but a command alone", () => {
-    const pick = { answer: "No", choice: 1, question: ship!.question };
-    const one = askPanelModel([ship!, name!], { ...NEW_ASK_PANEL, picks: { "ship\nm1": pick } });
-    const none = askPanelModel([ship!, name!]);
-    expect(askSendPlan(one, { message: true, command: false })).toEqual({
-      answers: 1,
-      message: true,
-      staysOpen: 1,
-      alone: false,
-    });
-    expect(askSendPlan(none, { message: true, command: true })).toMatchObject({
-      answers: 0,
-      staysOpen: 2,
-      alone: false,
-    });
-    expect(askSendPlan(one, { message: true, command: true })).toMatchObject({
-      answers: 0,
-      staysOpen: 2,
-      alone: true,
-    });
-    const texts = ["/compact", " /side why?", "/tmp/notes is full", "/ or not", "and/or"];
-    expect(texts.map(isCommand)).toEqual([true, true, false, false, false]);
   });
 
   it("gives back a choice and the words kept beside it, and files put in place of sent ones", () => {

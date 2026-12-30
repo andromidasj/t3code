@@ -13,6 +13,7 @@ import {
 } from "~/components/chat/ComposerPendingUserInputPanel";
 import { isSideChatShortcutTarget } from "~/components/chat/useChatShortcuts";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -22,8 +23,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { askExplainPrompt } from "./askChat.logic";
 import { boxInUse, moveMessageBack, moveMessageToAsk, useMovedMessage } from "./askFromMessage";
-import { discardNote, putNoteInBox, useWaitingNotes } from "./askNotes";
-import { AskPanelView, SendingAnswers, UnsentAnswers, WaitingMessages } from "./AskPanelView";
+import { AskPanelView, SendingAnswers, UnsentAnswers } from "./AskPanelView";
 import { hasWritten, unsentPicks, type AskPanelRow } from "./askPanel.logic";
 import {
   closeWords,
@@ -36,7 +36,7 @@ import {
   skipAsk,
   writeAsk,
 } from "./askPanelStore";
-import { isAskSendKey } from "./askSendKey";
+import { askSendKey } from "./askSendKey";
 import { isChatsKey, MAX_CHOICE_DIGIT, numberPicks } from "./chatKeys";
 import { useAskOutcomes } from "./threadAskStore";
 import { useAskPanel } from "./useAskPanel";
@@ -52,7 +52,7 @@ const sendsOnEnter = (target: EventTarget | null) =>
 /**
  * The open asks of a thread whose Space's threads are the inbox, and the only place that answers
  * them. A lone ask sends as a choice is picked; several, or one while the message box is in use,
- * wait for the box's Send, which takes what the panel and the box hold as one message.
+ * wait for the box's Send, which takes the answers first, and with its next press the message.
  */
 export function ThreadAskPanel(props: {
   readonly threadRef: ScopedThreadRef;
@@ -76,11 +76,11 @@ export function ThreadAskPanel(props: {
     composerDraftHasUserContent(store.getComposerDraft(threadRef)),
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const backgroundThread = use(BackgroundThreadContext);
   const ownerDocument = useOwnerWindow().document;
   const navigate = useNavigate();
   const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef), filesOf);
-  const waiting = useWaitingNotes(key, sending !== undefined);
   const folded = state.folded || blocked || model.rests;
   const panelRef = useRef<HTMLDivElement>(null);
   const listens = asks.length > 0 && !blocked && !backgroundThread;
@@ -130,12 +130,12 @@ export function ThreadAskPanel(props: {
     ) {
       return;
     }
-    const next = isAskSendKey(event, keybindings);
-    const plain =
-      event.key === "Enter" &&
-      !(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) &&
-      sendsOnEnter(event.target);
-    if ((next || plain) && props.onSend(next, event)) event.preventDefault();
+    const prompt = useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt ?? "";
+    const sends = askSendKey(event, keybindings, sendShortcut, prompt);
+    // A button has an Enter of its own.
+    const plain = !(event.metaKey || event.ctrlKey);
+    if (sends === null || (sends === "send" && plain && !sendsOnEnter(event.target))) return;
+    if (props.onSend(sends === "next", event)) event.preventDefault();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the document's digit and send keys while an ask can be answered
   useEffect(() => {
@@ -151,14 +151,6 @@ export function ThreadAskPanel(props: {
   const notes = (
     <>
       {unsentAnswers}
-      {waiting.length === 0 ? null : (
-        <WaitingMessages
-          notes={waiting}
-          boxInUse={hasMessage}
-          onPutInBox={({ messageId }) => void putNoteInBox(threadRef, messageId)}
-          onDiscard={({ messageId }) => discardNote(threadRef, messageId)}
-        />
-      )}
       {open.length === asks.length ? null : <SendingAnswers count={open.length - asks.length} />}
     </>
   );
@@ -186,7 +178,7 @@ export function ThreadAskPanel(props: {
         onOpen={(version) => openAsk(key, version)}
         onChoose={choose}
         onProblem={(problem) => setAskProblem(key, problem)}
-        onOpenWords={(row, adding) => openWords(key, row.ask, adding)}
+        onOpenWords={(row) => openWords(key, row.ask)}
         onCloseWords={(row) => closeWords(key, row.version)}
         onWords={(row, text) => writeAsk(key, row.ask, text)}
         onWordsDone={(row) => {
@@ -204,7 +196,7 @@ export function ThreadAskPanel(props: {
           setAskProblem(key, null);
           skipAsk(key, asks, row.version);
         }}
-        onSend={(next) => props.onSend(next)}
+        onSend={(next, event) => props.onSend(next, event)}
         onShowInChat={({ ask }) => {
           const text = ask.question.slice(0, QUOTE_LENGTH);
           openAssistantCitation(

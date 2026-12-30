@@ -76,7 +76,8 @@ import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRo
 import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
 import { hasAskToAnswer } from "~/fork/askPicks";
-import { isAskSendKey } from "~/fork/askSendKey";
+import { askSendKey } from "~/fork/askSendKey";
+import { useSendAskPicks } from "~/fork/useSendAskPicks";
 import { isChatsKey } from "~/fork/chatKeys";
 import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
@@ -3674,11 +3675,11 @@ export default function ChatView(props: ChatViewProps) {
         if (event.isComposing || event.keyCode === 229) return false;
         // Fork: a key for something beside the chat, or while it is hidden, sends nothing waiting.
         if (!isChatsKey(composerOverlayElement, event.target)) return false;
-        // Fork: while the thread asks something, this key is Send's, which takes the answers.
+        // Fork: while the thread asks something, this key is Send's.
         if (
           forkAnswersRef !== null &&
           hasAskToAnswer(forkAnswersRef) &&
-          isAskSendKey(event, keybindings)
+          askSendKey(event, keybindings, settings.sendShortcut, promptRef.current) !== null
         )
           return false;
         // Leave Ctrl+Enter to dictation submission on non-Mac platforms.
@@ -3936,6 +3937,16 @@ export default function ChatView(props: ChatViewProps) {
     pendingApprovals.length > 0 || pendingUserInputs.length > 0 || queuedRunEdit.isEditing
       ? null
       : forkAsksRef;
+  const sendAskAnswers = useSendAskPicks(forkAnswersRef, {
+    runtimeMode,
+    save: (createdAt) =>
+      persistThreadSettingsForNextTurn({
+        threadId: routeThreadRef.threadId,
+        createdAt,
+        runtimeMode,
+        interactionMode: DEFAULT_INTERACTION_MODE,
+      }),
+  });
   const { onSend, captureDetachedSend, pinForkInboxSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
@@ -4929,6 +4940,7 @@ export default function ChatView(props: ChatViewProps) {
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={sendDisabledReason(threadDetailLoading)}
                                 askSendDisabledReason={sendDisabledReason(false)}
+                                onSendAskAnswers={sendAskAnswers}
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 statusPillThreadKey={isDraftHeroState ? null : routeThreadKey}
                                 onFillPendingSecret={fillPendingSecretStable}

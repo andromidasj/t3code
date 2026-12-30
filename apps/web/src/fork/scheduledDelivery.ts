@@ -1,10 +1,8 @@
 import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 
 /**
- * How loud a scheduled task is. The server has no field for it, so the mode rides on the task's
- * prompt as a trailing `[t3-delivery: <mode>]` line: the agent reads it as an instruction, and
- * this client reads it to decide whether a finished run notifies. Unmarked tasks behave as
- * upstream does.
+ * How loud a scheduled task is. The server has no field for it, so the mode is a marker at the end
+ * of the task's prompt, on a line of its own or, as agents often write it, after the last words.
  */
 export type ScheduledDeliveryMode = "silent" | "updates-only" | "always";
 
@@ -15,13 +13,16 @@ export const SCHEDULED_DELIVERY_MODES: ReadonlyArray<ScheduledDeliveryMode> = [
 ];
 
 const DIRECTIVE_LINE = /^[ \t]*\[t3-delivery:[ \t]*(silent|updates-only|always)[ \t]*\][ \t]*$/i;
+const DIRECTIVE_AT_END = /[ \t]+\[t3-delivery:[ \t]*(silent|updates-only|always)[ \t]*\]\s*$/i;
 
 function isMode(value: string): value is ScheduledDeliveryMode {
   return (SCHEDULED_DELIVERY_MODES as ReadonlyArray<string>).includes(value);
 }
 
-/** The mode the prompt's last marker line names, or null when it has none. */
+/** The mode the prompt's last marker names, or null when it has none. */
 export function parseScheduledDeliveryMode(prompt: string): ScheduledDeliveryMode | null {
+  const atEnd = DIRECTIVE_AT_END.exec(prompt)?.[1]?.toLowerCase();
+  if (atEnd !== undefined && isMode(atEnd)) return atEnd;
   let mode: ScheduledDeliveryMode | null = null;
   for (const line of prompt.split(/\r?\n/)) {
     const match = DIRECTIVE_LINE.exec(line);
@@ -31,12 +32,12 @@ export function parseScheduledDeliveryMode(prompt: string): ScheduledDeliveryMod
   return mode;
 }
 
-/** The prompt without its marker lines, and without blank lines they leave at the end. */
+/** The prompt without its markers, and without blank lines they leave at the end. */
 export function stripScheduledDeliveryDirective(prompt: string): string {
   if (!/\[t3-delivery:/i.test(prompt)) return prompt;
-  const lines = prompt.split(/\r?\n/);
+  const lines = prompt.replace(DIRECTIVE_AT_END, "").split(/\r?\n/);
   const kept = lines.filter((line) => !DIRECTIVE_LINE.test(line));
-  if (kept.length === lines.length) return prompt;
+  if (kept.length === lines.length && !DIRECTIVE_AT_END.test(prompt)) return prompt;
   while (kept.length > 0 && kept.at(-1)!.trim() === "") kept.pop();
   return kept.join("\n");
 }

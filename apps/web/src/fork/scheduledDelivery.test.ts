@@ -32,6 +32,15 @@ describe("parseScheduledDeliveryMode", () => {
     expect(parseScheduledDeliveryMode("Check mail.\n  [T3-Delivery: SILENT]")).toBe("silent");
   });
 
+  it("reads one written after the prompt's last words, as agents do, and takes it off again", () => {
+    const prompt = "Check mail.\nChange nothing. [t3-delivery: silent]";
+    expect(parseScheduledDeliveryMode(prompt)).toBe("silent");
+    expect(stripScheduledDeliveryDirective(prompt)).toBe("Check mail.\nChange nothing.");
+    expect(applyScheduledDeliveryMode(prompt, "always")).toBe(
+      "Check mail.\nChange nothing.\n\n[t3-delivery: always]",
+    );
+  });
+
   it("is null without a marker, for an unknown mode, or for a marker inside a sentence", () => {
     expect(parseScheduledDeliveryMode("Check mail.")).toBeNull();
     expect(parseScheduledDeliveryMode("Check mail.\n[t3-delivery: loud]")).toBeNull();

@@ -13,10 +13,12 @@ import { isLiveThread } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
 import { inboxThreadRequest } from "./inbox.logic";
 import {
+  isAgentLaunched,
   launcherLookupTargets,
   namesNoLauncher,
   resolveLauncherEdges,
   senderFromFirstItem,
+  workLookupTargets,
   type LaunchedLaneRef,
   type LauncherSenders,
 } from "./launchedLanes";
@@ -25,9 +27,11 @@ import { readFirstTurnItem } from "./launcherLookup";
 import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
+import { threadsInboxSpaces } from "./threadsInboxMode";
 
 const LOOKUP_CONCURRENCY = 2;
 const RETRY_AFTER_MS = 5 * 60_000;
+const NO_REFS: readonly LaunchedLaneRef[] = [];
 const NO_EDGES: LauncherEdges = new Map();
 const PERSISTED_SENDERS_KEY = "t3code:fork:launched-lane-senders";
 const MAX_PERSISTED_SENDERS = 1_000;
@@ -111,10 +115,24 @@ function unansweredLaunchers(
 
 const sharedUnanswered = sharedResult(unansweredLaunchers);
 
+const sharedWorkUnanswered = sharedResult(
+  (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders, now: string) =>
+    workLookupTargets(
+      threads.filter((thread) => isLiveThread(thread, now)),
+      senders,
+    ),
+);
+
 /** resolveLauncherEdges over the loaded threads, worked out once for everything that nests by it. */
 export const sharedLauncherEdges = sharedResult(
   (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders): LauncherEdges =>
     resolveLauncherEdges(threads, senders),
+);
+
+/** The same for every lane, those with a group, a pin or the user's own words too: whose work it is. */
+export const sharedWorkLaunchers = sharedResult(
+  (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders): LauncherEdges =>
+    resolveLauncherEdges(threads, senders, isAgentLaunched),
 );
 
 /**
@@ -133,7 +151,10 @@ export function useForkLauncherEdges(): LauncherEdges {
   const senders = useForkLauncherSenders();
   const previousConnectedRef = useRef<ReadonlySet<EnvironmentId>>(new Set());
   const connectedSet = new Set(connectedEnvironmentIds);
-  const targets = sharedUnanswered(threads, senders, `${nowMinute}:00.000Z`).filter((ref) =>
+  const now = `${nowMinute}:00.000Z`;
+  const workTargets =
+    threadsInboxSpaces(settings).length > 0 ? sharedWorkUnanswered(threads, senders, now) : NO_REFS;
+  const targets = [...sharedUnanswered(threads, senders, now), ...workTargets].filter((ref) =>
     connectedSet.has(ref.environmentId),
   );
 

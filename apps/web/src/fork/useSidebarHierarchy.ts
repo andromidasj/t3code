@@ -14,6 +14,7 @@ import { isInboxMode } from "./inboxView";
 import {
   isInboxLane,
   sidebarThreadKey,
+  threadsInboxPlacements,
   type SidebarHierarchyThread,
   type SidebarHierarchyView,
   type SidebarPartitionLists,
@@ -119,8 +120,12 @@ export function useForkSidebarHierarchy<
   input: ForkSidebarHierarchyInput<T> = {},
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
   const settings = useForkSettings();
-  const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
+  const { sidebarHierarchyEnabled } = settings;
   const inbox = input.inbox ?? null;
+  const placementOverrides =
+    inbox === null
+      ? settings.threadPlacementOverrides
+      : threadsInboxPlacements(settings.threadPlacementOverrides);
   const partitioned = withoutThreadsShownAbove(
     applyHybridThreads<T, P>(partition, {
       enabled: sidebarHierarchyEnabled,
@@ -130,7 +135,7 @@ export function useForkSidebarHierarchy<
       tileParentKeys: input.tileParentKeys ?? NO_KEYS,
       ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
       shownAboveKeys: shownAboveThreadKeys,
-      placementOverrides: threadPlacementOverrides,
+      placementOverrides,
     }),
     shownAboveThreadKeys,
   );
@@ -141,7 +146,7 @@ export function useForkSidebarHierarchy<
       : {
           ...partitioned,
           pinnedThreads: partitioned.pinnedThreads.filter(
-            (thread) => !isInboxLane(thread, threadPlacementOverrides),
+            (thread) => !isInboxLane(thread, placementOverrides),
           ),
         };
   const lineageThreads = input.lineageThreads ?? NO_THREADS;

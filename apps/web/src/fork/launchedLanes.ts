@@ -40,19 +40,23 @@ export interface LaunchedLaneRef {
 /** Each looked-up lane's launcher by the lane's key; null when its first message names none. */
 export type LauncherSenders = ReadonlyMap<string, ThreadId | null>;
 
-/**
- * A thread an agent launched over MCP in this environment with nothing naming its parent, that
- * the user never pinned or wrote in.
- */
-export function isLaunchedLane(thread: LaunchedLaneThread): boolean {
+/** A thread an agent launched over MCP in this environment with nothing naming its parent. */
+export function isAgentLaunched(thread: LaunchedLaneThread): boolean {
   return (
     thread.source.createdBy === "agent" &&
     thread.source.creationSource === "mcp" &&
-    thread.group == null &&
     thread.lineage.parentThreadId === null &&
     thread.delegatedFrom == null &&
     thread.workflowRun == null &&
-    thread.deletedAt == null &&
+    thread.deletedAt == null
+  );
+}
+
+/** One that belongs under its launcher: the user never grouped, pinned or wrote in it. */
+export function isLaunchedLane(thread: LaunchedLaneThread): boolean {
+  return (
+    isAgentLaunched(thread) &&
+    thread.group == null &&
     thread.pinnedAt == null &&
     thread.latestUserAuthoredMessageAt == null
   );
@@ -98,13 +102,14 @@ const refKey = (environmentId: EnvironmentId, threadId: ThreadId) =>
 
 /**
  * The launcher edges the lineage graph walks: each launched lane's launcher in its own
- * environment, when this client has that thread and it is not deleted. A lane the user since
- * pinned or wrote in, or one with a parent of its own, gets none. Lanes that launch each other
- * in a loop get none either, so none of them groups under another.
+ * environment, when this client has that thread and it is not deleted. A thread that doesn't
+ * qualify gets none. Lanes that launch each other in a loop get none either, so none of them
+ * groups under another.
  */
 export function resolveLauncherEdges<T extends LaunchedLaneThread>(
   threads: readonly T[],
   senders: LauncherSenders,
+  qualifies: (thread: T) => boolean = isLaunchedLane,
 ): LauncherEdges {
   const edges = new Map<string, string>();
   if (senders.size === 0) return edges;
@@ -112,7 +117,7 @@ export function resolveLauncherEdges<T extends LaunchedLaneThread>(
   for (const [key, sender] of senders) {
     if (sender === null) continue;
     const thread = byKey.get(key);
-    if (thread === undefined || !isLaunchedLane(thread)) continue;
+    if (thread === undefined || !qualifies(thread)) continue;
     const launcherKey = refKey(thread.environmentId, sender);
     if (launcherKey === key) continue;
     const launcher = byKey.get(launcherKey);
@@ -154,3 +159,20 @@ export function launcherLookupTargets<T extends LaunchedLaneThread>(
   }
   return [...targets.values()];
 }
+
+/**
+ * The launchers still to look up only to tell whose work goes on: those of the lanes that stand on
+ * their own (launcherLookupTargets has the rest).
+ */
+export const workLookupTargets = <T extends LaunchedLaneThread>(
+  threads: readonly T[],
+  senders: LauncherSenders,
+): readonly LaunchedLaneRef[] =>
+  threads
+    .filter(
+      (thread) =>
+        isAgentLaunched(thread) &&
+        !isLaunchedLane(thread) &&
+        !senders.has(sidebarThreadKey(thread)),
+    )
+    .map((thread) => ({ environmentId: thread.environmentId, threadId: thread.id }));

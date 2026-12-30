@@ -19,11 +19,13 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isAgentLaunched,
   isLaunchedLane,
   launcherLookupTargets,
   launchMessageItemId,
   resolveLauncherEdges,
   senderFromFirstItem,
+  workLookupTargets,
 } from "./launchedLanes";
 import {
   isBackgroundBotThread,
@@ -277,6 +279,24 @@ describe("resolveLauncherEdges", () => {
       [key(touched), bot.id],
     ]);
     expect(resolveLauncherEdges([bot, pinned, touched], senders).size).toBe(0);
+  });
+
+  it("still tells whose work a grouped, pinned or touched lane does", () => {
+    const own = [
+      launched("grouped", { group: { id: "g", name: "G" } }),
+      launched("pinned", { pinnedAt: AT }),
+      launched("touched", { latestUserAuthoredMessageAt: AT }),
+    ];
+    const threads = [bot, launched("lane"), ...own];
+    expect(workLookupTargets(threads, new Map()).map((ref) => ref.threadId)).toEqual(
+      own.map((lane) => lane.id),
+    );
+    const senders = new Map(own.map((lane) => [key(lane), bot.id]));
+    expect(workLookupTargets(threads, senders)).toEqual([]);
+    expect(resolveLauncherEdges(threads, senders).size).toBe(0);
+    expect(resolveLauncherEdges(threads, senders, isAgentLaunched)).toEqual(
+      new Map(own.map((lane) => [key(lane), key(bot)])),
+    );
   });
 });
 

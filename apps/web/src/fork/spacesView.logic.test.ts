@@ -177,6 +177,23 @@ describe("Space membership", () => {
     expect(needing(["home", "work"], parent, chat)).toEqual([0, 0, 0]);
   });
 
+  it("keeps a thread hidden by hand elsewhere in the list where threads are the inbox", () => {
+    const failed = thread("failed", "chief", { run: "failed" });
+    const { inbox } = buildSpacesView({
+      state: state({ spaces: state().spaces.map((space) => ({ ...space, threadsInbox: true })) }),
+      groups,
+      threads: [failed],
+      routeThreadKey: null,
+      routeChanged: false,
+      routeDraftProject: null,
+      now: NOW,
+      localLastVisitedAt: {},
+      placementOverrides: { [key(failed)]: "background" },
+    });
+    expect(inbox?.needs.get(key(failed))?.kind).toBe("failed");
+    expect(inbox?.laneKeys.size).toBe(0);
+  });
+
   describe("a thread that waits for its work", () => {
     const REPLIED = "2026-11-25T10:00:00.000Z";
     const LATER = "2026-11-25T11:00:00.000Z";
@@ -228,7 +245,7 @@ describe("Space membership", () => {
         now: NOW,
         localLastVisitedAt: {},
         ...(input.asks ? { asks: input.asks } : {}),
-        requestLaunchers: new Map(
+        workLaunchers: new Map(
           input.launched ? threads.slice(1).map((lane) => [key(lane), key(entry)]) : [],
         ),
         outsideWork: {
@@ -268,7 +285,7 @@ describe("Space membership", () => {
       expect(waits(ran(parent, { status: "failed" }), { runs })).toBe(false);
       expect(waits(ran(parent, { status: "interrupted" }), { runs })).toBe(false);
       expect(waits({ ...parent, hasPendingApprovals: true }, { runs })).toBe(false);
-      expect(waits({ ...parent, pinnedAt: REPLIED }, { runs })).toBe(false);
+      expect(waits({ ...parent, pinnedAt: REPLIED }, { runs })).toBe(true);
       expect(waits({ ...parent, snoozedAt: REPLIED, snoozedUntil: LATER }, { runs })).toBe(false);
       const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
       expect(waits(parent, { runs, asks: new Map([[key(parent), [ask]]]) })).toBe(false);
@@ -307,6 +324,12 @@ describe("Space membership", () => {
       const taken = new Map([[key(busy), "someone else"]]);
       expect(waits(parent, { launched: true, worksFor: "parent", others })).toBe(true);
       expect(waits(parent, { launched: true, worksFor: "parent", others, taken })).toBe(false);
+      // Once the user wrote in that one too, what it does for them holds nothing up.
+      const theirs = [lane, { ...busy, latestUserAuthoredMessageAt: REPLIED }];
+      const shared = { launched: true, worksFor: "parent", others: theirs };
+      expect(waits(parent, { ...shared, taken })).toBe(true);
+      expect(waits(parent, { ...shared, others: theirs.slice(1) })).toBe(true);
+      expect(waits(parent, { ...shared, others: theirs.slice(1), taken })).toBe(false);
     });
   });
 

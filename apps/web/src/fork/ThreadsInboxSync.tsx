@@ -15,6 +15,7 @@ import { threadsInboxSpaces } from "./threadsInboxMode";
 import { useSaveWorkflowWaits } from "./useSpaceWorkflows";
 import {
   sharedLauncherEdges,
+  sharedWorkLaunchers,
   useForkLauncherSenders,
   useUnresolvedLaneKeys,
 } from "./useLaunchedLanes";
@@ -48,6 +49,7 @@ function ReadThreadAsks() {
   const openRef = useThreadRouteRef();
   const openKey = openRef === null ? null : scopedThreadKey(openRef);
   const launchers = sharedLauncherEdges(threads, senders);
+  const workLaunchers = sharedWorkLaunchers(threads, senders);
   const { spaces, defaultSpaceId } = settings;
   const scopes = threadsInboxSpaces(settings).map((space) =>
     resolveSpaceScope({
@@ -59,6 +61,11 @@ function ReadThreadAsks() {
       unresolvedLanes,
     }),
   );
+  const inScope = (key: string | undefined) =>
+    key !== undefined &&
+    scopes.some(
+      (scope) => scope === null || scope.threadKeys.has(key) || scope.requestThreadKeys.has(key),
+    );
   const keys = threads
     .filter((thread) => {
       const key = sidebarThreadKey(thread);
@@ -67,10 +74,8 @@ function ReadThreadAsks() {
         // A side chat's copy of the conversation asks nothing.
         thread.lineage.sideChat !== true &&
         (key === openKey || canHoldAsk(thread, now)) &&
-        scopes.some(
-          (scope) =>
-            scope === null || scope.threadKeys.has(key) || scope.requestThreadKeys?.has(key),
-        )
+        // Work of a listed thread counts wherever it is done.
+        (inScope(key) || inScope(workLaunchers.get(key)))
       );
     })
     .map(sidebarThreadKey)

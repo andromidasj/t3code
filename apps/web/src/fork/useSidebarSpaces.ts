@@ -55,8 +55,12 @@ import {
 } from "./spaces.logic";
 import type { LauncherEdges } from "./sidebarLineage";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
-import { resolveLauncherEdges } from "./launchedLanes";
-import { useForkLauncherSenders, useUnresolvedLaneKeys } from "./useLaunchedLanes";
+import {
+  sharedLauncherEdges,
+  sharedWorkLaunchers,
+  useForkLauncherSenders,
+  useUnresolvedLaneKeys,
+} from "./useLaunchedLanes";
 import {
   withThreadPlacementItem,
   type ThreadPlacementMenuInput,
@@ -255,7 +259,8 @@ export function useSidebarSpaces(input: {
           !routeKept,
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
-        requestLaunchers: resolveLauncherEdges(threads, launcherSenders),
+        requestLaunchers: sharedLauncherEdges(threads, launcherSenders),
+        workLaunchers: sharedWorkLaunchers(threads, launcherSenders),
         unresolvedLanes,
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
@@ -505,7 +510,6 @@ export function useSidebarSpaces(input: {
             toMain: gt`Move to main sidebar`,
             toBackground: gt`Nest under parent`,
             toRunning: gt`Move to Running`,
-            toHidden: gt`Hide until it needs me`,
           }),
           sidePanel,
           gt`Open in side panel`,

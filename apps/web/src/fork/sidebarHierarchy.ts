@@ -131,6 +131,17 @@ export function isInboxLane(
   return isBotOpened(thread) && !isPointedAtUser(thread);
 }
 
+/**
+ * The placements a Space whose threads are its inbox goes by. Nothing is hidden by hand there, so
+ * a thread moved out of the list elsewhere stays in this one.
+ */
+export const threadsInboxPlacements = (
+  overrides: ThreadPlacementOverrides | undefined,
+): ThreadPlacementOverrides =>
+  Object.fromEntries(
+    Object.entries(overrides ?? {}).filter(([, placement]) => placement === "main"),
+  );
+
 /** Something waits on the user, the title points at them (👉) or the last run failed. */
 function needsAttention(thread: SidebarHierarchyThread): boolean {
   return (

@@ -28,8 +28,8 @@ export function waitsForItsWork(
   work: OutsideWork,
   now: string,
 ): boolean {
-  const { latestRun, pinnedAt } = thread;
-  if (pinnedAt != null || latestRun?.status !== "completed") return false;
+  const { latestRun } = thread;
+  if (latestRun?.status !== "completed") return false;
   const repliedAt = Date.parse(latestRun.completedAt ?? "");
   const visitedAt = Date.parse(lastVisitedAt ?? "");
   const wokeAt = threadWokeAt(thread, { now });

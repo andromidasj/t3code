@@ -18,6 +18,7 @@ import {
   isWaitingOnUser,
   sidebarThreadKey,
   threadNeedsMe,
+  threadsInboxPlacements,
 } from "./sidebarHierarchy";
 import { hasSpentMark } from "./spentUserActions";
 import {
@@ -215,6 +216,8 @@ function threadsWaitingForWork<T extends SpacesThread>(
     const moving = isThreadRunning(lane);
     // At work for anyone else, it no longer tells how the launcher's own task ended.
     const taken = moving && reads.get(laneKey)?.worksFor !== launcher.id;
+    // Once the user wrote in it, it is theirs too, and only the launcher's own message holds that.
+    if (lane.latestUserAuthoredMessageAt != null && (!moving || taken)) continue;
     add(launcherKey, {
       moving,
       waiting: taken || asks(laneKey),
@@ -265,6 +268,8 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly launcherEdges?: LauncherEdges;
   /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
   readonly requestLaunchers?: LauncherEdges;
+  /** Every launched thread's launcher, to tell whose work goes on; else `requestLaunchers`. */
+  readonly workLaunchers?: LauncherEdges;
   /** Launched lanes whose launcher is being looked up, whose requests no Space lists meanwhile. */
   readonly unresolvedLanes?: ReadonlySet<string>;
   /** The threads' open asks, for the Spaces whose threads are their inbox. */
@@ -313,10 +318,11 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const inboxCounts = new Map<string, number>();
   if (inboxSpaceIds.size > 0) {
     const launchers = input.requestLaunchers ?? input.launcherEdges;
+    const placements = threadsInboxPlacements(input.placementOverrides);
     for (const [key, thread] of lineage) {
       // Its parent's row and panel show what a side chat waits for.
       if (thread.lineage.sideChat === true) continue;
-      const lane = !isForkListedLineage(thread) || isInboxLane(thread, input.placementOverrides);
+      const lane = !isForkListedLineage(thread) || isInboxLane(thread, placements);
       const need = threadNeed({
         thread,
         asks: input.asks?.get(key) ?? NO_ASKS,
@@ -471,7 +477,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
               : threadsWaitingForWork(
                   input.outsideWork,
                   lineage,
-                  input.requestLaunchers ?? input.launcherEdges,
+                  input.workLaunchers ?? input.requestLaunchers ?? input.launcherEdges,
                   inboxNeeds,
                   lastVisitedAt,
                   input.now,

@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
-import type { DragEvent, KeyboardEvent } from "react";
+import type { DragEvent, KeyboardEvent, Ref } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
@@ -18,6 +18,7 @@ export function AskWordsField(props: {
   readonly panelKey: string;
   readonly environmentId: EnvironmentId;
   readonly row: AskPanelRow;
+  readonly fieldRef: Ref<HTMLTextAreaElement>;
   readonly autoFocus: boolean;
   readonly doneLabel: string;
   readonly sends: boolean;
@@ -80,6 +81,7 @@ export function AskWordsField(props: {
       {attached.strip}
       <div className="flex items-end gap-1.5">
         <Textarea
+          ref={props.fieldRef}
           size="sm"
           rows={1}
           autoFocus={props.autoFocus}

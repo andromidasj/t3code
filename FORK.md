@@ -718,9 +718,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      running turn and then stopped before the bot read it. No text from the message box answers an ask: a
      pasted, recalled or restored message loses its hidden answer comments as it goes (only `(ask:<id>)`, which you
      can see, still counts). **Answer in
-     words** is its own field, and takes pasted, dropped and picked files, which go out as attachments named
+     words** is the last choice, with the next number, and opens a field that takes pasted, dropped and picked files, which go out as attachments named
      under their question; one that can't be uploaded stops the send. **Back to choices** or Escape closes the field:
-     what is in it stays a draft but answers nothing. A draft outlasts a switch of question or thread, not a reload.
+     what is in it stays a draft but answers nothing. Picks, words and files outlast a switch of question or thread, and a
+     reload (`askPanelStore.ts`), each for its question as it was asked: once that changed or closed, they show as not
+     sent. An answer not sent yet marks its thread's row as a draft, like a message in the box, and the row's **Discard
+     draft** drops both, with one Undo (`askDrafts.ts`).
      **Show in chat** goes to the question in the conversation, however far back, and **Explain** asks the
      bot about it in a side chat, where nothing answers or closes the ask. While the panel is open the
      chat shows an open ask as its question alone and an answered one with your answer; **Show full text**

@@ -19,6 +19,9 @@ export function isChatsKey(surface: HTMLElement | null, target: EventTarget | nu
   return surface.closest("[data-chat-column]")?.contains(target) !== false;
 }
 
+/** No number key picks a choice past this one. */
+export const MAX_CHOICE_DIGIT = 9;
+
 /** Whether the whole of `choice` shows; of one taller than its list, that it fills the list. */
 function showsWhole(choice: HTMLElement): boolean {
   if (!isWorkspaceElementVisible(choice)) return false;

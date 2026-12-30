@@ -13,6 +13,7 @@ import {
 } from "../composerDraftStore";
 import { showThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import type { Discarded } from "../fork/askFiles";
 import { releaseDraftAttachments } from "./attachmentUploadQueue";
 
 /** Drops a draft's content now, with no undo; staged uploads were already started, so release them. */
@@ -31,13 +32,17 @@ export function discardComposerDraftContent(target: ComposerThreadTarget): void 
   store.clearComposerContent(target);
 }
 
-export function discardComposerDraft(target: ComposerThreadTarget): void {
+/** Fork: `answers` were discarded with it, and share its Undo. */
+export function discardComposerDraft(
+  target: ComposerThreadTarget,
+  answers: Discarded | null = null,
+): void {
   const store = useComposerDraftStore.getState();
   const key = resolveComposerDraftKey(store, target);
   const draft = key === null ? undefined : store.draftsByThreadKey[key];
   if (key === null) return;
   const session = store.draftThreadsByThreadKey[key];
-  if (!draft && !session) return;
+  if (!draft && !session && !answers) return;
   const logicalProjectKeys = Object.entries(store.logicalProjectDraftThreadKeyByLogicalProjectKey)
     .filter(([, draftKey]) => draftKey === key)
     .map(([logicalProjectKey]) => logicalProjectKey);
@@ -56,6 +61,7 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
   }
 
   const releaseDiscardedDraft = () => {
+    answers?.forget();
     if (!draft) return;
     releaseDraftAttachments([...draft.images, ...draft.files]);
     // Draft-session removal already revoked these previews.
@@ -72,7 +78,8 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
     failureTitle: msg("Failed to restore draft"),
     undo: async () => {
       const current = useComposerDraftStore.getState().draftsByThreadKey[key];
-      if (current && composerDraftHasUserContent(current)) {
+      const replaced = (draft || session) && current && composerDraftHasUserContent(current);
+      if (replaced || answers?.replaced()) {
         return {
           _tag: "Refused" as const,
           message: (await getMessages())(msg("The draft has new content.")),
@@ -108,6 +115,7 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
         };
       });
       if (wasFollowUpDraft) markFollowUpDraft(target);
+      answers?.restore();
       return AsyncResult.success(undefined);
     },
     commit: releaseDiscardedDraft,

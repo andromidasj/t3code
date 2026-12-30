@@ -4,7 +4,6 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
-import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -182,6 +181,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+import { discardThreadDraft, useThreadHasAskDraft } from "../../fork/askDrafts";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -1104,11 +1104,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   });
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
   const terminalProcessCount = runningTerminalIds.length;
-  const hasUnsentDraft = useThreadHasUnsentDraft(props.isRouteThread ? null : threadRef);
+  const draftThreadRef = props.isRouteThread ? null : threadRef;
+  const hasMessageDraft = useThreadHasUnsentDraft(draftThreadRef);
+  const hasAskDraft = useThreadHasAskDraft(draftThreadRef);
+  const hasUnsentDraft = hasMessageDraft || hasAskDraft;
   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    discardComposerDraft(threadRef);
+    discardThreadDraft(threadRef);
   };
 
   const gitCwd = thread.worktreePath ?? props.project?.workspaceRoot ?? null;

@@ -3,24 +3,151 @@ import { create } from "zustand";
 
 import {
   askAfter,
+  askDrafts,
   askPanelModel,
+  holdsDraft,
   NEW_ASK_PANEL,
+  unsentPicks,
   type AskPanelModel,
   type AskPanelState,
   type AskPick,
   type AskTry,
   type UnsentPick,
 } from "./askPanel.logic";
-import { dropAskFiles, readAskFiles, releaseAskFiles } from "./askFiles";
+import { discardAskFiles, readAskFiles, releaseAskFiles, type Discarded } from "./askFiles";
+import { onEnvironmentRemoved } from "./environmentRemoved";
 import { sidebarThreadKey } from "./sidebarHierarchy";
-import { readAsksToAnswer } from "./threadAskStore";
-import { askVersion, type ThreadAsk } from "./threadAsks.logic";
+import { readAsksToAnswer, threadAskCache } from "./threadAskStore";
+import { askOutcomes, askVersion, openAsks, type ThreadAsk } from "./threadAsks.logic";
+
+const SAVED_PREFIX = "t3code:fork:ask-drafts:1:";
+
+const fileRevisions = (key: string) => (version: string) =>
+  readAskFiles(key, version).map(({ revision }) => revision);
+
+const omit = <T>(record: Readonly<Record<string, T>>, versions: readonly string[]) =>
+  Object.fromEntries(Object.entries(record).filter(([version]) => !versions.includes(version)));
+
+const withoutDrafts = (state: AskPanelState, versions: readonly string[]): AskPanelState => ({
+  ...state,
+  picks: omit(state.picks, versions),
+  words: omit(state.words, versions),
+  writing: new Set([...state.writing].filter((version) => !versions.includes(version))),
+});
+
+/** The drafts that reached a conversation, or were empty as their ask ended. */
+function spentDrafts(key: string, state: AskPanelState): readonly string[] {
+  const log = threadAskCache.log(key);
+  if (log === null) return [];
+  const outcomes = askOutcomes(log);
+  const unsent = unsentPicks(openAsks(log), state, undefined, outcomes, fileRevisions(key));
+  return askDrafts(state).filter((version) => {
+    const outcome = outcomes.get(version);
+    if (outcome === undefined || outcome.state === "open") return false;
+    // Still in the queue, where the user can take it back.
+    const queued =
+      outcome.state === "answered" &&
+      log.some((entry) => entry.messageId === outcome.messageId && entry.queued === true);
+    return !queued && unsent.every((pick) => pick.version !== version);
+  });
+}
+
+function readSaved(value: string | null): AskPanelState | null {
+  try {
+    const saved: unknown = JSON.parse(value ?? "null");
+    if (typeof saved !== "object" || saved === null) return null;
+    const { picks, words, tried, writing } = saved as Pick<
+      AskPanelState,
+      "picks" | "words" | "tried"
+    > & { readonly writing: readonly string[] };
+    return { ...NEW_ASK_PANEL, picks, words, tried, writing: new Set(writing) };
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the drafts of `state` for a reload; each names its ask as asked, so it fits no other. */
+function save(key: string, state: AskPanelState | undefined): void {
+  const drafts = state === undefined ? [] : askDrafts(state);
+  try {
+    if (state === undefined || drafts.length === 0) {
+      localStorage.removeItem(SAVED_PREFIX + key);
+      return;
+    }
+    const { picks, words, writing, tried } = state;
+    const sent = Object.entries(tried).filter(([version]) => drafts.includes(version));
+    localStorage.setItem(
+      SAVED_PREFIX + key,
+      JSON.stringify({
+        picks,
+        words,
+        writing: [...writing].filter((version) => drafts.includes(version)),
+        tried: Object.fromEntries(sent),
+      }),
+    );
+  } catch {
+    // Blocked or full storage: they last until the app closes.
+  }
+}
+
+function loadSaved(): Readonly<Record<string, AskPanelState>> {
+  const loaded: Record<string, AskPanelState> = {};
+  try {
+    const names = Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.key(index),
+    );
+    for (const name of names) {
+      if (name?.startsWith(SAVED_PREFIX) !== true) continue;
+      const key = name.slice(SAVED_PREFIX.length);
+      const state = readSaved(localStorage.getItem(name));
+      if (state === null) continue;
+      const spent = spentDrafts(key, state);
+      for (const version of spent) discardAskFiles(key, version).forget();
+      loaded[key] = withoutDrafts(state, spent);
+      if (spent.length > 0) save(key, loaded[key]);
+    }
+  } catch {
+    // Unreadable storage: nothing was kept.
+  }
+  return loaded;
+}
 
 /**
- * Each thread's picks, skips and fold, for this session only: they say what the user means to
- * send, never whether an ask is open.
+ * Each thread's picks, words, skips and fold: they say what the user means to send, never whether
+ * an ask is open. Only what they mean to send outlasts a reload.
  */
-export const useAskPanelStore = create<Readonly<Record<string, AskPanelState>>>(() => ({}));
+export const useAskPanelStore = create<Readonly<Record<string, AskPanelState>>>(loadSaved);
+
+useAskPanelStore.subscribe((all, before) => {
+  for (const key of new Set([...Object.keys(all), ...Object.keys(before)])) {
+    const [now, was] = [all[key], before[key]];
+    if (
+      now?.picks !== was?.picks ||
+      now?.words !== was?.words ||
+      now?.writing !== was?.writing ||
+      now?.tried !== was?.tried
+    ) {
+      save(key, now);
+    }
+  }
+});
+
+onEnvironmentRemoved((environmentId) => {
+  const removed = Object.entries(useAskPanelStore.getState()).filter(([key]) =>
+    key.startsWith(`${environmentId}:`),
+  );
+  for (const [key, state] of removed) {
+    for (const version of askDrafts(state)) discardAskFiles(key, version).forget();
+  }
+  useAskPanelStore.setState(
+    (all) =>
+      omit(
+        all,
+        removed.map(([key]) => key),
+      ),
+    true,
+  );
+});
 
 export const askPanelKey = (ref: ScopedThreadRef) =>
   sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
@@ -39,17 +166,54 @@ const patch = (key: string, change: Partial<AskPanelState>) =>
 const without = (versions: ReadonlySet<string>, version: string) =>
   new Set([...versions].filter((entry) => entry !== version));
 
-const omit = <T>(record: Readonly<Record<string, T>>, versions: readonly string[]) =>
-  Object.fromEntries(Object.entries(record).filter(([version]) => !versions.includes(version)));
-
 export const readAskPanel = (
   key: string,
   asks: readonly ThreadAsk[],
   state: AskPanelState = read(key),
-): AskPanelModel =>
-  askPanelModel(asks, state, (version) =>
-    readAskFiles(key, version).map(({ revision }) => revision),
-  );
+): AskPanelModel => askPanelModel(asks, state, fileRevisions(key));
+
+/** The asks still to answer that hold a draft, by version. */
+export function readAskDrafts(key: string): readonly string[] {
+  const state = useAskPanelStore.getState()[key];
+  if (state === undefined) return [];
+  const { rows } = readAskPanel(key, readAsksToAnswer(key), state);
+  return rows.filter(holdsDraft).map(({ version }) => version);
+}
+
+/** Takes away what is kept to answer the thread's open asks; null with nothing kept. */
+export function discardAskDrafts(key: string): Discarded | null {
+  const versions = readAskDrafts(key);
+  if (versions.length === 0) return null;
+  const { picks, words, writing } = read(key);
+  const files = versions.map((version) => discardAskFiles(key, version));
+  patch(key, { ...withoutDrafts(read(key), versions), problem: null });
+  const own = <T>(record: Readonly<Record<string, T>>) =>
+    Object.fromEntries(Object.entries(record).filter(([version]) => versions.includes(version)));
+  return {
+    replaced: () => {
+      const now = read(key);
+      return (
+        files.some(({ replaced }) => replaced()) ||
+        versions.some(
+          (version) =>
+            now.picks[version] !== undefined || (now.words[version]?.text ?? "").trim() !== "",
+        )
+      );
+    },
+    restore: () => {
+      const now = read(key);
+      patch(key, {
+        picks: { ...now.picks, ...own(picks) },
+        words: { ...now.words, ...own(words) },
+        writing: new Set([...now.writing, ...versions.filter((version) => writing.has(version))]),
+      });
+      for (const { restore } of files) restore();
+    },
+    forget: () => {
+      for (const { forget } of files) forget();
+    },
+  };
+}
 
 /** Keeps the change to `version`, and opens the next ask left, or stays on it when none is. */
 function goOn(
@@ -137,7 +301,7 @@ export const tryAsks = (key: string, tried: Readonly<Record<string, AskTry>>): v
 export function dropUnsent(key: string, { version, part }: UnsentPick): void {
   const { picks, words, writing } = read(key);
   if (part === "choice") return patch(key, { picks: omit(picks, [version]) });
-  dropAskFiles(key, version);
+  discardAskFiles(key, version).forget();
   patch(key, {
     picks: picks[version]?.choice === null ? omit(picks, [version]) : picks,
     words: omit(words, [version]),

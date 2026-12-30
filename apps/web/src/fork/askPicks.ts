@@ -44,6 +44,8 @@ export interface AskPicksSend {
   ) => Promise<readonly SendableAttachment[]>;
   /** Whether they may still go out, read from the conversation just before; the panel says why not. */
   readonly check: () => Promise<boolean>;
+  /** They are going out as `messageId`, noted first, so an app that reloads meanwhile knows. */
+  readonly going: (messageId: string) => void;
   /** Whether they reached the conversation although their send failed. */
   readonly landed: (messageId: string) => Promise<boolean>;
   readonly sent: (messageId: string) => void;
@@ -132,10 +134,8 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
       if (blocked !== null) setAskProblem(key, BLOCKED[blocked]);
       return blocked === null;
     },
-    landed: (messageId) => {
-      tryAsks(key, carried(messageId));
-      return hold.landed(messageId);
-    },
+    going: (messageId) => tryAsks(key, carried(messageId)),
+    landed: hold.landed,
     sent: (messageId) => {
       out = true;
       noteSentAsks(key, carried(messageId));

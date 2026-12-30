@@ -125,7 +125,6 @@ import { useShallow } from "zustand/react/shallow";
 import { draftModelSelectionApplies } from "./lib/chatThreadActions";
 import { createComposerDraftImageStorage } from "./lib/composerDraftImageStorage";
 import { createDeferredStorage, createMemoryStorage, mergeTabRecord } from "./lib/storage";
-import { isMemoryDraft } from "./fork/memoryDrafts";
 import { getDefaultServerModel } from "./providerModels";
 import {
   replaceComposerContextReferences,
@@ -2574,8 +2573,7 @@ export function partializeComposerDraftStoreState(
     ...Object.keys(state.sendingDraftsByThreadKey),
   ]);
   for (const threadKey of draftKeys) {
-    // Fork: an ask's files last only as long as the words beside them.
-    if (threadKey.length === 0 || isMemoryDraft(threadKey)) {
+    if (threadKey.length === 0) {
       continue;
     }
     const live = state.draftsByThreadKey[threadKey];

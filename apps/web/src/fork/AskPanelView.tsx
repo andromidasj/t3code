@@ -10,7 +10,7 @@ import {
   TextSearchIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
@@ -29,6 +29,7 @@ import {
   type UnsentPick,
 } from "./askPanel.logic";
 import { AskWordsField } from "./AskWordsField";
+import { MAX_CHOICE_DIGIT } from "./chatKeys";
 import { choiceRowClass } from "./choiceRow";
 
 // Longer choices read better as a column of rows than as wrapping buttons.
@@ -276,20 +277,56 @@ function AskRow(props: {
   );
 }
 
+function ChoiceButton(props: {
+  /** Counted from 1, and its number key. */
+  readonly place: number;
+  readonly digitPrefix: string;
+  readonly picked: boolean;
+  readonly onPress: () => void;
+  readonly expanded?: boolean;
+  readonly ref?: Ref<HTMLButtonElement>;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { place, picked } = props;
+  return (
+    <button
+      ref={props.ref}
+      type="button"
+      aria-pressed={picked}
+      aria-expanded={props.expanded}
+      data-ask-choice={place}
+      onClick={props.onPress}
+      className={cn(choiceRowClass(picked), "max-w-full items-center")}
+    >
+      {place <= MAX_CHOICE_DIGIT || picked ? (
+        <span className="shrink-0 whitespace-nowrap">
+          <Kbd>
+            {picked ? <CheckIcon aria-label={gt`Picked`} /> : `${props.digitPrefix}${place}`}
+          </Kbd>
+        </span>
+      ) : null}
+      {props.children}
+    </button>
+  );
+}
+
 function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
   const gt = useGT();
   const sendLabel = useSendLabel();
   const { row, model } = props;
   const { ask, pick, writing } = row;
-  // Only what the user just opened or closed takes the keyboard, not a thread they come back to.
+  // Only a field the user just opened takes the keyboard, not one in a thread they come back to.
   const [turned, setTurned] = useState(false);
   const sendsWords = wordsSend(model.rows, row);
   // The way back to the choices takes the room of their labels.
   const labels = writing ? "sr-only @lg:not-sr-only" : "sr-only @sm:not-sr-only";
   const others = model.answers.filter((answer) => answer.ask !== ask).length;
+  const wordsButton = useRef<HTMLButtonElement>(null);
+  const wordsField = useRef<HTMLTextAreaElement>(null);
   const closeWords = () => {
-    setTurned(true);
     props.onCloseWords(row);
+    wordsButton.current?.focus();
   };
   const column = ask.choices.some((choice) => choice.label.length > INLINE_CHOICE_LENGTH);
   return (
@@ -316,40 +353,39 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           aria-label={ask.question}
           className={cn("flex flex-col gap-1.5", !column && "@md:flex-row @md:flex-wrap")}
         >
-          {ask.choices.map((choice, index) => {
-            const picked = pick?.choice === index;
-            return (
-              <button
-                // oxlint-disable-next-line react/no-array-index-key -- a choice is its place in the list; two can read alike
-                key={index}
-                type="button"
-                aria-pressed={picked}
-                data-ask-choice={index + 1}
-                onClick={() => props.onChoose(row, index)}
-                className={cn(choiceRowClass(picked), "max-w-full items-center")}
-              >
-                {index < 9 || picked ? (
-                  <span className="shrink-0 whitespace-nowrap">
-                    <Kbd>
-                      {picked ? (
-                        <CheckIcon aria-label={gt`Picked`} />
-                      ) : (
-                        `${props.digitPrefix}${index + 1}`
-                      )}
-                    </Kbd>
-                  </span>
-                ) : null}
-                <span className="min-w-0 font-medium" dir={textDirection(choice.label)}>
-                  {choice.label}
+          {ask.choices.map((choice, index) => (
+            <ChoiceButton
+              // oxlint-disable-next-line react/no-array-index-key -- a choice is its place in the list; two can read alike
+              key={index}
+              place={index + 1}
+              digitPrefix={props.digitPrefix}
+              picked={pick?.choice === index}
+              onPress={() => props.onChoose(row, index)}
+            >
+              <span className="min-w-0 font-medium" dir={textDirection(choice.label)}>
+                {choice.label}
+              </span>
+              {choice.recommended ? (
+                <span className="ms-auto shrink-0 ps-1 text-info-foreground text-xs">
+                  {gt`Recommended`}
                 </span>
-                {choice.recommended ? (
-                  <span className="ms-auto shrink-0 ps-1 text-info-foreground text-xs">
-                    {gt`Recommended`}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+              ) : null}
+            </ChoiceButton>
+          ))}
+          <ChoiceButton
+            ref={wordsButton}
+            place={ask.choices.length + 1}
+            digitPrefix={props.digitPrefix}
+            picked={model.answers.some((answer) => answer.ask === ask && answer.inWords)}
+            expanded={writing}
+            onPress={() => {
+              setTurned(true);
+              props.onOpenWords(row);
+              wordsField.current?.focus();
+            }}
+          >
+            <span className="min-w-0 font-medium">{gt`Answer in words`}</span>
+          </ChoiceButton>
         </div>
       )}
       {writing ? (
@@ -357,6 +393,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           panelKey={props.panelKey}
           environmentId={props.environmentId}
           row={row}
+          fieldRef={wordsField}
           autoFocus={turned}
           doneLabel={
             sendsWords
@@ -376,28 +413,12 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
         />
       ) : null}
       <div className="-ms-2 flex flex-wrap items-center gap-x-1">
-        {!writing ? (
-          <Button
-            key="words"
-            size="xs"
-            variant="ghost-muted"
-            autoFocus={turned}
-            onClick={() => {
-              setTurned(true);
-              props.onOpenWords(row);
-            }}
-          >
-            {gt`Answer in words`}
-          </Button>
-        ) : ask.choices.length === 0 ? null : (
-          <Button key="choices" size="xs" variant="ghost-muted" onClick={closeWords}>
+        {writing && ask.choices.length > 0 ? (
+          <Button size="xs" variant="ghost-muted" onClick={closeWords}>
             <ArrowLeftIcon aria-hidden />
             {gt`Back to choices`}
           </Button>
-        )}
-        <Button data-acts size="xs" variant="ghost-muted" onClick={() => props.onSkip(row)}>
-          {gt({ context: "leave this question open and go on" })`Skip for now`}
-        </Button>
+        ) : null}
         <Button size="xs" variant="ghost-muted" onClick={() => props.onShowInChat(row)}>
           <TextSearchIcon aria-hidden />
           <span className={labels}>
@@ -412,6 +433,9 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
             </span>
           </Button>
         )}
+        <Button data-acts size="xs" variant="ghost-muted" onClick={() => props.onSkip(row)}>
+          {gt({ context: "leave this question open and go on" })`Skip for now`}
+        </Button>
       </div>
     </div>
   );

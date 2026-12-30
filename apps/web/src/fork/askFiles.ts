@@ -7,21 +7,19 @@ import { composerTargetKey, useComposerDraftStore } from "~/composerDraftStore";
 import { releaseDraftAttachments } from "~/lib/attachmentUploadQueue";
 
 import { replyAttachmentsDraftId } from "./inboxReply";
-import { MEMORY_DRAFT_ITEM } from "./memoryDrafts";
 
 /** Names the field for words of one ask as asked, in one thread, to the reply field's code. */
-export const askFilesItem = (key: string, version: string) =>
-  `${MEMORY_DRAFT_ITEM}${key}:${version}`;
+export const askFilesItem = (key: string, version: string) => `thread-ask:${key}:${version}`;
 
 export interface AskFile {
   readonly id: string;
   readonly name: string;
-  /** Changes with its content: an image edited in place keeps its id, but not its preview. */
+  /** Changes with its content, as an image edited in place keeps its id, but not over a reload. */
   readonly revision: string;
 }
 
-const revisionOf = (file: { readonly id: string; readonly previewUrl?: string | undefined }) =>
-  file.previewUrl ?? file.id;
+const revisionOf = (file: { readonly id: string; readonly sizeBytes?: number }) =>
+  file.sizeBytes === undefined ? file.id : `${file.id}:${file.sizeBytes}`;
 
 /** The files attached to an ask's words, those still being prepared too. */
 export function readAskFiles(key: string, version: string): readonly AskFile[] {
@@ -50,16 +48,37 @@ export function releaseAskFiles(key: string, version: string): void {
   }));
 }
 
-/** Lets go of the files, once the user drops them. */
-export function dropAskFiles(key: string, version: string): void {
+/** Something the user discarded, until they can't take that back anymore. */
+export interface Discarded {
+  /** Whether something new is in its place, which putting it back would replace. */
+  readonly replaced: () => boolean;
+  readonly restore: () => void;
+  readonly forget: () => void;
+}
+
+/** Takes the files off the ask. */
+export function discardAskFiles(key: string, version: string): Discarded {
   const draftId = replyAttachmentsDraftId(askFilesItem(key, version));
-  cancelPreparingComposerImages(composerTargetKey(draftId));
-  const { getComposerDraft, removeFile, removeImage } = useComposerDraftStore.getState();
-  const draft = getComposerDraft(draftId);
-  if (!draft) return;
-  releaseDraftAttachments([...draft.images, ...draft.files]);
-  for (const { id } of draft.images) removeImage(draftId, id);
-  for (const { id } of draft.files) removeFile(draftId, id);
+  const target = composerTargetKey(draftId);
+  cancelPreparingComposerImages(target);
+  const draft = useComposerDraftStore.getState().draftsByThreadKey[target];
+  useComposerDraftStore.getState().clearComposerContent(draftId);
+  return {
+    replaced: () => readAskFiles(key, version).length > 0,
+    restore: () => {
+      if (draft === undefined) return;
+      useComposerDraftStore.setState(({ draftsByThreadKey }) => ({
+        draftsByThreadKey: { ...draftsByThreadKey, [target]: draft },
+      }));
+    },
+    forget: () => {
+      if (draft === undefined) return;
+      releaseDraftAttachments([...draft.images, ...draft.files]);
+      for (const { previewUrl } of draft.images) {
+        if (previewUrl.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
+      }
+    },
+  };
 }
 
 /** The revisions of the files each of the asks holds, again whenever one changes. */

@@ -53,7 +53,7 @@ import {
   writeAsk,
 } from "./askPanelStore";
 import { isAskSendKey, registerAskPanel } from "./askSendRegistry";
-import { isChatsKey, numberPicks } from "./chatKeys";
+import { isChatsKey, MAX_CHOICE_DIGIT, numberPicks } from "./chatKeys";
 import { useAskOutcomes, useOpenAsks, useSendingAsksStore } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 import { useSendAskPicks, type AskTurnSettings } from "./useSendAskPicks";
@@ -154,10 +154,10 @@ export function ThreadAskPanel(props: {
     if (asks.length === 1 && !boxInUse(threadRef)) send();
   });
   const current = model.current === null ? undefined : model.rows[model.current];
+  const choices = current?.ask.choices.length ?? 0;
+  // The one after the choices answers in words.
   const digits =
-    folded || backgroundThread || current === undefined
-      ? 0
-      : Math.min(current.ask.choices.length, 9);
+    folded || backgroundThread || choices === 0 ? 0 : Math.min(choices + 1, MAX_CHOICE_DIGIT);
   const composerFocused = useSyncExternalStore(
     (onChange) => subscribeToDocumentFocus(ownerDocument, onChange),
     () => isComposerEditorElement(ownerDocument.activeElement),
@@ -177,7 +177,9 @@ export function ThreadAskPanel(props: {
       event.preventDefault();
       if (event.repeat) return;
       const choice = panelRef.current?.querySelector<HTMLElement>(`[data-ask-choice="${digit}"]`);
-      if (numberPicks(choice)) choose(current, digit - 1);
+      if (!numberPicks(choice)) return;
+      if (digit <= choices) choose(current, digit - 1);
+      else choice?.click();
       return;
     }
     // The composer handles its own send-and-next key.

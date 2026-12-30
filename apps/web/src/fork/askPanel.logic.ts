@@ -75,6 +75,10 @@ const NO_FILES: AskFileRevisions = () => [];
 export const hasWritten = (row: AskPanelRow): boolean =>
   row.writing && (row.words.trim() !== "" || row.files > 0);
 
+/** Whether anything is kept to answer it, settled on or not, in an open field or a closed one. */
+export const holdsDraft = (row: AskPanelRow): boolean =>
+  row.state === "picked" || row.words.trim() !== "" || row.files > 0;
+
 export interface AskPanelModel {
   readonly rows: readonly AskPanelRow[];
   /** The open ask's place in the rows; null once every one is picked or skipped. */

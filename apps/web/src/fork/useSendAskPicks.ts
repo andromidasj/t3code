@@ -66,6 +66,7 @@ export function useSendAskPicks(
       const attachments = await picks.attachments(messages).catch(() => null);
       if (attachments === null) return false;
       const messageId = newMessageId();
+      picks.going(messageId);
       const result = await startTurn({
         environmentId: ref.environmentId,
         input: {

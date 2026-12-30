@@ -24,7 +24,7 @@ import { Kbd } from "../ui/kbd";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { isChatsKey } from "~/fork/chatKeys";
+import { isChatsKey, numberPicks } from "~/fork/chatKeys";
 import { inAnotherInboxRow } from "~/fork/inboxRow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
@@ -219,6 +219,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (!option) return;
       event.preventDefault();
       if (event.repeat) return;
+      const choices = optionsRef.current?.querySelectorAll<HTMLElement>("button[aria-pressed]");
+      if (!numberPicks(choices?.[optionIndex])) return;
       selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
     };
     ownerDocument.addEventListener("keydown", handler);
@@ -344,6 +346,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div
               ref={optionsRef}
+              data-acts
               role="group"
               aria-labelledby={questionTextId}
               className="-ms-2 mt-1.5 sm:-ms-1.5"

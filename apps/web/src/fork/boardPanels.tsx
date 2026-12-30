@@ -63,6 +63,7 @@ export function boardShortcutContext() {
 }
 
 export function IconAction(props: {
+  "data-acts"?: boolean;
   label: string;
   onClick: () => void;
   children: ReactNode;
@@ -75,6 +76,7 @@ export function IconAction(props: {
       <TooltipTrigger
         render={
           <Button
+            data-acts={props["data-acts"]}
             variant={props.outlined ? "outline" : "ghost"}
             size={props.outlined ? "icon" : "icon-xs"}
             aria-label={props.label}

@@ -104,6 +104,7 @@ import {
 } from "./InboxDetailToolbar";
 import { useInboxShown, useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
+import { numberPicks } from "./chatKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import { inboxThreadTitle } from "./InboxSidebar";
 import {
@@ -704,9 +705,9 @@ export function InboxAskPanel(props: {
     if (digit !== null && inboxKeyActs(event, "answer", inboxShortcuts, scope)) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) {
-        ref.current?.querySelector<HTMLElement>(`[data-board-option="${digit}"]`)?.click();
-      }
+      if (event.repeat) return;
+      const option = ref.current?.querySelector<HTMLElement>(`[data-board-option="${digit}"]`);
+      if (numberPicks(option)) option?.click();
       return;
     }
     if (
@@ -910,6 +911,7 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
           </span>
         )}
         <Button
+          data-acts
           size="icon-xs"
           variant="ghost"
           className="ms-auto"
@@ -1451,9 +1453,9 @@ export function InboxItemComposerBar(props: {
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;
-      document
-        .querySelector<HTMLElement>(`[data-fork-inbox-card] [data-board-option="${digit}"]`)
-        ?.click();
+      const option = `[data-board-option="${digit}"]`;
+      const onCard = document.querySelector<HTMLElement>(`[data-fork-inbox-card] ${option}`);
+      if (numberPicks(barRef.current?.querySelector<HTMLElement>(option), onCard)) onCard?.click();
       return;
     }
     if (

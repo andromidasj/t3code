@@ -1,15 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type FocusEvent,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type FocusEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { ComposerBanner, type ComposerBannerVariant } from "~/components/chat/ComposerBanner";
@@ -25,7 +17,6 @@ import {
 import { formatWorkingTimerNow } from "~/components/chat/TimelineWorkGroupRows.logic";
 import { Button } from "~/components/ui/button";
 import { useLiveRegion } from "~/hooks/useLiveRegion";
-import { isEditableFocused } from "~/lib/editableFocus";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -101,14 +92,6 @@ function letPressesPass(node: HTMLElement | null) {
   node.style.pointerEvents = "none";
   const timer = window.setTimeout(() => (node.style.pointerEvents = ""), SETTLE_MS);
   return () => window.clearTimeout(timer);
-}
-
-/** A key still held from before never presses what the pill now shows. */
-function dropHeldKey(event: KeyboardEvent) {
-  if (!event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
-  if (isEditableFocused(event.target)) return;
-  event.preventDefault();
-  event.stopPropagation();
 }
 
 /**
@@ -225,9 +208,8 @@ export function StatusPill(props: {
         ref={frameRef}
         data-status-pill
         className="mb-2 flex min-w-0 justify-center"
-        onKeyDownCapture={(event) => {
+        onKeyDownCapture={() => {
           if (focused.current !== null) focused.current.keyboard = true;
-          dropHeldKey(event);
         }}
         onPointerDownCapture={() => {
           if (focused.current !== null) focused.current.keyboard = false;
@@ -310,9 +292,9 @@ export function StatusPillChip(props: {
       ref={letPressesPass}
       size="xs"
       variant="outline"
+      data-acts
       data-pill-toggle
       aria-expanded={false}
-      onKeyDown={dropHeldKey}
       onClick={(event) => {
         const place = event.currentTarget.closest(PLACE);
         // Chosen too, so a request that comes later doesn't take its place.
@@ -418,6 +400,7 @@ function FoldingPill(props: {
         <div
           id={bodyId}
           ref={letPressesPass}
+          data-acts
           // The cards bring the chat's frame, which the pill's own takes the place of.
           className="max-h-[min(30rem,60dvh)] overflow-y-auto overscroll-contain *:data-v2-item-type:my-0 *:data-v2-item-type:border-transparent *:data-v2-item-type:bg-transparent"
         >
@@ -427,6 +410,7 @@ function FoldingPill(props: {
       <div className="flex min-w-0 items-center">
         <ComposerBanner.Row
           render={<button type="button" />}
+          data-acts
           data-pill-toggle
           data-pending-user-input-toggle={item.question && !open ? "collapsed" : undefined}
           aria-expanded={open}

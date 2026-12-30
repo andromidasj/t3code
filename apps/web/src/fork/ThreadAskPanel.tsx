@@ -28,7 +28,6 @@ import { isMacPlatform } from "~/lib/utils";
 import { hasActiveVoiceInput } from "~/speech/voiceInputSession";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
-import "./askPairedClick";
 import { askExplainPrompt } from "./askChat.logic";
 import { useAskFileRevisions } from "./askFiles";
 import { AskPanelView, SendingAnswers, UnsentAnswers } from "./AskPanelView";
@@ -54,7 +53,7 @@ import {
   writeAsk,
 } from "./askPanelStore";
 import { isAskSendKey, registerAskPanel } from "./askSendRegistry";
-import { isChatsKey } from "./chatKeys";
+import { isChatsKey, numberPicks } from "./chatKeys";
 import { useAskOutcomes, useOpenAsks, useSendingAsksStore } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 import { useSendAskPicks, type AskTurnSettings } from "./useSendAskPicks";
@@ -176,7 +175,9 @@ export function ThreadAskPanel(props: {
     const digit = digits === 0 || event.ctrlKey ? null : pendingQuestionShortcutDigit(event);
     if (digit !== null && digit <= digits && current !== undefined) {
       event.preventDefault();
-      if (!event.repeat) choose(current, digit - 1);
+      if (event.repeat) return;
+      const choice = panelRef.current?.querySelector<HTMLElement>(`[data-ask-choice="${digit}"]`);
+      if (numberPicks(choice)) choose(current, digit - 1);
       return;
     }
     // The composer handles its own send-and-next key.
@@ -215,6 +216,7 @@ export function ThreadAskPanel(props: {
   return (
     <div
       ref={panelRef}
+      data-acts
       data-fork-ask-panel={folded ? "folded" : "open"}
       data-pending-user-input-options={digits > 0 ? digits : undefined}
     >

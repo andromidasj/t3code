@@ -61,7 +61,7 @@ export function isWorkspaceElementVisible(element: HTMLElement): boolean {
   return Array.from(element.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0);
 }
 
-function scrollingAncestors(target: HTMLElement) {
+export function scrollingAncestors(target: HTMLElement) {
   const scrollers: HTMLElement[] = [];
   for (let element = target.parentElement; element; element = element.parentElement) {
     const { overflowY } = getComputedStyle(element);
@@ -96,7 +96,7 @@ export function canReturnFocusTo(element: HTMLElement) {
  * Brings a restored control into view, innermost scrolling list first.
  * scrollIntoView would also scroll overflow-hidden layout containers out of place.
  */
-function revealInScrollers(target: HTMLElement) {
+export function revealInScrollers(target: HTMLElement) {
   for (const scroller of scrollingAncestors(target)) {
     const box = scroller.getBoundingClientRect();
     const rect = target.getBoundingClientRect();

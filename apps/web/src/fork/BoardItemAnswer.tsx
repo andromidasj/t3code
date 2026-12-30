@@ -609,6 +609,7 @@ export function BoardItemAnswer({
           </MenuTrigger>
           <MenuPopup align="end" side="bottom">
             <MenuItem
+              data-acts
               disabled={disabled}
               onClick={() => {
                 if (disabled) return;
@@ -723,6 +724,7 @@ export function BoardItemAnswer({
             const button = (
               <Button
                 key={option.label}
+                data-acts
                 size={props.oneLine ? "sm" : "sm-multiline"}
                 className="min-w-0 shrink wrap-anywhere"
                 variant={variant}
@@ -736,8 +738,6 @@ export function BoardItemAnswer({
                 aria-disabled={locked || undefined}
                 aria-pressed={sent === null ? undefined : isPicked(option.label)}
                 onClick={(event) => {
-                  // A double-click's first click can bring another ask's button under its second.
-                  if (event.detail > 1) return;
                   if (canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
                     if (!locked) addToMessage(option.label);
                     return;
@@ -783,13 +783,12 @@ export function BoardItemAnswer({
           {attached.button}
           {withDraftMenu(
             <Button
+              data-acts
               type="submit"
               size="sm"
               variant="outline"
               aria-disabled={replyDisabled || undefined}
               onClick={(event) => {
-                // As for the answers above: another ask's saved reply could go.
-                if (event.detail > 1) return event.preventDefault();
                 if (!canDraft || !(isMac ? event.metaKey : event.ctrlKey)) return;
                 event.preventDefault();
                 addReply();
@@ -831,6 +830,7 @@ export function BoardItemAnswer({
                       </div>
                       <div className="flex h-8 shrink-0 items-center">{attached.button}</div>
                       <button
+                        data-acts
                         type="submit"
                         // Not `disabled`: focus stays here through its own send.
                         aria-disabled={replyDisabled || undefined}

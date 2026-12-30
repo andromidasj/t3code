@@ -7,6 +7,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useContext } from "react";
 
+import { checkActingPress } from "~/fork/pressOnce";
+
 export function useAtomCommand<A, E, W>(
   command: AtomCommand<W, A, E>,
   options?: string | Omit<AtomCommandOptions, "signal">,
@@ -16,6 +18,14 @@ export function useAtomCommand<A, E, W>(
   const reportFailure = typeof options === "string" ? true : (options?.reportFailure ?? true);
   const reportDefect = typeof options === "string" ? true : (options?.reportDefect ?? true);
 
-  return (value, call) =>
-    runAtomCommand(registry, command, value, { label, reportFailure, reportDefect, ...call });
+  return (value, call) => {
+    // Fork: whatever answers, approves, sends or removes does it once a press.
+    checkActingPress(command.label);
+    return runAtomCommand(registry, command, value, {
+      label,
+      reportFailure,
+      reportDefect,
+      ...call,
+    });
+  };
 }

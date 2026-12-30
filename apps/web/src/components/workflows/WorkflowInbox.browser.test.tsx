@@ -279,6 +279,52 @@ describe("WorkflowInbox", () => {
     ]);
   });
 
+  // Fork: a run's next question can release what its last one merged.
+  it("in All runs, a double-click answers one question and the run's next waits for j", async () => {
+    setup();
+    await using _ = await desktop();
+    const first = question("a", 1);
+    const second = {
+      ...question("a", 2),
+      name: "release",
+      request: { title: "Release it?", choices: ["Bug", "Intended"] },
+    };
+    state.snapshot = { workflows: [], runs: [run("a", "#1 Crash")], questions: [first] };
+    const inbox = () => (
+      <WorkflowInbox
+        environmentId={environmentId}
+        scope="all"
+        selectedRunId={null}
+        runOpen={false}
+        onOpenRunDetail={vi.fn()}
+        onCloseRunDetail={vi.fn()}
+        onOpenRun={vi.fn()}
+        shownTab={null}
+        onOpenReference={vi.fn()}
+        onCloseLinked={vi.fn()}
+        onOpenThread={vi.fn()}
+        onOpenDefinitions={vi.fn()}
+      />
+    );
+    await using screen = await render(inbox());
+    state.onAnswer = () => {
+      state.snapshot = {
+        ...state.snapshot,
+        questions: [second],
+      };
+      void screen.rerender(inbox());
+    };
+    await screen.getByRole("button", { name: /Bug/ }).dblClick();
+    await expect.element(screen.getByText("Answered Bug", { exact: false })).toBeVisible();
+    await expect.element(screen.getByText("a: bug or intended?")).toBeVisible();
+    expect(state.commands).toEqual([{ runId: "a", name: "triage", choice: "Bug" }]);
+    await userEvent.keyboard("j");
+    await expect.element(screen.getByText("Release it?")).toBeVisible();
+    await screen.getByRole("button", { name: /Bug/ }).click();
+    await expect.poll(() => state.commands.length).toBe(2);
+    expect(state.commands[1]).toEqual({ runId: "a", name: "release", choice: "Bug" });
+  });
+
   it("holds an unconfirmed choice across a remount, and keeps it when the run used another", async () => {
     setup();
     await using _ = await desktop();

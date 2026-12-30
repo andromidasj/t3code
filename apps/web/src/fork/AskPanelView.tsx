@@ -195,6 +195,7 @@ function AskPanelFooter(
       </span>
       {sends ? (
         <Button
+          data-acts
           size="xs"
           variant={model.left === 0 ? "default" : "outline"}
           onClick={props.onSend}
@@ -323,6 +324,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
                 key={index}
                 type="button"
                 aria-pressed={picked}
+                data-ask-choice={index + 1}
                 onClick={() => props.onChoose(row, index)}
                 className={cn(choiceRowClass(picked), "max-w-full items-center")}
               >
@@ -393,7 +395,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
             {gt`Back to choices`}
           </Button>
         )}
-        <Button size="xs" variant="ghost-muted" onClick={() => props.onSkip(row)}>
+        <Button data-acts size="xs" variant="ghost-muted" onClick={() => props.onSkip(row)}>
           {gt({ context: "leave this question open and go on" })`Skip for now`}
         </Button>
         <Button size="xs" variant="ghost-muted" onClick={() => props.onShowInChat(row)}>
@@ -461,6 +463,7 @@ export function UnsentAnswers(props: {
               <ComposerBanner.Actions>
                 {answer === "" ? null : <MessageCopyButton text={answer} />}
                 <Button
+                  data-acts
                   size="icon-xs"
                   variant="ghost-muted"
                   aria-label={gt`Dismiss`}

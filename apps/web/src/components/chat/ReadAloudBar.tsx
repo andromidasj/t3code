@@ -52,6 +52,7 @@ export function ReadAloudBar() {
         <ComposerBanner.Row>
           <ComposerBanner.Content className="gap-1.5">
             <BarButton
+              data-acts
               label={toggle}
               onClick={() =>
                 paused ? void readAloudController.resume() : readAloudController.pause()
@@ -108,7 +109,11 @@ export function ReadAloudBar() {
                 </SelectPopup>
               </Select>
             </div>
-            <BarButton label={gt`Stop reading`} onClick={() => readAloudController.stop()}>
+            <BarButton
+              data-acts
+              label={gt`Stop reading`}
+              onClick={() => readAloudController.stop()}
+            >
               <SquareIcon className="fill-current" />
             </BarButton>
           </ComposerBanner.Actions>
@@ -119,6 +124,7 @@ export function ReadAloudBar() {
 }
 
 function BarButton(props: {
+  readonly "data-acts"?: boolean;
   readonly label: string;
   readonly onClick: () => void;
   readonly children: React.ReactNode;
@@ -128,6 +134,7 @@ function BarButton(props: {
       <TooltipTrigger
         render={
           <Button
+            data-acts={props["data-acts"]}
             type="button"
             size="icon-xs"
             variant="ghost"

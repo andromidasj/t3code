@@ -825,6 +825,12 @@ export default defineConfig({
         rules: { "t3code/max-settings-description-length": "error" },
       },
       {
+        // Fork: one press acts once; see apps/web/src/fork/pressOnce.ts.
+        files: ["apps/web/src/**"],
+        excludeFiles: ["**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"],
+        rules: { "t3code/acting-buttons-are-marked": "error" },
+      },
+      {
         files: ["apps/*/src/**", "packages/*/src/**"],
         excludeFiles: [
           "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",

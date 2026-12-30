@@ -1,0 +1,96 @@
+import { isElementOfAnyWindow, isHTMLElementOfAnyWindow } from "~/lib/ownerWindow";
+
+import { ACTING_COMMANDS } from "./actingCommands";
+
+/** Marks what answers, approves, sends or removes: a button, or a place whose every press may. */
+const ACTS = "[data-acts]";
+
+const acts = (target: EventTarget | null) =>
+  isElementOfAnyWindow(target) && target.closest(ACTS) !== null;
+
+/** Whether a held key writes at `target`: Space in any field, Enter only where it breaks lines. */
+const writes = (target: EventTarget | null, key: string) =>
+  isHTMLElementOfAnyWindow(target) &&
+  (target.isContentEditable ||
+    target.localName === "textarea" ||
+    (target.localName === "input" && key === " "));
+
+const drop = (event: Event) => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+};
+
+/** The click before, in whichever window it was: a press can open another one under the pointer. */
+let last = { acted: false, detail: Infinity };
+/** The mouse press under way, for a menu that clicks its item itself as the button comes up. */
+let press = { detail: 0, dropped: false };
+let held: { readonly target: EventTarget | null; readonly acted: boolean } | null = null;
+/** What the event being handled may do; null outside a press. The next press can beat the timer. */
+let live: "act" | "not marked" | "held key" | null = null;
+
+const handling = (state: typeof live) => {
+  live = state;
+  setTimeout(() => (live = null));
+};
+
+function onClick(event: MouseEvent) {
+  const detail = event.detail || (event.isTrusted ? 0 : press.detail);
+  // iPad Safari can drop a quick pair's first tap: the lone second then counts as a first.
+  const second = press.dropped || (detail > 1 && detail > last.detail);
+  const acted = acts(event.target);
+  if (second && (acted || last.acted)) {
+    last = { ...last, detail };
+    // The browser's own click for this press still comes.
+    press.dropped = !event.isTrusted;
+    drop(event);
+    return;
+  }
+  if (detail > 0) last = { acted, detail };
+  handling(acted ? "act" : "not marked");
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (!event.repeat) {
+    live = null;
+    held = { target: event.target, acted: acts(event.target) };
+    return;
+  }
+  handling("held key");
+  if (event.key !== "Enter" && event.key !== " ") return;
+  if (event.target === held?.target && writes(event.target, event.key)) return;
+  if (held?.acted || acts(event.target)) drop(event);
+}
+
+/**
+ * One press acts once. A click or key can bring the next question, row or button under the
+ * pointer or the focus, so where either press of a pair is on something marked `data-acts`, the
+ * second click of a double-click reaches nothing, and neither does a key still held.
+ */
+export function watchPresses(view: Window): void {
+  view.addEventListener(
+    "mousedown",
+    ({ detail }) => {
+      live = null;
+      press = { detail, dropped: false };
+    },
+    true,
+  );
+  view.addEventListener(
+    "mouseup",
+    () => setTimeout(() => (press = { detail: 0, dropped: false })),
+    true,
+  );
+  view.addEventListener("click", onClick, true);
+  view.addEventListener("keydown", onKeyDown, true);
+}
+
+// Added as the app loads, so it hears a press before any of the app's own window listeners do.
+if (typeof window !== "undefined") watchPresses(window);
+
+/** Fails where a button without the mark, or a held key, runs a command that acts. */
+export function checkActingPress(label: string): void {
+  if ((live !== "not marked" && live !== "held key") || !ACTING_COMMANDS.has(label)) return;
+  const message = `${label} ran from a ${live === "held key" ? "held key" : "button without data-acts"}`;
+  if (import.meta.env.DEV) throw new Error(message);
+  console.error(message);
+}

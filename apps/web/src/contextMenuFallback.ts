@@ -513,6 +513,7 @@ export function showContextMenuFallback<T extends string>(
         button.disabled = isDisabled;
         button.tabIndex = -1;
         button.setAttribute("role", "menuitem");
+        button.setAttribute("data-acts", "true");
         button.setAttribute("aria-disabled", String(isDisabled));
         const rowBase =
           "flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-left outline-none transition-colors sm:min-h-7 sm:text-sm min-h-8 text-base";

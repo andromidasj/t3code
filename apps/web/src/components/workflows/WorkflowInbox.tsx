@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { numberPicks } from "~/fork/chatKeys";
 import { WorkflowChoiceRow } from "~/fork/choiceRow";
 import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
 import {
@@ -361,6 +362,16 @@ export function WorkflowInbox({
     !isGiven(picked.key)
       ? picked
       : null;
+  // Fork: a run keeps the question it was shown with, answered or not, until J or a new pick.
+  const held = (row: WorkflowInboxRow): WorkflowInboxRow =>
+    picked === null || picked.ask === null || row.key !== picked.key
+      ? row
+      : { ...row, ask: picked.ask };
+  /** A run's row with the question it asks now. */
+  const askingNow = (row: WorkflowInboxRow): WorkflowInboxRow => {
+    const node = row.key === row.ask?.key ? undefined : nodeById.get(row.runId);
+    return node === undefined ? row : (workflowInboxRunRows([node])[0] ?? row);
+  };
   const queue = allRuns
     ? workflowInboxRunList(
         workflowInboxRunRows(
@@ -369,7 +380,7 @@ export function WorkflowInbox({
               (section === null || workflowRunInvolves(node, section.name)) &&
               (showSkipped || node.run.status !== "skipped" || node.run.runId === picked?.runId),
           ),
-        ),
+        ).map(held),
         filter.text,
       )
     : workflowInboxQueue(
@@ -389,7 +400,8 @@ export function WorkflowInbox({
   const namedNode = named === null ? undefined : nodeById.get(named);
   // Only once the runs have loaded can a link be said to name none of them.
   const namedMissing = named !== null && snapshot !== undefined && namedNode === undefined;
-  const namedRow = namedNode === undefined ? null : (workflowInboxRunRows([namedNode])[0] ?? null);
+  const namedRow =
+    namedNode === undefined ? null : (workflowInboxRunRows([namedNode]).map(held)[0] ?? null);
   /** The row of the list that stands for `row`: itself, its question, or its piece of work. */
   const listedRow = (row: WorkflowInboxRow) =>
     queueByKey.get(row.key) ??
@@ -412,7 +424,7 @@ export function WorkflowInbox({
   // while a filter hides it from the list.
   const selected: WorkflowInboxRow | null =
     named !== null && picked !== null && picked.runId === named
-      ? (queueByKey.get(picked.key) ?? picked)
+      ? (queueByKey.get(picked.key) ?? held(askingNow(picked)))
       : named !== null
         ? namedRow === null
           ? null
@@ -423,8 +435,14 @@ export function WorkflowInbox({
   const currentIndex = current === null ? -1 : queue.findIndex((row) => row.key === current.key);
   // What shows is kept as picked, so the list reordering under it, an answer closing its question
   // or a switch of scope never moves the detail to another run, including one a link opened.
-  const shownRow = current ?? selected;
-  if (shownRow !== null && (picked === null || (named !== null && picked.key !== shownRow.key))) {
+  const shownRow = allRuns ? selected : (current ?? selected);
+  if (
+    shownRow !== null &&
+    (picked === null ||
+      (picked.key !== shownRow.key && (named !== null || (allRuns && pickedRow !== null))) ||
+      // Fork: a question the run comes to ask is held from then on.
+      (picked.key === shownRow.key && picked.ask === null && shownRow.ask !== null))
+  ) {
     setPicked(shownRow);
   }
   const ask = selected?.ask ?? null;
@@ -456,6 +474,7 @@ export function WorkflowInbox({
   const asking = inThread && !runOpen;
   const askedAnother =
     asking &&
+    deciding &&
     (askThread === null ||
       shownTab.thread !== askThread.threadId ||
       (shownTab.env ?? environmentId) !== (askThread.environmentId ?? environmentId));
@@ -653,7 +672,7 @@ export function WorkflowInbox({
     const row = queue.find((candidate) => candidate.key === key) ?? null;
     if (row?.key !== current?.key) keepFocusInQueue(row);
     follow(row);
-    setPicked(row);
+    setPicked(row === null ? null : askingNow(row));
     setNamed(null);
     setArmed(null);
     picks.current += 1;
@@ -675,15 +694,31 @@ export function WorkflowInbox({
     setNamed(null);
   });
 
-  // Fork: from an answered question J goes where Next does, also up to one passed over.
-  const nextAsk =
-    allRuns || ask === null || askOpen(ask) || current === null
+  // Fork: from an answered question J goes where Next does: to the run's next question, else to
+  // the next row, under Needs you also up to one passed over.
+  const answered = ask !== null && !askOpen(ask);
+  const nextOfRun = selected === null || !answered ? null : askingNow(selected);
+  const nextKey =
+    !answered || current === null
       ? null
-      : workflowInboxNext(queue, current.key, (key) => key !== current.key && stops(key));
-  const stepped = (step: 1 | -1) =>
-    step === 1 && nextAsk !== null
-      ? nextAsk
-      : workflowInboxStep(queue, current?.key ?? null, step, stops);
+      : allRuns
+        ? workflowInboxStep(queue, current.key, 1, stops)
+        : workflowInboxNext(queue, current.key, (key) => key !== current.key && stops(key));
+  const goOn =
+    nextOfRun !== null && nextOfRun.ask?.key !== ask?.key && askOpen(nextOfRun.ask)
+      ? () => {
+          keepFocusInQueue(nextOfRun);
+          setPicked(nextOfRun);
+          setArmed(null);
+          picks.current += 1;
+        }
+      : nextKey === null || nextKey === current?.key
+        ? null
+        : () => pick(nextKey);
+  const move = (step: 1 | -1) => {
+    if (step === 1 && goOn !== null) goOn();
+    else pick(workflowInboxStep(queue, current?.key ?? null, step, stops));
+  };
 
   /** L: the subject, or else the first linked item, in place of the detail; again, closed. */
   const toggleLinked = () => {
@@ -748,7 +783,7 @@ export function WorkflowInbox({
     const listed = open.find((candidate) => candidate.key === question.key) ?? row;
     setGiven((current) => new Map(current).set(question.key, listed));
     if (!(await answer(question.question, question.view.title, choice.value))) return;
-    // Needs you is worked through, so it moves on; All runs stays on the run, which goes on.
+    // Needs you is worked through, so it moves on; All runs stays until J.
     if (!allRuns && movesOn) advance(question.key, picksAtAnswer);
   };
 
@@ -770,7 +805,7 @@ export function WorkflowInbox({
         const choice = ask.view.choices.find((candidate) => candidate.value === armed.choice);
         if (choice !== undefined) {
           event.preventDefault();
-          void submit(selected, choice, true);
+          if (!event.repeat) void submit(selected, choice, true);
         }
       }
       return;
@@ -806,6 +841,10 @@ export function WorkflowInbox({
       const choice = ask.view.choices[Number(event.key) - 1];
       if (choice === undefined || choiceUnderway(decisions.get(ask.key))) return false;
       event.preventDefault();
+      // Fork: a held key, or a choice scrolled out of sight, arms nothing.
+      const shown = `[data-workflow-choice="${event.key}"]`;
+      if (event.repeat) return true;
+      if (!numberPicks(detailSection.current?.querySelector<HTMLElement>(shown))) return true;
       setArmed({ key: ask.key, choice: choice.value });
       if (choice.requireReason && reasonFor(ask.key) === "") {
         reasonInput.current?.focus();
@@ -823,12 +862,13 @@ export function WorkflowInbox({
       const choice = ask.view.choices.find((candidate) => candidate.value === armed.choice);
       if (choice === undefined) return;
       event.preventDefault();
-      void submit(selected, choice, true);
+      // Fork: Enter held since before, as from the filter, confirms nothing.
+      if (!event.repeat) void submit(selected, choice, true);
     };
     const navigate = () => {
       if (key === "j" || key === "k") {
         event.preventDefault();
-        pick(stepped(key === "j" ? 1 : -1));
+        move(key === "j" ? 1 : -1);
         return true;
       }
       if (key === "l" && links !== null && links.inApp.length > 0) {
@@ -885,16 +925,14 @@ export function WorkflowInbox({
       case "list":
         break;
     }
-    const move = (step: 1 | -1) => {
-      event.preventDefault();
-      pick(stepped(step));
-    };
     switch (key) {
       case "j":
       case "ArrowDown":
+        event.preventDefault();
         return move(1);
       case "k":
       case "ArrowUp":
+        event.preventDefault();
         return move(-1);
       // The detail is no Tab stop of its own: the list's Page keys scroll it.
       case "PageDown":
@@ -1472,7 +1510,7 @@ export function WorkflowInbox({
               }
               onArm={(choice) => setArmed(choice === null ? null : { key: ask.key, choice })}
               onSubmit={(choice) => void submit(selected, choice, false)}
-              onNext={nextAsk === null ? null : () => pick(nextAsk)}
+              onNext={goOn}
               onOpenRun={(opener) => (runLayer ? closeRun() : openRunDetail(opener))}
               runOpen={runLayer}
               runDetail={
@@ -1930,7 +1968,13 @@ function InboxPreview({
               >
                 <DecisionNote decision={decision} />
                 {onNext === null ? null : (
-                  <Button size="sm" variant="outline" className="ms-auto" onClick={onNext}>
+                  <Button
+                    data-acts
+                    size="sm"
+                    variant="outline"
+                    className="ms-auto"
+                    onClick={onNext}
+                  >
                     {gt({ context: "go on to the next question" })`Next`}
                     <Kbd>J</Kbd>
                   </Button>

@@ -127,6 +127,7 @@ import {
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
+import { checkActingPress } from "~/fork/pressOnce";
 import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import {
   forkBoardAnswerBlockedAtDispatch,
@@ -2217,6 +2218,8 @@ export function useComposerSend(input: ComposerSendInput) {
       ? args
       : [args[0], args[1], args[2], args[3], args[4], forkBoardAnswerRef.current];
   const onSendWithRouting = async (...unpinned: Parameters<typeof onSend>) => {
+    // Fork: here too, as the turn itself starts after waits the check can't see through.
+    checkActingPress(threadEnvironment.startTurn.label);
     const args = pinForkBoardAnswer(unpinned);
     args[0]?.preventDefault();
     toastManager.close(notSentToastId);

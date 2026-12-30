@@ -34,9 +34,11 @@ export function WorkflowChoiceRow(props: {
   const recommended = description === null ? undefined : RECOMMENDED.exec(description)?.[0];
   return (
     <button
+      data-acts
       type="button"
       disabled={props.disabled}
       aria-pressed={props.armed || props.chosen}
+      data-workflow-choice={props.place}
       onClick={props.onChoose}
       className={cn(
         choiceRowClass(props.armed || props.chosen),

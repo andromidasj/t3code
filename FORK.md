@@ -624,8 +624,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
      Escape back to the list and the next ask once answered. For half a second as that one opens
-     (or the row after a thread's request), a double-click's second click and the same answer key pressed
-     again do nothing, so a press meant for what was just answered never answers the next. Every other change of ask (an answer's
+     (or the row after a thread's request), the same answer key pressed
+     again does nothing, so a press meant for what was just answered never answers the next. Every other change of ask (an answer's
      advance, ↑/↓, the step keys, Open Ask 1–9, a row) opens the new one at its top. Closing the last ask
      of Needs you any way (an answer, a move, or the ask leaving the Board while open) lands on its
      empty list, inbox zero (the `InboxZero` piece): a mountain valley at first light (an hour
@@ -697,8 +697,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      The panel over the message box shows one question at a time. A lone ask sends as you pick;
      several go in one message, only from a button that says so ("Send 3 answers") or ⌘Enter, so any pick can
      change first. Digits pick (⌥ with a digit while typing), as they do for a bot's own question, only while the chat shows and has
-     the focus or nothing does (`chatKeys.ts`). The second click of a double-click that began in the panel
-     reaches nothing, as the next question or thread is under it by then (`askPairedClick.ts`). A skipped ask stays open and is passed over by
+     the focus or nothing does, and only for a choice wholly on screen: for one scrolled away the first press
+     scrolls the choices into view instead (`chatKeys.ts`, also in the Inbox and on the Workflows page). A skipped ask stays open and is passed over by
      "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
      press or a new ask. The message box and the answers never go out together: with something in the box a pick
      only marks, the panel's Send takes the answers alone and leaves the box and the thread as they are, and ⌘Enter
@@ -745,9 +745,17 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      stays under the list, to copy or dismiss, once its question closed. Reloading forgets them.
      A question's choices are one full-width row each (`choiceRow.tsx`, the ask panel's look), with the whole name
      and description; more than fit scroll above the reason. A clicked choice stays on its question, marked, until
-     **Next** (J) or a pick in the list, so a second click can't answer the next run; one confirmed by key moves
-     on. The keys that decide work only while the choices show, and never from a field, a menu, a linked item or
+     **Next** (J) or a pick in the list, so a second click can't answer the next run, nor in **All runs** the same
+     run's next question, which Next shows first; one confirmed by key moves on. The keys that decide work only while the choices show, and never from a field, a menu, a linked item or
      with a thread open.
+
+   - One press acts once, in every window: the second click of a double-click, or a key still held, does nothing
+     where either press is on a button or place marked `data-acts`: whatever answers, approves, sends, stops or
+     removes, in upstream's views too (`pressOnce.ts`). Other buttons take both clicks. No timer: the
+     browser counts the clicks, so two taps on a touch screen too slow for it count as two. The lint rule
+     `t3code/acting-buttons-are-marked` fails on a button without the mark whose words or handler say it acts, and a
+     command in `actingCommands.ts` run from an unmarked button throws in development and tests. After an
+     upstream merge, mark what the rule reports.
 
    - A workflow step's thread you wrote in lists as any other, with its workflow's name on the row, in every
      mode; the other steps stay hidden. `writtenSteps.ts` clears the shell's step mark where the web

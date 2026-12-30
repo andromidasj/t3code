@@ -169,6 +169,7 @@ function focusOpenedPanelThread(parentRef: ScopedThreadRef, childThreadId: Threa
 }
 
 function RowActionButton(props: {
+  readonly "data-acts"?: boolean;
   readonly label: string;
   readonly tooltip?: ReactNode;
   readonly disabled?: boolean;
@@ -179,6 +180,7 @@ function RowActionButton(props: {
     <SharedTooltipTrigger
       render={
         <Button
+          data-acts={props["data-acts"]}
           data-subagent-action=""
           variant="ghost"
           size="icon-micro"
@@ -760,6 +762,7 @@ function SubagentRowItem(props: {
             <>
               {stopTarget !== null ? (
                 <RowActionButton
+                  data-acts
                   label={
                     stopTarget.kind === "workflow"
                       ? gt`Stop entire workflow`

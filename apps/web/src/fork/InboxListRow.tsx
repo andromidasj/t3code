@@ -7,7 +7,7 @@ import { Menu, MenuPopup } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 
 import { useInboxRowDrawn } from "./inboxRowDrawing";
-import { Age } from "./InboxSidebar";
+import { Age } from "./Age";
 import { SearchHighlight } from "./inboxSearch";
 
 /**

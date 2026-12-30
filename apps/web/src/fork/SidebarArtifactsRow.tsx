@@ -5,10 +5,10 @@ import { LayersIcon } from "lucide-react";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
 
+import { focusArtifactList } from "./artifactKeys";
 import { ARTIFACTS_PATH } from "./artifactsView";
 import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
-import { focusInboxList } from "./inboxView";
 import { useSpacePeeked } from "./activeSpace";
 import { useArtifacts } from "./useArtifacts";
 
@@ -35,7 +35,7 @@ export function SidebarArtifactsRow() {
         onClick={() => {
           if (isMobile) setOpenMobile(false);
           void navigate({ to: ARTIFACTS_PATH });
-          if (onList) focusInboxList();
+          if (onList) focusArtifactList();
         }}
       >
         <LayersIcon aria-hidden className={FORK_SIDEBAR_ICON} />

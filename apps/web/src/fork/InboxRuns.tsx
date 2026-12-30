@@ -29,7 +29,7 @@ import {
   type InboxRunEntry,
 } from "./inboxRuns.logic";
 import { SearchHighlight } from "./inboxSearch";
-import { Age } from "./InboxSidebar";
+import { Age } from "./Age";
 import { countSplitOpen } from "./inboxUiStore";
 import { INBOX_PATH, inboxTabSearch } from "./inboxView";
 import { RUNNING_DOT_CLASS } from "./runningLook";

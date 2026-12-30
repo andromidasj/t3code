@@ -1,26 +1,17 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  FileTextIcon,
-  LayoutGridIcon,
-  MessageSquareIcon,
-  PlugIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { LayoutGridIcon, MessageSquareIcon, PlugIcon, TriangleAlertIcon } from "lucide-react";
 import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
 import { useGT } from "gt-react";
 import { type ReactNode } from "react";
 
 import SideThreadPane from "~/components/chat/SideThreadPane";
-import { PreviewPanelShell } from "~/components/preview/PreviewPanelShell";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { isElectron } from "~/env";
 import { useDiffPanelStore, type ToolCallDiffTarget } from "~/diffPanelStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
-import { cn } from "~/lib/utils";
 import {
   hostRightPanel,
   selectThreadRightPanelState,
@@ -36,7 +27,13 @@ import {
   type BoardPanelSelection,
 } from "./boardPanel.logic";
 import type { BoardDataHandle } from "./boardData";
-import { IconAction, PanelPullRequestTab, PanelTab, type PanelTabLabel } from "./panelTabs";
+import {
+  IconAction,
+  linkTabLabel,
+  PagePanel,
+  PanelPullRequestTab,
+  type PanelTabLabel,
+} from "./panelTabs";
 import { chooseBoardTab, useBoardPanelStore } from "./boardPanelStore";
 
 // Side panes and pull request tabs need a stable ref per selection; a new object each render
@@ -148,72 +145,40 @@ export function BoardRightPanel(props: {
     const surface = model.surfaces.find((entry) => entry.id === tabId);
     if (surface?.kind === "thread") return { title: gt`Side chat`, icon: <MessageSquareIcon /> };
     if (surface?.kind === "board") return { title: gt`Board`, icon: <LayoutGridIcon /> };
-    if (surface?.kind === "file") {
-      const name = surface.relativePath.split("/").at(-1) || surface.relativePath;
-      return { title: name, tooltip: surface.relativePath, icon: <FileTextIcon /> };
-    }
-    return {
-      title: surface === undefined ? tabId : `#${surface.number}`,
-      ...(surface === undefined ? {} : { tooltip: `${surface.repository}#${surface.number}` }),
-      icon: <PullRequestGlyph.pullRequest />,
-    };
+    return surface === undefined
+      ? { title: tabId, icon: <PullRequestGlyph.pullRequest /> }
+      : linkTabLabel(surface);
   };
   return (
-    <PreviewPanelShell
-      mode="inline"
+    <PagePanel
       open={props.open}
-      workspaceArea
-      workspaceLabel={gt`Board panel`}
-      widthStorageKey="t3code:fork:board-panel-width"
-      defaultWidth={typeof window === "undefined" ? 640 : Math.floor(window.innerWidth / 2)}
+      label={gt`Board panel`}
+      tabsLabel={gt`Board panel tabs`}
+      tabs={model.tabIds.map((tabId) => ({
+        id: tabId,
+        label: tabLabel(tabId),
+        closable: !(tabId in props.labels),
+      }))}
+      activeTabId={model.activeTabId}
+      onActivate={model.activate}
+      onClose={model.closeTab}
+      actions={props.actions}
     >
-      <div
-        className={cn(
-          "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pr-2 pl-2",
-          isElectron && "drag-region",
-        )}
-        data-right-panel-tabbar
-      >
+      {model.selection.kind === "item" && (
         <div
-          role="tablist"
-          aria-label={gt`Board panel tabs`}
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+          className="h-full"
+          key={model.selection.key}
+          hidden={model.activeTabId !== BOARD_DETAILS_TAB}
         >
-          {model.tabIds.map((tabId) => {
-            const label = tabLabel(tabId);
-            const closable = !(tabId in props.labels);
-            return (
-              <PanelTab
-                key={tabId}
-                label={label}
-                active={tabId === model.activeTabId}
-                onActivate={() => model.activate(tabId)}
-                onClose={closable ? () => model.closeTab(tabId) : null}
-              />
-            );
-          })}
+          {props.renderTab(BOARD_DETAILS_TAB)}
         </div>
-        <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
-          {props.actions}
-        </div>
-      </div>
-      <div className="min-h-0 flex-1">
-        {model.selection.kind === "item" && (
-          <div
-            className="h-full"
-            key={model.selection.key}
-            hidden={model.activeTabId !== BOARD_DETAILS_TAB}
-          >
-            {props.renderTab(BOARD_DETAILS_TAB)}
-          </div>
-        )}
-        {activeSurface?.kind === "pull-request" && model.hostRef !== null ? (
-          <PanelPullRequestTab surface={activeSurface} hostRef={model.hostRef} />
-        ) : model.activeTabId === null || model.activeTabId === BOARD_DETAILS_TAB ? null : (
-          props.renderTab(model.activeTabId)
-        )}
-      </div>
-    </PreviewPanelShell>
+      )}
+      {activeSurface?.kind === "pull-request" && model.hostRef !== null ? (
+        <PanelPullRequestTab surface={activeSurface} hostRef={model.hostRef} />
+      ) : model.activeTabId === null || model.activeTabId === BOARD_DETAILS_TAB ? null : (
+        props.renderTab(model.activeTabId)
+      )}
+    </PagePanel>
   );
 }
 

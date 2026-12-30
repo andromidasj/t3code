@@ -1,9 +1,7 @@
+import { projectsOfDesk, trimSlash, type DeskProjectInput } from "./deskProjects.logic";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
@@ -711,13 +709,7 @@ export function boardDeskCounts(
     });
 }
 
-export type BoardProjectInput = Pick<
-  EnvironmentProject,
-  "environmentId" | "id" | "title" | "workspaceRoot" | "archivedAt"
->;
-
-const trimSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
-const baseName = (path: string) => trimSlash(path).split("/").at(-1) ?? "";
+export type BoardProjectInput = DeskProjectInput;
 
 /** The desk folders an item's path names: board.py items live at `<desk>/open/<file>.md`. */
 function deskRoots(desk: BoardDesk): ReadonlySet<string> {
@@ -729,40 +721,20 @@ function deskRoots(desk: BoardDesk): ReadonlySet<string> {
   return roots;
 }
 
-/**
- * The projects that belong to a desk, best evidence only: the desk's own folder, then a folder
- * named after its slug, then a project titled after its name or slug.
- */
-export function matchDeskProjects<P extends BoardProjectInput>(
+/** The projects that belong to a desk (projectsOfDesk), a machine's own Board's on that machine. */
+export const matchDeskProjects = <P extends BoardProjectInput>(
   desk: BoardDesk,
   projects: ReadonlyArray<P>,
-): ReadonlyArray<P> {
-  const roots = deskRoots(desk);
-  const slug = deskSourceSlug(desk).toLowerCase();
-  const name = desk.name.toLowerCase();
-  const score = (project: P) => {
-    const root = trimSlash(project.workspaceRoot);
-    if (roots.has(root)) return 3;
-    if (baseName(root).toLowerCase() === slug) return 2;
-    const title = project.title.trim().toLowerCase();
-    return title === name || title === slug ? 1 : 0;
-  };
-  let best = 0;
-  let matches: P[] = [];
-  for (const project of projects) {
-    if (project.archivedAt) continue;
-    // A desk read from a machine's own Board lives on that machine.
-    if (desk.environmentId && project.environmentId !== desk.environmentId) continue;
-    const value = score(project);
-    if (value === 0 || value < best) continue;
-    if (value > best) {
-      best = value;
-      matches = [];
-    }
-    matches.push(project);
-  }
-  return matches;
-}
+): ReadonlyArray<P> =>
+  projectsOfDesk(
+    {
+      environmentId: desk.environmentId,
+      folders: deskRoots(desk),
+      slug: deskSourceSlug(desk),
+      name: desk.name,
+    },
+    projects,
+  );
 
 export interface BoardThreadRef {
   readonly environmentId: string;

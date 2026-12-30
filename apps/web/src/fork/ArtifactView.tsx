@@ -5,7 +5,9 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useGT } from "gt-react";
 import {
+  ArrowDownIcon,
   ArrowLeftIcon,
+  ArrowUpIcon,
   ArrowUpRightIcon,
   ChevronDownIcon,
   HistoryIcon,
@@ -14,7 +16,16 @@ import {
   MessageCircleQuestionMarkIcon,
   XIcon,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -33,6 +44,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { Kbd } from "~/components/ui/kbd";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -42,6 +54,7 @@ import { useQuietThreadShells, useThreadShell } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
 
 import { addToThreadDraft, artifactCitationMessageId, showOpenedQuote } from "./artifactCitation";
 import { formatArtifactLink, formatArtifactLinkHref, parseArtifactKey } from "./artifactLinks";
@@ -57,10 +70,13 @@ import { writeArtifactsSeen } from "./artifactsSeen";
 import { ARTIFACTS_PATH } from "./artifactsView";
 import { BoardItemCardsAllowed } from "./boardLinks";
 import { FileOwnerContext } from "./fileOwner";
-import { InboxSequenceSteps, useInboxSequenceKeys } from "./InboxClosedAsk";
-import { InboxDetailBar, InboxPanelNotice } from "./InboxDetailToolbar";
-import { InboxReadFailed } from "./InboxListShell";
-import { scopedLinkRef } from "./useInbox";
+import {
+  artifactAriaKey,
+  artifactKeyLabel,
+  useArtifactSequence,
+  type ArtifactKey,
+} from "./artifactKeys";
+import { ArtifactReadFailed } from "./artifactList";
 import { useOpenThread } from "./openThread";
 
 const WholeFileMarkdown = lazy(() =>
@@ -85,7 +101,12 @@ function useVersionDate(): (at: string) => string {
 
 /** The artifact's own thread while this client can write to it, else null. */
 function useArtifactThread(artifact: Artifact): ScopedThreadRef | null {
-  const shell = useThreadShell(scopedLinkRef(artifact.thread));
+  const link = artifact.thread === null ? null : parseThreadLinkHref(artifact.thread.trim());
+  const [written, decoded] =
+    link === null ? [] : threadLinkCandidates(link, EnvironmentId.make(artifact.environmentId));
+  const asWritten = useThreadShell(written ?? null);
+  const asDecoded = useThreadShell(decoded ?? null);
+  const shell = asWritten ?? asDecoded;
   return shell === null || shell.deletedAt || shell.archivedAt
     ? null
     : scopeThreadRef(shell.environmentId, shell.id);
@@ -104,19 +125,18 @@ export function ArtifactGone(props: {
   const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
   const environmentId = parseArtifactKey(props.artifactKey)?.environmentId ?? "";
   const canRead = useEnvironmentScope(EnvironmentId.make(environmentId), AuthFilesystemReadScope);
-  useInboxSequenceKeys({
-    tab: "artifacts",
-    entryKey: null,
+  useArtifactSequence({
+    openKey: null,
     sequence: [],
     open: () => {},
     back: props.onBack,
     ref,
   });
-  if (props.pending) return <InboxPanelNotice ref={ref} text={gt`Loading artifacts…`} />;
+  if (props.pending) return <PageNotice ref={ref} text={gt`Loading artifacts…`} />;
   const unread =
     !connected.includes(environmentId) || !canRead || props.failed.includes(environmentId);
   return (
-    <InboxPanelNotice
+    <PageNotice
       ref={ref}
       text={
         unread
@@ -133,7 +153,117 @@ export function ArtifactGone(props: {
         <ArrowLeftIcon />
         {gt`Back to Artifacts`}
       </Button>
-    </InboxPanelNotice>
+    </PageNotice>
+  );
+}
+
+/** The page's one line and its way on, while it has no artifact to show. */
+function PageNotice(props: {
+  readonly ref: RefObject<HTMLDivElement | null>;
+  readonly text: string;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <div
+      ref={props.ref}
+      tabIndex={-1}
+      className="chat-composer-lane min-h-0 flex-1 overflow-y-auto outline-none"
+    >
+      <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
+        <p className="text-muted-foreground text-sm">{props.text}</p>
+        {props.children === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-1">{props.children}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A toolbar button named by `label`, with its key in its tooltip. */
+function BarButton({
+  label,
+  shortcut,
+  ...props
+}: {
+  readonly label: string;
+  readonly shortcut: ArtifactKey;
+} & Pick<ComponentProps<typeof Button>, "size" | "disabled" | "onClick" | "children">) {
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          {...props}
+          variant="ghost-muted"
+          aria-label={label}
+          aria-keyshortcuts={artifactAriaKey(shortcut)}
+        />
+      }
+      side="bottom"
+      label={
+        <span className="flex items-center gap-1.5">
+          {label}
+          <Kbd>{artifactKeyLabel(shortcut)}</Kbd>
+        </span>
+      }
+    />
+  );
+}
+
+/** Over an open artifact: back to its list, its place there with ↑ and ↓, then what it can do. */
+function ArtifactBar(props: {
+  readonly onBack: () => void;
+  /** From 1; 0 for one the list doesn't hold. */
+  readonly position: number;
+  readonly count: number;
+  readonly previous: Artifact | null;
+  readonly next: Artifact | null;
+  readonly onOpen: (artifact: Artifact) => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { position, count, previous, next, onOpen } = props;
+  return (
+    <div className="shrink-0 border-border/60 border-b bg-background px-4 py-1">
+      <div className="@container/detail-toolbar">
+        {/* The first button's label, not its edge, lines up with the text below. */}
+        <div className="-mx-2 flex min-h-7 min-w-0 items-center gap-1">
+          <BarButton label={gt`Back to Artifacts`} shortcut="back" size="xs" onClick={props.onBack}>
+            <ArrowLeftIcon />
+            <span className="@max-md/detail-toolbar:sr-only">
+              {gt({ context: "page of the pages, plans and images bots made" })`Artifacts`}
+            </span>
+          </BarButton>
+          <span className="inline-flex shrink-0 items-center gap-0.5">
+            {position === 0 ? null : (
+              <span className="px-2 text-muted-foreground text-xs tabular-nums">
+                {gt({ context: "an open artifact's place in its list" })`${{
+                  position,
+                }} of ${{ count }}`}
+              </span>
+            )}
+            <BarButton
+              label={gt`Previous artifact`}
+              shortcut="previous"
+              size="icon-xs"
+              disabled={previous === null}
+              onClick={() => previous !== null && onOpen(previous)}
+            >
+              <ArrowUpIcon />
+            </BarButton>
+            <BarButton
+              label={gt`Next artifact`}
+              shortcut="next"
+              size="icon-xs"
+              disabled={next === null}
+              onClick={() => next !== null && onOpen(next)}
+            >
+              <ArrowDownIcon />
+            </BarButton>
+          </span>
+          <div className="ms-auto flex min-w-0 items-center gap-0.5">{props.children}</div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -197,9 +327,8 @@ export function ArtifactView(props: {
     null,
   );
   const ref = useRef<HTMLDivElement>(null);
-  const { index, step } = useInboxSequenceKeys({
-    tab: "artifacts",
-    entryKey: artifact.key,
+  const { index, step } = useArtifactSequence({
+    openKey: artifact.key,
     sequence,
     open: props.onOpen,
     back: props.onBack,
@@ -297,23 +426,13 @@ export function ArtifactView(props: {
 
   return (
     <div ref={ref} data-artifact-view className="flex min-h-0 flex-1 flex-col">
-      <InboxDetailBar
-        wide
-        back={{
-          label: gt`Back to Artifacts`,
-          place: gt({ context: "page of the pages, plans and images bots made" })`Artifacts`,
-          onBack: props.onBack,
-        }}
-        steps={
-          <InboxSequenceSteps
-            index={index}
-            step={step}
-            open={props.onOpen}
-            count={sequence.length}
-            previousLabel={gt`Previous artifact`}
-            nextLabel={gt`Next artifact`}
-          />
-        }
+      <ArtifactBar
+        onBack={props.onBack}
+        position={index + 1}
+        count={sequence.length}
+        previous={step(-1)}
+        next={step(1)}
+        onOpen={props.onOpen}
       >
         {version === null ? null : (
           <>
@@ -343,7 +462,7 @@ export function ArtifactView(props: {
             onClick={() => void openThread(thread)}
           />
         )}
-      </InboxDetailBar>
+      </ArtifactBar>
       <div className="@container/artifact flex min-h-0 flex-1">
         <article aria-label={artifact.title} className="flex min-w-0 flex-1 flex-col">
           <header className="flex shrink-0 flex-col gap-2 px-4 pt-3 pb-2.5">
@@ -366,13 +485,12 @@ export function ArtifactView(props: {
               </div>
             </div>
             {props.failed ? (
-              <InboxReadFailed
+              <ArtifactReadFailed
                 message={
                   version === null
                     ? gt`Couldn't read this artifact's versions, so v${{ version: n }} doesn't show here yet.`
                     : gt`Couldn't read this artifact's versions. A newer one may not show here yet.`
                 }
-                error={gt`The machine didn't answer, or its list of artifacts can't be read.`}
                 refreshing={props.refreshing}
                 onRetry={props.onRetry}
               />

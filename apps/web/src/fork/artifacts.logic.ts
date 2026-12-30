@@ -1,6 +1,6 @@
 import { artifactKey, type ArtifactRef } from "./artifactLinks";
-import type { BoardData, BoardDesk } from "./boardData";
-import { deskSourceSlug } from "./boardDiscovery";
+import { projectsOfDesk, type DeskProjectInput } from "./deskProjects.logic";
+import { lineageProjectKey } from "./sidebarLineage";
 
 export type ArtifactKind = "html" | "md" | "image";
 
@@ -21,7 +21,7 @@ export interface Artifact extends ArtifactRef {
   readonly id: string;
   /** Its machine's `.artifacts` folder. */
   readonly root: string;
-  /** The index's own word for its desk; withDeskNames puts the Board's in its place. */
+  /** The bot that made it, as the index names it. */
   readonly deskName: string;
   readonly title: string;
   readonly kind: ArtifactKind;
@@ -34,9 +34,13 @@ export interface Artifact extends ArtifactRef {
   readonly versions: ReadonlyArray<ArtifactVersion>;
 }
 
-/** The `.artifacts` folder beside a Board's. */
-export const artifactsRoot = (boardFolder: string) =>
-  `${boardFolder.slice(0, boardFolder.lastIndexOf("/"))}/.artifacts`;
+/** The `.artifacts` folder beside a declared one (parseDeskFolders), among the desks' own. */
+export const artifactsRoot = (declared: string) =>
+  `${declared.slice(0, declared.lastIndexOf("/"))}/.artifacts`;
+
+/** The folder of the desk that made an artifact, beside its machine's `.artifacts`. */
+const deskFolder = (artifact: Pick<Artifact, "root" | "deskSlug">) =>
+  `${artifact.root.slice(0, artifact.root.lastIndexOf("/"))}/${artifact.deskSlug}`;
 
 type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json =>
@@ -126,7 +130,7 @@ export const restoreRequestPlace = (
   artifact: Pick<Artifact, "root" | "deskSlug">,
   name: string,
 ) => ({
-  folder: `${artifact.root.slice(0, artifact.root.lastIndexOf("/"))}/${artifact.deskSlug}`,
+  folder: deskFolder(artifact),
   path: `.artifact-requests/${name}`,
 });
 
@@ -198,45 +202,87 @@ export function seenThrough(seen: ArtifactsSeen, artifact: Artifact, n: number):
   return last >= n ? seen : { ...seen, [key]: { ...folder, [artifact.id]: n } };
 }
 
-/** The merged Board's desk that made an artifact, or null when the Board has none. */
-export const artifactDesk = (artifact: Artifact, data: BoardData | null): BoardDesk | null =>
-  data?.desks.find(
-    (desk) =>
-      desk.environmentId === artifact.environmentId && deskSourceSlug(desk) === artifact.deskSlug,
-  ) ?? null;
+const artifactProjects = <P extends DeskProjectInput>(
+  artifact: Artifact,
+  projects: ReadonlyArray<P>,
+): ReadonlyArray<P> =>
+  projectsOfDesk(
+    {
+      environmentId: artifact.environmentId,
+      folders: new Set([deskFolder(artifact)]),
+      slug: artifact.deskSlug,
+      name: artifact.deskName,
+    },
+    projects,
+  );
 
-/** `artifacts` under the names the Board gives their desks. One without a desk keeps its index's. */
+/** `artifacts` with their project's title for a bot their index names only by its folder. */
 export const withDeskNames = (
   artifacts: ReadonlyArray<Artifact>,
-  data: BoardData | null,
+  projects: ReadonlyArray<DeskProjectInput>,
 ): ReadonlyArray<Artifact> =>
   artifacts.map((artifact) => {
-    const name = artifactDesk(artifact, data)?.name.trim() ?? "";
-    return name === "" ? artifact : { ...artifact, deskName: name };
+    if (artifact.deskName !== artifact.deskSlug) return artifact;
+    const title = artifactProjects(artifact, projects)[0]?.title.trim() ?? "";
+    return title === "" ? artifact : { ...artifact, deskName: title };
   });
 
-/**
- * The artifacts of a Space's desks, newest change first. One whose desk the Board doesn't have goes
- * where such a desk's asks would, in the default Space.
- */
-export function artifactsInSpace(
+/** A Space as artifacts are placed in it; null while there is only one. */
+export type ArtifactSpace = {
+  readonly projectKeys: ReadonlySet<string>;
+  readonly isDefault: boolean;
+} | null;
+
+/** Whether a Space lists an artifact: its bot's project's does, and without one the default does. */
+export function isArtifactInSpace(
+  artifact: Artifact,
+  projects: ReadonlyArray<DeskProjectInput>,
+  space: ArtifactSpace,
+): boolean {
+  if (space === null) return true;
+  const own = artifactProjects(artifact, projects);
+  if (own.length === 0) return space.isDefault;
+  return own.some((project) =>
+    space.projectKeys.has(
+      lineageProjectKey({ environmentId: project.environmentId, projectId: project.id }),
+    ),
+  );
+}
+
+/** A Space's artifacts, newest change first. */
+export const artifactsInSpace = (
   artifacts: ReadonlyArray<Artifact>,
-  data: BoardData | null,
-  inSpace: BoardData | null,
-  isDefault: boolean,
-): ReadonlyArray<Artifact> {
-  return artifacts
-    .filter(
-      (artifact) =>
-        artifactDesk(artifact, inSpace) !== null ||
-        (isDefault && artifactDesk(artifact, data) === null),
-    )
+  projects: ReadonlyArray<DeskProjectInput>,
+  space: ArtifactSpace,
+): ReadonlyArray<Artifact> =>
+  artifacts
+    .filter((artifact) => isArtifactInSpace(artifact, projects, space))
     .toSorted(
       (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.title.localeCompare(b.title),
     );
+
+/** A bot with artifacts in the list, for its filter. */
+export interface ArtifactBot {
+  readonly key: string;
+  readonly environmentId: string;
+  readonly name: string;
 }
 
-/** The artifacts whose title, last change or desk holds the query, any case, as searchInbox. */
+export const artifactBotKey = (artifact: Pick<Artifact, "environmentId" | "deskSlug">) =>
+  `${artifact.environmentId}/${artifact.deskSlug}`;
+
+/** The bots that made `artifacts`, by name. */
+export function artifactBots(artifacts: ReadonlyArray<Artifact>): ReadonlyArray<ArtifactBot> {
+  const bots = new Map<string, ArtifactBot>();
+  for (const artifact of artifacts) {
+    const key = artifactBotKey(artifact);
+    if (bots.has(key)) continue;
+    bots.set(key, { key, environmentId: artifact.environmentId, name: artifact.deskName });
+  }
+  return [...bots.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The artifacts whose title, last change or desk holds the query, any case. */
 export function searchArtifacts(
   artifacts: ReadonlyArray<Artifact>,
   query: string,

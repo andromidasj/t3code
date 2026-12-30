@@ -43,6 +43,7 @@ import {
   inboxClosedState,
   type InboxClosedAsk,
   type InboxClosedState,
+  type InboxTab,
 } from "./inbox.logic";
 import { inboxKeyActs } from "./inboxKeys";
 import {
@@ -53,10 +54,10 @@ import {
   InboxToolbarSteps,
 } from "./InboxDetailToolbar";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
-import { Age } from "./InboxSidebar";
+import { Age } from "./Age";
 import { INBOX_PATH, inboxTabSearch, rememberInboxFocus, useInboxSplit } from "./inboxView";
 import { readActiveSpaceViewKey } from "./activeSpace";
-import { countSplitOpen, type InboxListId } from "./inboxUiStore";
+import { countSplitOpen } from "./inboxUiStore";
 import { showMessageInThread } from "./useInbox";
 import { useOpenThread } from "./openThread";
 
@@ -117,7 +118,7 @@ const INBOX_MAIN_COLUMN = "[data-inbox-main]";
  * panel closes. In the Split layout ↑↓ are the list's beside it, and the panel has Escape.
  */
 export function useInboxSequenceKeys<T extends { readonly key: string }>(props: {
-  readonly tab: InboxListId;
+  readonly tab: InboxTab;
   readonly entryKey: string | null;
   readonly sequence: ReadonlyArray<T>;
   readonly open: (entry: T) => void;
@@ -126,8 +127,7 @@ export function useInboxSequenceKeys<T extends { readonly key: string }>(props: 
 }) {
   const { tab, entryKey, sequence, ref } = props;
   const router = useRouter();
-  // An artifact takes its list's place in either layout.
-  const split = useInboxSplit() && tab !== "artifacts";
+  const split = useInboxSplit();
   const { inboxShortcuts } = useForkSettings();
   const index = entryKey === null ? -1 : sequence.findIndex((entry) => entry.key === entryKey);
   const step = (by: 1 | -1): T | null => sequence[index + by] ?? null;

@@ -6,7 +6,6 @@ import { useEffect, useLayoutEffect } from "react";
 
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
@@ -73,11 +72,6 @@ export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
 /** A thread's title, or Untitled thread for one without. */
 export function inboxThreadTitle(title: string, gt: ReturnType<typeof useGT>): string {
   return title.trim() === "" ? gt`Untitled thread` : title;
-}
-
-export function Age(props: { at: string }) {
-  const relative = useRelativeTimeState(props.at);
-  return relative.status === "relative" ? <>{relative.label}</> : null;
 }
 
 /** Whether "/" lands on the shown Space's Inbox: the section it last showed. */

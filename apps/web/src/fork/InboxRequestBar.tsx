@@ -24,7 +24,7 @@ import { dropSecondPress } from "./secondPress";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { openPillRequest } from "./statusPillStore";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
-import { Age } from "./InboxSidebar";
+import { Age } from "./Age";
 import { INBOX_PATH, inboxTabSearch } from "./inboxView";
 import { readActiveSpaceViewKey, useActiveSpaceViewKey } from "./activeSpace";
 import {

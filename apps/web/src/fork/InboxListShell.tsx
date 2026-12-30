@@ -26,7 +26,7 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 
 import { useForkSettings } from "./forkSettings";
 import { onInboxListKeyDown } from "./inboxKeys";
-import type { InboxListId } from "./inboxUiStore";
+import type { InboxTab } from "./inbox.logic";
 import {
   INBOX_SEARCH_INPUT,
   inboxScrollPlace,
@@ -37,7 +37,7 @@ import {
 /** What a list's scrolling element takes: its name, its keys, and where it was left. */
 export function useInboxListProps(props: {
   readonly ref: RefObject<HTMLDivElement | null>;
-  readonly tab: InboxListId;
+  readonly tab: InboxTab;
   readonly label: string;
   /** Its search query, or null. */
   readonly search: string | null;

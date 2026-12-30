@@ -1,7 +1,10 @@
 import { HTML_RENDER_ESCAPE_SCRIPT, injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { randomUUID } from "~/lib/utils";
+import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
+import { useEnvironmentsWithScope } from "~/state/session";
 
 import {
   artifactsRoot,
@@ -11,42 +14,66 @@ import {
   restoreRequestPlace,
   type Artifact,
 } from "./artifacts.logic";
-import { onBoardRead, readLatestBoardSnapshot, type BoardDataSnapshot } from "./boardData";
 import { withTimeout } from "./withTimeout";
-import { parseBoardFile } from "./boardSource";
 
-/** One machine's `.artifacts` folder as last read. */
+/** One of a machine's `.artifacts` folders as last read. */
 export interface ArtifactFolder {
   readonly environmentId: string;
   readonly root: string;
-  /** The last good read's; empty for a machine without an index. */
+  /** The last good read's; empty for a folder without an index. */
   readonly artifacts: ReadonlyArray<Artifact>;
   /** The last read failed. */
   readonly failed: boolean;
 }
 
-// By Board source, beside whose folder each one is.
-let folders: ReadonlyMap<string, ArtifactFolder> = new Map();
+/** What a machine last said of its folders; an earlier answer's while it can't be asked. */
+interface ArtifactMachine {
+  readonly roots: ReadonlyArray<string>;
+  readonly failed: boolean;
+}
+
+const REFRESH_INTERVAL_MS = 30_000;
+const FIRST_READ_DELAY_MS = 300;
+const FOCUS_MIN_GAP_MS = 5_000;
+
+const folderKey = ({ environmentId, root }: Pick<ArtifactFolder, "environmentId" | "root">) =>
+  `${environmentId}${root}`;
+
+let known: {
+  /** By folderKey. */
+  readonly folders: ReadonlyMap<string, ArtifactFolder>;
+  /** By environment; one that hasn't answered yet is missing. */
+  readonly machines: ReadonlyMap<string, ArtifactMachine>;
+  /** A read the user asked for is under way. */
+  readonly refreshing: boolean;
+} = { folders: new Map(), machines: new Map(), refreshing: false };
 const texts = new Map<string, string | null>();
 const listeners = new Set<() => void>();
-const reading = new Map<string, Promise<void>>();
 
-const io = async (artifact: Pick<ArtifactFolder, "environmentId" | "root">) =>
-  (await import("./readBoardFile")).boardSiblingIo(
-    { environmentId: artifact.environmentId, folder: artifact.root },
-    "artifacts",
-  );
+function publish(patch: Partial<typeof known>): void {
+  known = { ...known, ...patch };
+  for (const listener of listeners) listener();
+}
 
-async function readIndex(source: string, place: { environmentId: string; root: string }) {
+function listen(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+const machineFiles = async (place: Pick<ArtifactFolder, "environmentId" | "root">) =>
+  (await import("./machineFiles")).machineFolder(place.environmentId, place.root, "artifacts");
+
+async function readIndex(place: { readonly environmentId: string; readonly root: string }) {
+  const key = folderKey(place);
   const text = await withTimeout(
-    io(place)
+    machineFiles(place)
       .then((files) => files.read("index.json"))
       .catch(() => undefined),
     undefined,
   );
-  const known = folders.get(source);
+  const before = known.folders.get(key);
   // What didn't change keeps its objects and tells no one.
-  if (known !== undefined && !known.failed && text !== undefined && texts.get(source) === text) {
+  if (before !== undefined && !before.failed && text !== undefined && texts.get(key) === text) {
     return;
   }
   const parsed =
@@ -56,93 +83,147 @@ async function readIndex(source: string, place: { environmentId: string; root: s
         ? []
         : parseArtifactIndex(text, place.environmentId, place.root);
   const failed = parsed === "unreadable";
-  if (failed && known?.failed) return;
-  if (!failed) texts.set(source, text ?? null);
-  const artifacts = failed ? (known?.artifacts ?? []) : parsed;
-  folders = new Map(folders).set(source, { ...place, artifacts, failed });
-  for (const listener of listeners) listener();
+  if (failed && before?.failed) return;
+  if (!failed) texts.set(key, text ?? null);
+  const artifacts = failed ? (before?.artifacts ?? []) : parsed;
+  publish({ folders: new Map(known.folders).set(key, { ...place, artifacts, failed }) });
 }
 
+async function readMachine(environmentId: string): Promise<void> {
+  const declared = await withTimeout(
+    import("./machineFiles")
+      .then((files) => files.readDeskFolders(environmentId))
+      .catch(() => null),
+    null,
+  );
+  const before = known.machines.get(environmentId);
+  const failed = declared === null || declared === "unreadable";
+  const roots = failed ? (before?.roots ?? []) : [...new Set(declared.map(artifactsRoot))];
+  await Promise.all(roots.map((root) => readIndex({ environmentId, root })));
+  if (before?.failed === failed && before.roots.join("\n") === roots.join("\n")) return;
+  publish({ machines: new Map(known.machines).set(environmentId, { roots, failed }) });
+}
+
+// The machines each follower lists: the sidebar's row and the page.
+const followers = new Set<ReadonlyArray<string>>();
+const reading = new Map<string, Promise<void>>();
+let lastReadAt = 0;
+
+const followed = () => new Set([...followers].flat());
+
 /**
- * Reads the index beside each Board known now (`environmentId`'s alone when given). A read already
+ * Reads the followed machines' artifacts (`environmentId`'s alone when given). A read already
  * under way answers for this one, unless `fresh` needs one that starts now.
  */
 export async function readArtifacts(environmentId?: string, fresh = false): Promise<void> {
+  const ids = [...followed()].filter((id) => environmentId === undefined || id === environmentId);
+  if (environmentId === undefined) lastReadAt = Date.now();
   await Promise.all(
-    readLatestBoardSnapshot().boards.map(async ({ source }) => {
-      const file = parseBoardFile(source);
-      if (file === null) return;
-      if (environmentId !== undefined && file.environmentId !== environmentId) return;
-      if (fresh) await reading.get(source);
-      let read = reading.get(source);
+    ids.map(async (id) => {
+      if (fresh) await reading.get(id);
+      let read = reading.get(id);
       if (read === undefined) {
-        read = readIndex(source, {
-          environmentId: file.environmentId,
-          root: artifactsRoot(file.folder),
-        }).finally(() => reading.delete(source));
-        reading.set(source, read);
+        read = readMachine(id).finally(() => reading.delete(id));
+        reading.set(id, read);
       }
       await read;
     }),
   );
 }
 
-const someUnread = (
-  boards: ReadonlyArray<{ readonly source: string }>,
-  read: ReadonlyMap<string, ArtifactFolder>,
-) => boards.some(({ source }) => parseBoardFile(source) !== null && !read.has(source));
+/** Reads every followed machine because the user asked, which `refreshing` shows. */
+export async function refreshArtifacts(): Promise<void> {
+  if (known.refreshing) return;
+  publish({ refreshing: true });
+  await readArtifacts();
+  publish({ refreshing: false });
+}
 
-// The sidebar's row and the page, which follow the Board's own reads.
-let followers = 0;
-let stopFollowing = () => {};
+const readWhenDue = () => {
+  if (document.visibilityState === "hidden") return;
+  const unread = [...followed()].some((id) => !known.machines.has(id));
+  if (unread || Date.now() - lastReadAt >= FOCUS_MIN_GAP_MS) void readArtifacts();
+};
+const readInTurn = () => {
+  if (document.visibilityState !== "hidden") void readArtifacts();
+};
+let firstRead: ReturnType<typeof setTimeout> | undefined;
+let interval: ReturnType<typeof setInterval> | undefined;
 
-function follow(listener: () => void): () => void {
-  listeners.add(listener);
-  followers += 1;
-  if (followers === 1) {
-    stopFollowing = onBoardRead((environmentId) => void readArtifacts(environmentId));
-    if (someUnread(readLatestBoardSnapshot().boards, folders)) void readArtifacts();
+/** Keeps `environmentIds` read while the window shows, until the returned stop. */
+function followMachines(environmentIds: ReadonlyArray<string>): () => void {
+  if (followers.size === 0) {
+    interval = setInterval(readInTurn, REFRESH_INTERVAL_MS);
+    window.addEventListener("focus", readWhenDue);
+    document.addEventListener("visibilitychange", readWhenDue);
   }
+  followers.add(environmentIds);
+  clearTimeout(firstRead);
+  firstRead = setTimeout(readWhenDue, FIRST_READ_DELAY_MS);
   return () => {
-    listeners.delete(listener);
-    followers -= 1;
-    if (followers === 0) stopFollowing();
+    followers.delete(environmentIds);
+    if (followers.size > 0) return;
+    clearTimeout(firstRead);
+    clearInterval(interval);
+    window.removeEventListener("focus", readWhenDue);
+    document.removeEventListener("visibilitychange", readWhenDue);
   };
 }
 
-function listen(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-const getFolders = () => folders;
+const getKnown = () => known;
+const getFolders = () => known.folders;
 
 /** Every index this session read, without reading any: for links in threads. */
 export const useKnownArtifacts = () => useSyncExternalStore(listen, getFolders);
 
 export interface ArtifactFolders {
   readonly folders: ReadonlyArray<ArtifactFolder>;
-  /** A connected machine's Board or index hasn't been read yet. */
+  /** A connected machine hasn't answered yet. */
   readonly pending: boolean;
+  /** The machines whose last read failed. */
+  readonly failed: ReadonlyArray<string>;
+  readonly refreshing: boolean;
 }
 
-/** The indexes beside `board`'s Boards, read again each time the Board is. */
-export function useArtifactFolders(
-  board: Pick<BoardDataSnapshot, "boards" | "unanswered" | "lastFetchedAt" | "loading">,
-): ArtifactFolders {
-  const read = useSyncExternalStore(follow, getFolders);
+/** The artifacts of every connected machine whose files this device may read. */
+export function useArtifactFolders(): ArtifactFolders {
+  const { environments } = useEnvironments();
+  const connected = useConnectedEnvironmentIds();
+  const live = environments.filter(({ environmentId }) => connected.includes(environmentId));
+  const readable = useEnvironmentsWithScope(live, AuthFilesystemReadScope);
+  const ids: ReadonlyArray<string> = live
+    .map(({ environmentId }) => environmentId)
+    .filter((id) => readable.has(id));
+  const key = ids.join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the machines' files while something shows them
+  useEffect(() => followMachines(key === "" ? [] : key.split("\n")), [key]);
+  const { folders, machines, refreshing } = useSyncExternalStore(listen, getKnown);
+  const shown = ids.map((environmentId) => {
+    const machine = machines.get(environmentId);
+    const read = (machine?.roots ?? []).flatMap(
+      (root) => folders.get(folderKey({ environmentId, root })) ?? [],
+    );
+    return {
+      environmentId,
+      folders: read,
+      unread: machine === undefined,
+      failed: machine?.failed === true || read.some((folder) => folder.failed),
+    };
+  });
   return {
-    folders: board.boards.flatMap(({ source }) => read.get(source) ?? []),
-    pending:
-      board.unanswered.length > 0 ||
-      (board.loading && board.lastFetchedAt === null) ||
-      someUnread(board.boards, read),
+    folders: shown.flatMap((machine) => machine.folders),
+    pending: shown.some((machine) => machine.unread),
+    failed: shown.filter((machine) => machine.failed).map((machine) => machine.environmentId),
+    refreshing,
   };
 }
 
-export function findArtifact(known: Iterable<ArtifactFolder>, key: string | null): Artifact | null {
+export function findArtifact(
+  folders: Iterable<ArtifactFolder>,
+  key: string | null,
+): Artifact | null {
   if (key === null) return null;
-  for (const folder of known) {
+  for (const folder of folders) {
     const found = folder.artifacts.find((artifact) => artifact.key === key);
     if (found !== undefined) return found;
   }
@@ -174,7 +255,7 @@ async function readVersion(
   let version = versionContents.get(key);
   if (version === undefined) {
     const text = await withTimeout(
-      io({ environmentId, root })
+      machineFiles({ environmentId, root })
         .then((files) => files.read(path))
         .catch(() => null),
       null,
@@ -245,8 +326,8 @@ export type RestoreOutcome =
 export async function restoreVersion(artifact: Artifact, n: number): Promise<RestoreOutcome> {
   const name = `${randomUUID()}.json`;
   const { folder, path } = restoreRequestPlace(artifact, name);
-  const files = await io(artifact);
-  const desk = await io({ environmentId: artifact.environmentId, root: folder });
+  const files = await machineFiles(artifact);
+  const desk = await machineFiles({ environmentId: artifact.environmentId, root: folder });
   const sent = await withTimeout<"sent" | "unsent" | "unanswered">(
     desk.write(path, JSON.stringify({ id: artifact.id, restore: n })).then(
       () => "sent",
@@ -270,7 +351,7 @@ export async function restoreVersion(artifact: Artifact, n: number): Promise<Res
   if (answer === null) return { state: "unanswered" };
   if (!answer.ok) return { state: "failed", summary: answer.summary };
   await readArtifacts(artifact.environmentId, true);
-  const now = findArtifact(folders.values(), artifact.key);
+  const now = findArtifact(known.folders.values(), artifact.key);
   const latest = now === null ? 0 : latestVersion(now).n;
   return { state: "restored", latest: latest > latestVersion(artifact).n ? latest : null };
 }

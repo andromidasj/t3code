@@ -3,10 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
-import { useProjects } from "~/state/entities";
 
-import { boardForSpace } from "./board.logic";
-import type { BoardData } from "./boardData";
 import { useForkSettings } from "./forkSettings";
 import { sharedResult, sharedValue } from "./sharedResult";
 import { useSidebarSpaceId } from "./sidebarSpace";
@@ -30,7 +27,7 @@ const sharedSpaceScope = sharedResult((input: ReturnType<typeof scopeInput>) =>
 );
 
 /**
- * The sidebar's active Space, for the Board and Home to follow; null while Spaces are off or
+ * The sidebar's active Space, for what follows it, such as the Artifacts page; null while Spaces are off or
  * there is only one. Launcher edges come from the session cache the sidebar fills, followed as
  * each answer arrives: threads follow them while the hierarchy nests lanes, requests always; a
  * launched lane whose launcher is being looked up lists its requests nowhere meanwhile.
@@ -58,24 +55,20 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
   );
 }
 
-/** The Space to show for a desk when only another one lists it, else null. */
-export function useSpaceOfDesk(
-  data: BoardData | null,
-  deskSlug: string | undefined,
+/** The Space to show for what only another one than the active `lists`; null for none. */
+export function useSpaceListing(
+  lists: ((space: SpaceScope | null) => boolean) | null,
 ): string | null {
   const { spacesEnabled, spaces, defaultSpaceId, activeSpaceId } = useForkSettings();
   const groups = useSidebarProjectGroups();
-  const projects = useProjects();
-  if (!spacesEnabled || deskSlug === undefined) return null;
-  const lists = (spaceId: string | null) =>
-    boardForSpace(
-      data,
-      projects,
+  if (!spacesEnabled || lists === null) return null;
+  const inSpace = (spaceId: string | null) =>
+    lists(
       resolveSpaceScope({
         state: { spaces, defaultSpaceId, activeSpaceId: spaceId },
         groups,
         threads: NO_THREADS,
       }),
-    )?.desks.some((desk) => desk.slug === deskSlug) === true;
-  return lists(activeSpaceId) ? null : (spaces.find((space) => lists(space.id))?.id ?? null);
+    );
+  return inSpace(activeSpaceId) ? null : (spaces.find((space) => inSpace(space.id))?.id ?? null);
 }

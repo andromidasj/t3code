@@ -724,14 +724,6 @@ export function awaitBoardRead(): void {
   readAwaited = true;
 }
 
-const readListeners = new Set<(environmentId: string) => void>();
-
-/** Calls `listener` each time an environment's Boards were read, changed or not. */
-export function onBoardRead(listener: (environmentId: string) => void): () => void {
-  readListeners.add(listener);
-  return () => readListeners.delete(listener);
-}
-
 // Reads out now, of every store; `loading` shows only some.
 let readsOut = 0;
 export const __isBoardReadingForTests = () => readsOut > 0;
@@ -1011,14 +1003,14 @@ function createBoardDataStore(
     lastStartedAt = Date.now();
     void (async () => {
       try {
-        const { readBoardDeclaration } = await import("./readBoardFile");
+        const { readDeskFolders } = await import("./machineFiles");
         await loadBoards(
           scope,
           results,
           {
             declaration: (environmentId) =>
               withTimeout(
-                readBoardDeclaration(environmentId).catch(() => null),
+                readDeskFolders(environmentId).catch(() => null),
                 null,
               ),
             board: async (source, projectKey) => {
@@ -1034,7 +1026,6 @@ function createBoardDataStore(
             shareResult(results, environmentId, live);
             if (!live) return;
             publishRead();
-            for (const listener of readListeners) listener(environmentId);
           },
         );
       } finally {

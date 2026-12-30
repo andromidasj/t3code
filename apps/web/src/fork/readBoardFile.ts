@@ -1,6 +1,6 @@
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
-import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { AuthFilesystemReadScope, AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { getMessages, msg } from "gt-react";
 
@@ -9,8 +9,7 @@ import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { readEnvironmentScope } from "~/state/session";
 
-import { DESK_FOLDERS_PATH, parseDeskFolders } from "./deskFolders.logic";
-import type { MetricsIo } from "./homeMetricsFile";
+import { machineFolder, type FolderIo } from "./machineFiles";
 
 export type BoardFile =
   | { projectKey: string; relativePath: string }
@@ -61,68 +60,25 @@ export async function readBoardFile(file: BoardFile): Promise<string> {
 }
 
 /**
- * The Board folders an environment declares, [] when it declares none, "unreadable" when its
- * declaration can't be parsed, or null when it can't be asked (no file access, or the read failed).
- */
-export async function readBoardDeclaration(
-  environmentId: string,
-): Promise<string[] | "unreadable" | null> {
-  const id = EnvironmentId.make(environmentId);
-  if (!readEnvironmentScope(id, AuthFilesystemReadScope)) return null;
-  const result = await executeAtomQuery(
-    appAtomRegistry,
-    projectEnvironment.readFile({
-      environmentId: id,
-      // The server expands `~/` to its own account's home; cwd only frames errors.
-      input: { cwd: "/", relativePath: DESK_FOLDERS_PATH, allowMissing: true },
-    }),
-    { label: "Read Board declaration", reportFailure: false, refresh: true },
-  );
-  if (result._tag === "Failure" || result.value.truncated) return null;
-  return result.value.exists === false ? [] : parseDeskFolders(result.value.contents);
-}
-
-/**
  * Reads and writes files beside the Board's data.json, through the same environment; `what` names
  * them in traces.
  */
-export function boardSiblingIo(file: BoardFile, what = "Home metrics"): MetricsIo {
-  const locate = async (name: string) => {
+export function boardSiblingIo(file: BoardFile, what = "Home metrics"): FolderIo {
+  const beside = async () => {
     const { environmentId, cwd, relativePath } = await resolveBoardFile(file);
-    const slash = relativePath.lastIndexOf("/");
-    return { environmentId, cwd, relativePath: relativePath.slice(0, slash + 1) + name };
+    return {
+      folder: machineFolder(environmentId, cwd, what),
+      prefix: relativePath.slice(0, relativePath.lastIndexOf("/") + 1),
+    };
   };
   return {
     read: async (name) => {
-      const { environmentId, cwd, relativePath } = await locate(name);
-      if (!readEnvironmentScope(environmentId, AuthFilesystemReadScope)) {
-        throw new Error("No file access to the Board environment.");
-      }
-      const result = await executeAtomQuery(
-        appAtomRegistry,
-        projectEnvironment.readFile({
-          environmentId,
-          input: { cwd, relativePath, allowMissing: true },
-        }),
-        { label: `Read ${what}`, reportFailure: false, refresh: true },
-      );
-      if (result._tag === "Failure" || result.value.truncated) {
-        throw new Error("Couldn't read " + relativePath);
-      }
-      return result.value.exists === false ? null : result.value.contents;
+      const { folder, prefix } = await beside();
+      return folder.read(prefix + name);
     },
     write: async (name, text) => {
-      const { environmentId, cwd, relativePath } = await locate(name);
-      if (!readEnvironmentScope(environmentId, AuthFilesystemWriteScope)) {
-        throw new Error("No write access to the Board environment.");
-      }
-      const result = await runAtomCommand(
-        appAtomRegistry,
-        projectEnvironment.writeFile,
-        { environmentId, input: { cwd, relativePath, contents: text } },
-        { label: `Save ${what}`, reportFailure: false },
-      );
-      if (result._tag === "Failure") throw new Error("Couldn't write " + relativePath);
+      const { folder, prefix } = await beside();
+      await folder.write(prefix + name, text);
     },
   };
 }

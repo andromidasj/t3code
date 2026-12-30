@@ -800,10 +800,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how
      many changed since you last looked on this device (what a machine had when the page first
-     listed it counts as seen). The list follows the active Space and takes the Inbox list's
-     search, filter by bot and keys. Each machine lists its own in
-     `.artifacts/index.json` beside its `.board` folder, read as the page opens and whenever the
-     Board is; an entry the app can't read whole is left out. An open artifact shows the version it
+     listed it counts as seen). The list follows the active Space, where one goes by its bot's
+     project (the folder of its name beside `.artifacts`), and by default the default Space. It has
+     its own search, filter by bot and keys: ↑ ↓ and Return, ⌘↑ and ⌘↓ for either end, ⌘F, ⇧⌘[ and
+     ⇧⌘] between open ones and Escape back. Each machine lists its own in
+     `.artifacts/index.json` beside the folder its `~/.t3/board.json` names, read every 30 seconds
+     while the window shows; an entry the app can't read whole is left out. An open artifact shows the version it
      opened on until you pick another; an older one offers **Show the latest** and **Restore this
      version**, which asks its machine to add that version again as the newest (hidden without
      write access). HTML runs in the app's isolated page frame, so text selected in it can't be
@@ -952,7 +954,7 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Inbox mode: flat places over Threads, no Home or Board      | none (fork-only)           | the Board patch is dropped              |
 | Needs you lists threads waiting on you, from thread state   | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |
-| Artifacts page: bots' pages and plans, with their versions  | none (fork-only)           | the Board patch is dropped              |
+| Artifacts page: bots' pages and plans, with their versions  | none (fork-only)           | T3 lists what agents made               |
 | `check:changed` compares with josh/patches by default       | none (fork-only)           | the fork's main tracks upstream         |
 | Fork checks on GitHub for pull requests into josh/patches   | none (fork-only)           | upstream's CI covers the fork           |
 | Shorter details card; Usage limits and Context start on     | none (fork-only)           | upstream ships a card this short        |

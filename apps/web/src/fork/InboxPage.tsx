@@ -48,7 +48,7 @@ import {
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "~/rightPanelStore";
-import { useQuietThreadShells } from "~/state/entities";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 
 import { toastAskGone, toastAskUnread } from "./askCitation";
@@ -60,6 +60,7 @@ import {
   parseBoardItemKey,
   plainBoardText,
   type BoardItemRow,
+  boardForSpace,
 } from "./board.logic";
 import { askListLine } from "./askTurns.logic";
 import { readableBoardAnswer } from "./boardAnswer.logic";
@@ -74,7 +75,7 @@ import {
 } from "./boardSentAnswers";
 import { updateForkSettings } from "./forkSettings";
 import { groupProjects, type ProjectGroup } from "./homeProjects.logic";
-import { useSpaceOfDesk } from "./useSpaceScope";
+import { useSpaceListing } from "./useSpaceScope";
 import {
   findInboxAsk,
   findInboxRequest,
@@ -150,7 +151,8 @@ import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { RUNNING_DOT_CLASS } from "./runningLook";
-import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
+import { Age } from "./Age";
+import { inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import {
   focusInboxList,
   INBOX_PATH,
@@ -567,9 +569,15 @@ function InboxFindAsk(props: {
   const navigate = useNavigate();
   const router = useRouter();
   const key = props.gone ?? resolveBoardAsk(props.board, props.find);
-  const otherSpace = useSpaceOfDesk(
-    props.board.data,
-    key == null ? undefined : parseBoardItemKey(key)?.deskSlug,
+  const deskSlug = key == null ? undefined : parseBoardItemKey(key)?.deskSlug;
+  const projects = useProjects();
+  const otherSpace = useSpaceListing(
+    deskSlug === undefined
+      ? null
+      : (space) =>
+          boardForSpace(props.board.data, projects, space)?.desks.some(
+            (desk) => desk.slug === deskSlug,
+          ) === true,
   );
   const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
   // Whether its absence proves nothing: its Board didn't read, or its machine isn't connected.

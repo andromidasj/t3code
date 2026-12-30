@@ -1,7 +1,9 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   artifactNews,
+  artifactsInSpace,
   parseArtifactIndex,
   restoreRequestPlace,
   searchArtifacts,
@@ -10,7 +12,8 @@ import {
   withDeskNames,
   type Artifact,
 } from "./artifacts.logic";
-import { parseBoardPayload } from "./boardData";
+import type { DeskProjectInput } from "./deskProjects.logic";
+import { lineageProjectKey } from "./sidebarLineage";
 
 const ENVIRONMENT = "env-1";
 const ROOT = "/home/bot/desk/.artifacts";
@@ -90,20 +93,49 @@ it("asks for a restore in the artifact's own desk folder, where the machine's pr
   });
 });
 
-it("shows and finds a desk by its Board's name, and by the index's without one", () => {
-  const desk = parseBoardPayload({
-    built: "",
-    desks: [{ slug: "studio", name: "Bright Lights", items: [] }],
-  })!.desks[0]!;
-  const board = { built: "", desks: [{ ...desk, environmentId: ENVIRONMENT }] };
-  const other = only({
-    id: "harbor/plan",
-    desk: "harbor",
-    versions: [version(1, "harbor/plan/v1.html")],
+describe("the project of the bot that made an artifact", () => {
+  const project = (over: Partial<DeskProjectInput>): DeskProjectInput => ({
+    environmentId: EnvironmentId.make(ENVIRONMENT),
+    id: ProjectId.make("project"),
+    title: "Bright Lights",
+    workspaceRoot: "/home/bot/desk/studio",
+    archivedAt: null,
+    ...over,
   });
-  const named = withDeskNames([only({ desk: "studio" }), other], board);
-  expect(named.map(({ deskName }) => deskName)).toEqual(["Bright Lights", "harbor"]);
-  expect(searchArtifacts(named, "bright").map(({ id }) => id)).toEqual(["studio/plan"]);
+  const space = (id: string, isDefault = false) => ({
+    projectKeys: new Set([
+      lineageProjectKey({
+        environmentId: EnvironmentId.make(ENVIRONMENT),
+        projectId: ProjectId.make(id),
+      }),
+    ]),
+    isDefault,
+  });
+
+  it("names a bot its index names only by its folder", () => {
+    const harbor = only({
+      id: "harbor/plan",
+      desk: "harbor",
+      versions: [version(1, "harbor/plan/v1.html")],
+    });
+    const named = withDeskNames([only({ desk: "studio" }), only(), harbor], [project({})]);
+    expect(named.map(({ deskName }) => deskName)).toEqual(["Bright Lights", "Studio", "harbor"]);
+    expect(searchArtifacts(named, "bright").map(({ id }) => id)).toEqual(["studio/plan"]);
+  });
+
+  it("puts it in that project's Space, else in the default one", () => {
+    const listed = (projects: DeskProjectInput[], scope: Parameters<typeof artifactsInSpace>[2]) =>
+      artifactsInSpace([only()], projects, scope).length;
+    const other = project({ id: ProjectId.make("other"), workspaceRoot: "/home/bot/desk/other" });
+    expect(listed([other, project({})], space("project"))).toBe(1);
+    expect(listed([other, project({})], space("other", true))).toBe(0);
+    expect(listed([other], space("project", true))).toBe(1);
+    expect(listed([other], space("project"))).toBe(0);
+    expect(listed([other], null)).toBe(1);
+    // Another machine's project of the same folder is another bot's.
+    const elsewhere = project({ environmentId: EnvironmentId.make("env-2") });
+    expect(listed([elsewhere], space("project"))).toBe(0);
+  });
 });
 
 describe("what this device has seen", () => {

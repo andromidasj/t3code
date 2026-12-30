@@ -157,8 +157,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      button, settle-and-advance, the thread menu, drag to Settled, the keyboard shortcut); one
      Undo restores them all. Settling never stops a lane: one still running keeps running,
      nested under the parent's dimmed row, and settles once its run completes cleanly, taking
-     its own cleanly finished lanes with it; a toast says how many will. If it ends up waiting on you
-     or its run fails or is stopped, it stays open (one waiting on you shows in Action needed).
+     its own cleanly finished lanes with it; a toast says how many will. If it ends up waiting on you,
+     with an open ask in its messages too where threads are the inbox, or its run fails or is stopped, it stays open (one waiting on you shows in Action needed).
      Writing in it, pinning, snoozing or moving it, unsettling the parent, or the settle's Undo
      cancels that. The app does this, not the server, so it happens only while T3 Code is open
      on this Mac: the pending settles are kept on this Mac, and lanes that finished while it was
@@ -671,7 +671,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      hold their place until you leave it, or pin or regroup it. Nothing is reordered by hand there. Board links and cards in messages keep working.
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
-     clears all. A bot's hidden lane lists only while it has an ask or a request;
+     clears all. A bot's hidden lane lists only while it has an ask or a request, in its launcher's
+     Space if that is one whose threads are the inbox and its own isn't;
      pin it or write in it to keep it. There is no hiding by hand: a settled thread comes back with its next message.
      A read thread that only waits for its own work sits under Working, marked Waiting: a run tagged
      `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a thread it launched

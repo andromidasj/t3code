@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { readWorkflowQuestion } from "@t3tools/client-runtime/workflows";
+import { readWorkflowQuestion, type WorkflowRunNode } from "@t3tools/client-runtime/workflows";
 import type { WorkflowRun, WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 
 import type { OutsideWork } from "./outsideWork.logic";
@@ -160,6 +160,8 @@ export function threadRuns(list: WorkflowRunsSnapshot): ReadonlyMap<string, Thre
   for (const run of list.runs) {
     for (const tag of threadsOf(run.runId)) {
       const id = tag.slice(THREAD_PREFIX.length);
+      // Tags are free text, and a blank one names no thread.
+      if (id === "" || id !== id.trim()) continue;
       byThread.set(id, [...(byThread.get(id) ?? []), run]);
     }
   }
@@ -267,3 +269,14 @@ export function spaceWorkflowSnapshot(
     questions: snapshot.questions.filter((question) => spaceOf(question.runId) === spaceId),
   };
 }
+
+const inTrouble = ({ run, questions, children }: WorkflowRunNode): boolean =>
+  questions.length > 0 ||
+  run.status === "paused" ||
+  run.status === "stopped" ||
+  (run.retired && run.endedAt === null) ||
+  children.some(inTrouble);
+
+/** Whether All runs leaves the run out until asked: a helper with nothing wrong and nothing to ask. */
+export const isQuietHelper = (node: WorkflowRunNode): boolean =>
+  (node.run.tags ?? []).includes(HELPER_TAG) && !inTrouble(node);

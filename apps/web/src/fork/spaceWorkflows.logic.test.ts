@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { HOME_SPACE, type SidebarSpace } from "./spaces.logic";
 import {
+  isQuietHelper,
   spaceWorkflowSnapshot,
   spaceWorkflowSlug,
   threadRuns,
@@ -190,6 +191,28 @@ describe("workflows by Space", () => {
     expect(stand([run("check", { tags: ["thread:t1", "helper"] })])).toEqual([false, false, 0]);
     expect(stand([run("other", { tags: ["thread:t2"] })])).toBeUndefined();
     expect(stand([main], [], { runs: 1, questions: 0 })).toBeUndefined();
+    // A blank tag names no thread, and would be no thread id.
+    expect(threadRuns(list([run("blank", { tags: ["thread:", "thread: "] })])).size).toBe(0);
+  });
+
+  it("leaves a helper run out of All runs unless it or one it started is paused, failed or asks", () => {
+    const quiet = (over: Partial<WorkflowRun>, child?: Partial<WorkflowRun>) =>
+      isQuietHelper({
+        run: run("check", { tags: ["space:garden", "helper"], ...over }),
+        questions: [],
+        children:
+          child === undefined ? [] : [{ run: run("part", child), questions: [], children: [] }],
+      });
+    expect(quiet({})).toBe(true);
+    expect(quiet({ status: "completed" }, { status: "completed" })).toBe(true);
+    expect(quiet({ tags: ["space:garden"] })).toBe(false);
+    expect(quiet({ status: "paused" })).toBe(false);
+    expect(quiet({ status: "stopped" })).toBe(false);
+    expect(quiet({}, { status: "paused" })).toBe(false);
+    const asked = list([], ["check"]).questions;
+    expect(
+      isQuietHelper({ run: run("check", { tags: ["helper"] }), questions: asked, children: [] }),
+    ).toBe(false);
   });
 
   it("takes a tag typed with or without its prefix", () => {

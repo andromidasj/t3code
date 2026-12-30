@@ -2,12 +2,13 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, type ReactNode } from "react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { showPanelOnPage } from "../../rightPanelStore";
 import { useQuietThreadShell } from "../../state/entities";
+import { useConnectedEnvironmentIds } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentShellStatus } from "../../state/shell";
 import { threadFamilies } from "../../state/threads";
@@ -43,10 +44,13 @@ function useOpenThreadPage(): (
 export default function WorkflowThreadPane({
   viaEnvironmentId,
   threadRef,
+  forkGone = null,
 }: {
   /** The environment running the workflow. */
   readonly viaEnvironmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef;
+  /** Fork: what to show with the word that the thread is gone. */
+  readonly forkGone?: ReactNode;
 }) {
   const threadOpen = useWorkflowThreadOpen(viaEnvironmentId, threadRef.environmentId);
   if (threadOpen.open === "linked" && threadOpen.label !== null) {
@@ -58,11 +62,26 @@ export default function WorkflowThreadPane({
     });
     return <LinkedThread key={surface.id} panelRef={null} surface={surface} visible />;
   }
-  return <ConnectedWorkflowThreadPane threadRef={threadRef} />;
+  return (
+    <ConnectedWorkflowThreadPane
+      threadRef={threadRef}
+      label={threadOpen.label ?? threadRef.environmentId}
+      gone={forkGone}
+    />
+  );
 }
 
-function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+function ConnectedWorkflowThreadPane({
+  threadRef,
+  label,
+  gone,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly label: string;
+  readonly gone: ReactNode;
+}) {
   const gt = useGT();
+  const connected = useConnectedEnvironmentIds().includes(threadRef.environmentId);
   const openThreadPage = useOpenThreadPage();
   const shell = useQuietThreadShell(threadRef);
   const shellLive = isThreadRouteSnapshotAuthoritative(
@@ -92,13 +111,19 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
     return showPanelOnPage({ environmentId, threadId }, () => showPanel());
   }, [environmentId, poppedOut, threadId]);
   if (poppedOut) return <PoppedOutThreadState threadRef={threadRef} />;
+  const isGone = family.isSuccess && !family.isPending;
   return shell === null ? (
-    <p className="p-3 text-xs text-muted-foreground" role="status">
-      {family.error ??
-        (family.isSuccess && !family.isPending
-          ? gt`This thread is no longer there.`
-          : gt`Loading the thread…`)}
-    </p>
+    <>
+      <p className="p-3 text-xs text-muted-foreground" role="status">
+        {family.error ??
+          (isGone
+            ? gt`This thread is no longer there.`
+            : connected
+              ? gt`Loading the thread…`
+              : gt`${{ environment: label }} can’t be reached right now, so its thread can’t show.`)}
+      </p>
+      {isGone ? gone : null}
+    </>
   ) : (
     // The attribute is how the embedded chat knows the keyboard is meant for it.
     <div data-side-chat-pane className="flex min-h-0 flex-1 flex-col">

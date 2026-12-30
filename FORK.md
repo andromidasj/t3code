@@ -753,6 +753,16 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      run's next question, which Next shows first; one confirmed by key moves on. The keys that decide work only while the choices show, and never from a field, a menu, a linked item or
      with a thread open.
 
+   - In a run, the picked agent step shows its own chat under its head, message box included, where the run has
+     room (`WorkflowStepChat.tsx`): 672 by 520 pixels. Narrower or lower, it is upstream's excerpt and button. The steps
+     and the chat then scroll apart. Nothing about picking a run or step puts the cursor in the box, and a chat loads
+     only once a step was rested on. From a click in the chat until Escape or a press elsewhere, its keys are its own,
+     also when its focus is lost: a number and Enter there never answer the run's question. While you are in a chat or the pointer
+     is over it, a step that starts doesn't replace it, and a question the run comes to ask waits above
+     the run behind **Go to decision**. The result shows above the chat only where the chat doesn't say it.
+   - **All runs** leaves out runs tagged `helper` until **Show N helper runs** at the list's end. One that asks, or that
+     is paused or stopped, itself or in a run it started, always shows. The counts leave out what isn't listed.
+
    - One press acts once, in every window: the second click of a double-click, or a key still held, does nothing
      where either press is on a button or place marked `data-acts`: whatever answers, approves, sends, stops or
      removes, in upstream's views too (`pressOnce.ts`). Other buttons take both clicks. A

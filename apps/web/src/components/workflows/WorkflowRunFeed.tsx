@@ -34,6 +34,7 @@ import {
   CheckIcon,
   CircleAlertIcon,
   HourglassIcon,
+  Maximize2Icon,
   MoonIcon,
   SquareIcon,
 } from "lucide-react";
@@ -62,6 +63,7 @@ import {
   withReason,
   workflowDecisionsAtom,
 } from "~/fork/workflowDecisions";
+import { useStepChatRoom, WorkflowStepChat, type StepChatHost } from "~/fork/WorkflowStepChat";
 import { WorkflowText, workflowThreadHere } from "~/fork/WorkflowText";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
@@ -246,6 +248,7 @@ export function WorkflowRunFeed({
   embedded = false,
   context,
   referencesAfter,
+  forkOnStepChat,
 }: {
   readonly environmentId: EnvironmentId;
   readonly node: WorkflowRunNode;
@@ -266,6 +269,8 @@ export function WorkflowRunFeed({
   readonly context?: ReactNode;
   /** Beside the run's linked items, the host's actions for them. */
   readonly referencesAfter?: ReactNode;
+  /** Fork: whether the user is in the shown step's chat, or over it. */
+  readonly forkOnStepChat?: (inIt: boolean) => void;
 }) {
   const { run } = node;
   const gt = useGT();
@@ -275,6 +280,9 @@ export function WorkflowRunFeed({
   const nowMs = node.run.endedAt === null ? clockMs : Date.parse(node.run.endedAt);
   const panel = useRef<HTMLElement | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  // Fork: the step whose chat the pointer is over, which stays while the run goes on.
+  const [over, setOver] = useState<string | null>(null);
+  const { room, attach } = useStepChatRoom();
   // Steps already there when the run opens are simply shown; only later ones arrive with motion.
   const [openedAtMs] = useState(() => Date.now());
   const detail = useEnvironmentQuery(
@@ -370,17 +378,41 @@ export function WorkflowRunFeed({
       kept={(steps ?? []).some((step) => step.status === "completed")}
     />
   );
+  const chatHost = (beat: WorkflowBeat, above: ReactNode): StepChatHost => {
+    const key = `step:${beat.name}`;
+    return {
+      above,
+      saidWhy: beat === pausedAt,
+      onUse: () => {
+        setPicked(key);
+        forkOnStepChat?.(true);
+      },
+      onOver: (isOver) => {
+        setOver(isOver ? key : null);
+        if (isOver || picked === null) forkOnStepChat?.(isOver);
+      },
+    };
+  };
   const beatCard = (beat: WorkflowBeat) => {
     if (beat === pausedAt) {
       // The step's own card stays, so its transcript can be read before resuming.
       return (
-        <div className="flex flex-col gap-3">
+        <div className={cn("flex flex-col gap-3", room && "flex-1")}>
           {pause(beat.name, beat.attempts, beat.detail ?? run.detail)}
           {stepCard(beat)}
         </div>
       );
     }
     return stepCard(beat);
+  };
+  const touched = (beat: WorkflowBeat) => {
+    // With one reference, the header already says it.
+    const own = references.length > 1 ? workflowStepReferences(references, beat.name) : [];
+    return own.length === 0 ? null : (
+      <div className="mt-4 flex flex-wrap gap-1.5">
+        {own.map((reference) => chip(reference, true))}
+      </div>
+    );
   };
   const stepCard = (beat: WorkflowBeat) => (
     <WorkflowBeatCard
@@ -396,6 +428,8 @@ export function WorkflowRunFeed({
       }
       onSelect={onSelect}
       onOpenThread={onOpenThread}
+      // One chat at a time: none under a thread opened over the run.
+      {...(room && openThread === null ? { forkChat: chatHost(beat, touched(beat)) } : {})}
     />
   );
   // A list sends a large result cut short; the run itself has all of it.
@@ -430,21 +464,24 @@ export function WorkflowRunFeed({
   const focus =
     picked !== null && keys.has(picked)
       ? picked
-      : feed === null
-        ? null
-        : ended
-          ? finishedFocus
-          : workflowFlowFocus({
-              rows: feed,
-              status: run.status,
-              ended,
-              questions: node.questions.map((question) => question.name),
-            });
+      : room && over !== null && keys.has(over)
+        ? over
+        : feed === null
+          ? null
+          : ended
+            ? finishedFocus
+            : workflowFlowFocus({
+                rows: feed,
+                status: run.status,
+                ended,
+                questions: node.questions.map((question) => question.name),
+              });
   const pick = (key: string) => {
     const asks =
       key.startsWith("question:") ||
       beats.some((beat) => `step:${beat.name}` === key && questionOf(beat) !== null);
     setPicked(asks ? null : key);
+    setOver(null);
     // Below the flow on a narrow page, so picking a step brings what it shows into view; a
     // question is answered where it is, so the page stays put.
     if (!asks) panel.current?.scrollIntoView({ block: "nearest" });
@@ -502,7 +539,11 @@ export function WorkflowRunFeed({
     (feed.length === 0 && run.status === "paused" && loose.length === 0);
 
   return (
-    <article aria-label={run.title} className="flex w-full min-w-0 flex-col px-5 pt-5 pb-10">
+    <article
+      ref={attach}
+      aria-label={run.title}
+      className={cn("flex w-full min-w-0 flex-col px-5 pt-5", room ? "h-full pb-3" : "pb-10")}
+    >
       <header className="space-y-1">
         {context}
         <Button
@@ -626,7 +667,14 @@ export function WorkflowRunFeed({
         </div>
       ))}
       {withoutSteps ? null : (
-        <div className="mt-4 flex flex-col gap-4 @2xl/feed:flex-row @2xl/feed:items-start">
+        <div
+          className={cn(
+            "mt-4 flex flex-col gap-4 @2xl/feed:flex-row",
+            // Fork: the steps and what the picked one shows each scroll on their own, so the
+            // chat's message box stays in sight.
+            room ? "min-h-96 flex-1" : "@2xl/feed:items-start",
+          )}
+        >
           <WorkflowTimeline
             environmentId={environmentId}
             rows={feed}
@@ -640,26 +688,28 @@ export function WorkflowRunFeed({
             paused={pausedApart}
             end={ended ? endWord : null}
             openedAtMs={openedAtMs}
+            forkScrolls={room}
           />
           <section
             ref={panel}
             aria-label={gt`What happened`}
-            className="min-w-0 flex-1 border-t border-border pt-4 @2xl/feed:sticky @2xl/feed:top-4 @2xl/feed:self-stretch @2xl/feed:border-t-0 @2xl/feed:border-s @2xl/feed:ps-6 @2xl/feed:pt-1"
+            className={cn(
+              "min-w-0 flex-1 border-t border-border pt-4 @2xl/feed:border-t-0 @2xl/feed:border-s @2xl/feed:ps-6 @2xl/feed:pt-1",
+              room
+                ? "flex flex-col overflow-y-auto"
+                : "@2xl/feed:sticky @2xl/feed:top-4 @2xl/feed:self-stretch",
+            )}
           >
             {shownBeat !== undefined ? (
               // Keyed by the step: a reason typed for one question must not follow to the next.
-              <div key={shownBeat.name} data-step={shownBeat.name}>
+              <div
+                key={shownBeat.name}
+                data-step={shownBeat.name}
+                className={room ? "flex flex-1 flex-col" : undefined}
+              >
                 {beatCard(shownBeat)}
-                {(() => {
-                  // With one reference, the header already says it.
-                  const touched =
-                    references.length > 1 ? workflowStepReferences(references, shownBeat.name) : [];
-                  return touched.length === 0 ? null : (
-                    <div className="mt-4 flex flex-wrap gap-1.5">
-                      {touched.map((reference) => chip(reference, true))}
-                    </div>
-                  );
-                })()}
+                {/* Fork: a step with its chat says these above it. */}
+                {room && shownBeat.kind === "agent" ? null : touched(shownBeat)}
               </div>
             ) : shownQuick !== undefined && shownQuick.kind === "quick" ? (
               <WorkflowQuickStepsCard row={shownQuick} />
@@ -878,7 +928,12 @@ function TimelineRow({
       )}
       {/* Read left to right: the step, then what came of it. The name keeps its room. */}
       <span className="relative flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="flex max-w-[60%] min-w-0 shrink-0 items-baseline gap-1.5">
+        <span
+          className={cn(
+            "flex max-w-[60%] min-w-0 shrink-0 items-baseline gap-1.5",
+            asideTone !== "failed" && "@max-sm/steps:max-w-full",
+          )}
+        >
           {lead === undefined ? null : <span className="self-center">{lead}</span>}
           <span
             dir="auto"
@@ -895,7 +950,10 @@ function TimelineRow({
             dir="auto"
             className={cn(
               "min-w-0 truncate text-xs",
-              asideTone === "failed" ? "text-destructive" : "text-muted-foreground",
+              // Fork: beside a step's chat there is only room for the names.
+              asideTone === "failed"
+                ? "text-destructive"
+                : "text-muted-foreground @max-sm/steps:hidden",
             )}
           >
             {aside ?? note}
@@ -996,6 +1054,7 @@ function WorkflowTimeline({
   end,
   openedAtMs,
   current,
+  forkScrolls,
 }: {
   readonly environmentId: EnvironmentId;
   readonly rows: ReadonlyArray<WorkflowFeedRow>;
@@ -1014,6 +1073,8 @@ function WorkflowTimeline({
   readonly openedAtMs: number;
   /** What the pane beside the timeline shows. */
   readonly current: string | null;
+  /** Fork: it scrolls on its own, and leaves a step's chat the width. */
+  readonly forkScrolls: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -1213,7 +1274,15 @@ function WorkflowTimeline({
   }
   const live = end === null;
   return (
-    <nav aria-label={gt`Steps so far`} className="w-full shrink-0 @2xl/feed:w-[max(24rem,40%)]">
+    <nav
+      aria-label={gt`Steps so far`}
+      className={cn(
+        "w-full shrink-0",
+        forkScrolls
+          ? "@container/steps overflow-y-auto @2xl/feed:w-[clamp(13rem,34%,28rem)]"
+          : "@2xl/feed:w-[max(24rem,40%)]",
+      )}
+    >
       <ol>
         {items.map((item, index) => (
           <li key={item.key} className="relative">
@@ -1431,19 +1500,22 @@ function FeedCard({
   tone = "plain",
   label,
   reveal = false,
+  fills = false,
   children,
 }: {
   readonly tone?: keyof typeof CARD_TONE;
   readonly label?: string;
   /** Scroll it into view when it first shows. */
   readonly reveal?: boolean;
+  /** Fork: takes the height there is, for a step's chat. */
+  readonly fills?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <section
       ref={reveal ? revealOnMount : undefined}
       aria-label={label}
-      className={cn("min-w-0", CARD_TONE[tone])}
+      className={cn("min-w-0", fills && "flex flex-1 flex-col", CARD_TONE[tone])}
     >
       {children}
     </section>
@@ -1559,6 +1631,7 @@ function WorkflowBeatCard({
   open,
   onSelect,
   onOpenThread,
+  forkChat,
 }: {
   readonly environmentId: EnvironmentId;
   readonly beat: WorkflowBeat;
@@ -1567,6 +1640,7 @@ function WorkflowBeatCard({
   readonly open: boolean;
   readonly onSelect: (runId: string | null) => void;
   readonly onOpenThread: (thread: WorkflowThreadTarget) => void;
+  readonly forkChat?: StepChatHost;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -1582,6 +1656,7 @@ function WorkflowBeatCard({
           beat={beat}
           open={open}
           onOpenThread={onOpenThread}
+          forkChat={forkChat}
         />
       );
     case "ask": {
@@ -1750,11 +1825,14 @@ function WorkflowAgentCard({
   beat,
   open,
   onOpenThread,
+  forkChat,
 }: {
   readonly environmentId: EnvironmentId;
   readonly beat: WorkflowBeat;
   readonly open: boolean;
   readonly onOpenThread: (thread: WorkflowThreadTarget) => void;
+  /** Fork: there is room for the step's chat under what this says. */
+  readonly forkChat: StepChatHost | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -1784,6 +1862,9 @@ function WorkflowAgentCard({
   );
   const length = formatDuration(elapsedOf(beat), m);
   const summary = workflowAgentSummary(beat);
+  const chat = threadRef === null || threadOpen.open === "unavailable" ? undefined : forkChat;
+  // Fork: its closing words are in its chat; prose found in its result data is not.
+  const saidInChat = typeof beat.result === "string" || (beat.said ?? "").trim() !== "";
   const start = summary.said === null ? null : workflowSaidStart(summary.said, SAID_SHOWN);
   const liveWord = !under
     ? null
@@ -1803,8 +1884,38 @@ function WorkflowAgentCard({
   ]
     .filter((part) => part !== null)
     .join(" · ");
+  const failure =
+    beat.status === "failed" && beat.detail ? (
+      <p className="mt-3 flex gap-1.5 text-sm text-destructive">
+        <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+        <span className="break-words whitespace-pre-wrap">{beat.detail}</span>
+      </p>
+    ) : null;
+  const said =
+    summary.said === null ? null : (
+      // Set off from the head, so headings in the reply read as the agent's, not the page's.
+      <div className="mt-3 border-t border-border/60 pt-3">
+        <WorkflowText
+          text={start !== null && !all ? start : summary.said}
+          environmentId={threadEnvironmentId}
+          threadId={beat.thread?.threadId ?? null}
+          className="text-sm"
+        />
+        {start !== null ? (
+          <button
+            type="button"
+            aria-expanded={all}
+            className="mt-1 cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            onClick={() => setAll(!all)}
+          >
+            {all ? gt`Show less` : gt`Show more`}
+          </button>
+        ) : null}
+      </div>
+    );
+  const facts = summary.facts.length === 0 ? null : <Facts facts={summary.facts} />;
   return (
-    <FeedCard label={beat.name}>
+    <FeedCard label={beat.name} fills={chat !== undefined}>
       <CardHead
         mark={
           provider === undefined ? (
@@ -1830,6 +1941,16 @@ function WorkflowAgentCard({
                 Thread on <Var>{threadEnvironmentId}</Var>
               </T>
             </span>
+          ) : chat !== undefined ? (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`Open the chat larger`}
+              title={gt`Open the chat larger`}
+              onClick={() => beat.thread !== null && onOpenThread(beat.thread)}
+            >
+              <Maximize2Icon />
+            </Button>
           ) : (
             <Button
               size="compact"
@@ -1845,34 +1966,35 @@ function WorkflowAgentCard({
           )
         }
       />
-      {beat.status === "failed" && beat.detail ? (
-        <p className="mt-3 flex gap-1.5 text-sm text-destructive">
-          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span className="break-words whitespace-pre-wrap">{beat.detail}</span>
-        </p>
-      ) : null}
-      {summary.said === null ? null : (
-        // Set off from the head, so headings in the reply read as the agent's, not the page's.
-        <div className="mt-3 border-t border-border/60 pt-3">
-          <WorkflowText
-            text={start !== null && !all ? start : summary.said}
-            environmentId={threadEnvironmentId}
-            threadId={beat.thread?.threadId ?? null}
-            className="text-sm"
-          />
-          {start !== null ? (
-            <button
-              type="button"
-              aria-expanded={all}
-              className="mt-1 cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-              onClick={() => setAll(!all)}
-            >
-              {all ? gt`Show less` : gt`Show more`}
-            </button>
+      {chat === undefined || threadRef === null ? (
+        <>
+          {forkChat !== undefined && beat.thread !== null && threadOpen.open === "unavailable" ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              <T>Its chat is on a machine this device can’t reach.</T>
+            </p>
           ) : null}
-        </div>
+          {failure}
+          {said}
+          {facts}
+          {forkChat?.above}
+        </>
+      ) : (
+        <>
+          <div className="max-h-56 shrink-0 overflow-y-auto">
+            {chat.saidWhy ? null : failure}
+            {saidInChat ? null : said}
+            {facts}
+            {chat.above}
+          </div>
+          <WorkflowStepChat
+            key={`${threadRef.environmentId}:${threadRef.threadId}`}
+            viaEnvironmentId={environmentId}
+            threadRef={threadRef}
+            host={chat}
+            instead={saidInChat ? said : null}
+          />
+        </>
       )}
-      {summary.facts.length === 0 ? null : <Facts facts={summary.facts} />}
     </FeedCard>
   );
 }
@@ -1940,7 +2062,7 @@ function WorkflowPauseCard({
 }
 
 /** A question decided elsewhere: what it asks, and the way to where it is answered. */
-function DecisionLink({
+export function DecisionLink({
   question,
   onDecide,
 }: {

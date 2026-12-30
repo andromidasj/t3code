@@ -35,6 +35,7 @@ import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode
 
 import { numberPicks } from "~/fork/chatKeys";
 import { WorkflowChoiceRow } from "~/fork/choiceRow";
+import { isQuietHelper } from "~/fork/spaceWorkflows.logic";
 import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
 import {
   choiceUnderway,
@@ -65,6 +66,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { textDirection } from "../../textDirection";
+import { inStepChat, STEP_CHAT } from "~/fork/WorkflowStepChat";
 import { WorkflowText, workflowThreadHere } from "~/fork/WorkflowText";
 import { threadShortcutContext } from "../Sidebar.logic";
 import { Button } from "../ui/button";
@@ -83,6 +85,7 @@ import {
 } from "./WorkflowReferences";
 import WorkflowThreadPane from "./WorkflowThreadPane";
 import {
+  DecisionLink,
   RelativeLabel,
   WorkflowChip,
   WorkflowRunFeed,
@@ -121,7 +124,9 @@ const isEditable = (target: EventTarget | null) =>
  * The keys a page scrolls by, applied to what scrolls inside `region`. The views shown there
  * scroll an element of their own, so the focused region passes the keys on. False for other keys.
  */
-function scrollReading(region: HTMLElement, event: KeyboardEvent): boolean {
+function scrollReading(within: HTMLElement, event: KeyboardEvent): boolean {
+  // Fork: with a step's chat in it, that is what is read.
+  const region = within.querySelector<HTMLElement>(STEP_CHAT) ?? within;
   const scroller = [region, ...region.querySelectorAll<HTMLElement>("*")]
     .filter(
       (element) =>
@@ -159,6 +164,8 @@ type FocusArea =
   | "viewer-control"
   /** A field or letter-taking widget in the run or linked item: its keys alone. */
   | "viewer-widget"
+  /** Fork: a step's chat in the run: its keys alone, and Esc back to the list. */
+  | "step-chat"
   /** A field of the list or decision: its keys, and Esc back to the list. */
   | "field"
   /** A button, link or scroll area beside the list: moving on, Esc back to the list. */
@@ -252,6 +259,7 @@ export function WorkflowInbox({
   });
   const [workflow, setWorkflow] = useState(EVERY_WORKFLOW);
   const [showSkipped, setShowSkipped] = useState(false);
+  const [showHelpers, setShowHelpers] = useState(false);
   // The row itself, not its key: one closed elsewhere stays shown where it was.
   const [picked, setPicked] = useState<WorkflowInboxRow | null>(null);
   // On narrow screens the list and the detail take turns; a link to a run opens on the run.
@@ -280,6 +288,12 @@ export function WorkflowInbox({
   const runScroll = useRef<HTMLDivElement | null>(null);
   const runFocusPending = useRef(false);
   const runOpenedFrom = useRef<HTMLElement | null>(null);
+  // Fork: the focus was last in a step's chat. If it falls to the page, as when the chat's button
+  // goes away, what is typed is still the chat's.
+  const stepChat = useRef(false);
+  // Fork: the run whose step's chat the user is in or over. A question it comes to ask waits
+  // above the run for them, rather than taking the chat's place under their hands.
+  const [chatRun, setChatRun] = useState<string | null>(null);
   const refocusUnderLinked = useRef<HTMLElement | null>(null);
   const [focusLayer, setFocusLayer] = useState<"viewer" | "run" | null>(null);
   // What opened the linked item with a pointer, which focus returns to; null for the keyboard.
@@ -346,7 +360,6 @@ export function WorkflowInbox({
     }
     return node?.run.runId ?? runId;
   };
-  const skipped = snapshot === undefined ? 0 : listedWorkflowRuns(snapshot.runs, false).skipped;
   const workflowNames = groups?.workflows.filter((section) => !section.neverRan) ?? [];
   const section = workflowNames.find((candidate) => candidate.name === workflow) ?? null;
   const answeredRows = [...given].flatMap(([key, row]) => (isGiven(key) ? [row] : []));
@@ -372,17 +385,28 @@ export function WorkflowInbox({
     const node = row.key === row.ask?.key ? undefined : nodeById.get(row.runId);
     return node === undefined ? row : (workflowInboxRunRows([node])[0] ?? row);
   };
+  // Fork: a helper that needs nothing is left out until asked for, and counted nowhere else.
+  const pieces = allRuns && groups !== null ? workflowRunLists(groups).all : [];
+  const hidesHelper = (node: WorkflowRunNode) => !showHelpers && isQuietHelper(node);
+  const skipped = pieces.filter(
+    (node) => node.run.status === "skipped" && !hidesHelper(node),
+  ).length;
+  const listOf = (listed: ReadonlyArray<WorkflowRunNode>) =>
+    workflowInboxRunList(
+      workflowInboxRunRows(
+        listed.filter(
+          (node) =>
+            (section === null || workflowRunInvolves(node, section.name)) &&
+            (showSkipped || node.run.status !== "skipped" || node.run.runId === picked?.runId),
+        ),
+      ).map(held),
+      filter.text,
+    );
+  const quietHelpers = listOf(
+    pieces.filter((node) => isQuietHelper(node) && node.run.runId !== picked?.runId),
+  ).length;
   const queue = allRuns
-    ? workflowInboxRunList(
-        workflowInboxRunRows(
-          (groups === null ? [] : workflowRunLists(groups).all).filter(
-            (node) =>
-              (section === null || workflowRunInvolves(node, section.name)) &&
-              (showSkipped || node.run.status !== "skipped" || node.run.runId === picked?.runId),
-          ),
-        ).map(held),
-        filter.text,
-      )
+    ? listOf(pieces.filter((node) => !hidesHelper(node) || node.run.runId === picked?.runId))
     : workflowInboxQueue(
         open,
         closedElsewhere === null ? answeredRows : [...answeredRows, closedElsewhere],
@@ -436,7 +460,9 @@ export function WorkflowInbox({
   // What shows is kept as picked, so the list reordering under it, an answer closing its question
   // or a switch of scope never moves the detail to another run, including one a link opened.
   const shownRow = allRuns ? selected : (current ?? selected);
+  const askWaits = chatRun !== null && chatRun === selected?.runId && selected.ask !== null;
   if (
+    !askWaits &&
     shownRow !== null &&
     (picked === null ||
       (picked.key !== shownRow.key && (named !== null || (allRuns && pickedRow !== null))) ||
@@ -445,7 +471,7 @@ export function WorkflowInbox({
   ) {
     setPicked(shownRow);
   }
-  const ask = selected?.ask ?? null;
+  const ask = askWaits ? null : (selected?.ask ?? null);
   const deciding = askOpen(ask);
   // The run shows as the detail of a row that asks nothing, or in place of the question.
   const runLayer = runOpen && ask !== null;
@@ -525,7 +551,10 @@ export function WorkflowInbox({
   };
   /** Where focus is, which decides what the keys do and what the footer says they do. */
   const focusAreaOf = (target: EventTarget | null): FocusArea => {
-    if (target === null || target === document.body) return "list";
+    if (target === null || target === document.body) {
+      return stepChat.current ? "step-chat" : "list";
+    }
+    if (inStepChat(target)) return "step-chat";
     if (!(target instanceof Element)) return "outside";
     if (target === viewerScroll.current || target === runScroll.current) return "viewer";
     if (viewerBox.current?.contains(target) || runBox.current?.contains(target)) {
@@ -672,6 +701,7 @@ export function WorkflowInbox({
     const row = queue.find((candidate) => candidate.key === key) ?? null;
     if (row?.key !== current?.key) keepFocusInQueue(row);
     follow(row);
+    setChatRun(null);
     setPicked(row === null ? null : askingNow(row));
     setNamed(null);
     setArmed(null);
@@ -685,7 +715,7 @@ export function WorkflowInbox({
   const advance = useStableCallback((from: string, picksAtAnswer: number) => {
     if (allRuns || picks.current !== picksAtAnswer) return;
     // Fork: a message being written about the question keeps its thread.
-    if (asking && viewerBox.current?.contains(document.activeElement)) return;
+    if (stepChat.current || (asking && viewerBox.current?.contains(document.activeElement))) return;
     const next = workflowInboxNext(queue, from, (key) => key !== from && stops(key));
     const row = queue.find((candidate) => candidate.key === next) ?? null;
     keepFocusInQueue(row);
@@ -884,6 +914,14 @@ export function WorkflowInbox({
       case "outside":
       case "viewer-widget":
         return;
+      case "step-chat":
+        if (leavesAskAbout(event)) {
+          event.preventDefault();
+          stepChat.current = false;
+          setChatRun(null);
+          backToList();
+        }
+        return;
       case "page":
         if (!arm(true)) navigate();
         return;
@@ -987,6 +1025,10 @@ export function WorkflowInbox({
   });
   const onFocusMoved = useEffectEvent(() => {
     const focused = document.activeElement;
+    if (focused !== null && focused !== document.body) {
+      stepChat.current = inStepChat(focused);
+      if (stepChat.current) setArmed(null);
+    }
     setFocusArea(focusAreaOf(focused));
     // The scroll region takes focus as it mounts, before its box's ref is set.
     setFocusLayer(
@@ -1003,10 +1045,16 @@ export function WorkflowInbox({
     const later = (event: FocusEvent) => {
       if (event.relatedTarget === null) queueMicrotask(onFocusMoved);
     };
+    // Fork: a press outside a step's chat leaves it, whether or not it moves the focus.
+    const pressed = (event: PointerEvent) => {
+      if (!inStepChat(event.target)) stepChat.current = false;
+    };
+    document.addEventListener("pointerdown", pressed);
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("focusin", onFocusMoved);
     document.addEventListener("focusout", later);
     return () => {
+      document.removeEventListener("pointerdown", pressed);
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusMoved);
       document.removeEventListener("focusout", later);
@@ -1193,8 +1241,8 @@ export function WorkflowInbox({
   const linkActions = (
     <LinkActions hasInApp={(links?.inApp.length ?? 0) > 0} external={links?.external ?? []} />
   );
-  // With `decides`, the question is decided below the run, so the feed's way to it closes the run.
-  const runFeed = (node: WorkflowRunNode, context: ReactNode, decides = false) => (
+  // Over a question, it is decided below the run, so the feed's way to it closes the run.
+  const runFeed = (node: WorkflowRunNode, context: ReactNode) => (
     <WorkflowRunFeed
       key={node.run.runId}
       environmentId={environmentId}
@@ -1207,11 +1255,40 @@ export function WorkflowInbox({
       }}
       onOpenThread={(thread) => onOpenThread(node.run.runId, thread)}
       onOpenReference={(reference, opener) => openLink(reference, opener)}
-      {...(decides ? { onDecide: closeRun } : {})}
+      {...(runLayer
+        ? { onDecide: closeRun }
+        : askWaits
+          ? { onDecide: () => setChatRun(null) }
+          : {})}
+      // Under a question the run already shows by the user's choice.
+      {...(runLayer
+        ? {}
+        : {
+            forkOnStepChat: (inIt: boolean) => {
+              if (inIt) setChatRun(selected?.runId ?? null);
+              else if (!askWaits) setChatRun(null);
+            },
+          })}
       context={context}
       referencesAfter={linkActions}
     />
   );
+  const helpersToggle =
+    quietHelpers === 0 ? null : (
+      <div className="flex justify-center py-1">
+        <Button size="xs" variant="ghost-muted" onClick={() => setShowHelpers(!showHelpers)}>
+          {showHelpers
+            ? gt`Hide helper runs`
+            : gt`${plural(
+                { count: quietHelpers },
+                {
+                  one: part`Show ${{ count: quietHelpers }} helper run`,
+                  other: part`Show ${{ count: quietHelpers }} helper runs`,
+                },
+              )}`}
+        </Button>
+      </div>
+    );
   const loadingRun = (
     <p className="p-4 text-xs text-muted-foreground" role="status">
       <T>Loading the run…</T>
@@ -1359,7 +1436,7 @@ export function WorkflowInbox({
               ))}
             </div>
           ) : queue.length === 0 ? (
-            <p className="flex-1 px-3 py-8 text-center text-xs text-muted-foreground">
+            <div className="flex-1 px-3 py-8 text-center text-xs text-muted-foreground">
               {allRuns
                 ? section?.neverRan
                   ? gt`Has not run yet.`
@@ -1367,7 +1444,8 @@ export function WorkflowInbox({
                 : open.length === 0
                   ? gt`Nothing waits on you.`
                   : gt`No question matches the filter.`}
-            </p>
+              {helpersToggle}
+            </div>
           ) : (
             <div
               ref={attachListbox}
@@ -1383,6 +1461,7 @@ export function WorkflowInbox({
               className="group/list flex min-h-0 flex-1 flex-col outline-none"
             >
               <InboxList
+                forkEnd={helpersToggle}
                 listRef={list}
                 rows={queue}
                 pinnedIndex={currentIndex}
@@ -1463,17 +1542,27 @@ export function WorkflowInbox({
                   ? loadingRun
                   : runFeed(
                       runNode,
-                      wide ? null : (
-                        <Button
-                          size="compact"
-                          variant="ghost"
-                          className="-ms-2.5 mb-2"
-                          onClick={() => setReading(false)}
-                        >
-                          <ArrowLeftIcon aria-hidden />
-                          <T>Back to the list</T>
-                        </Button>
-                      ),
+                      <>
+                        {wide ? null : (
+                          <Button
+                            size="compact"
+                            variant="ghost"
+                            className="-ms-2.5 mb-2"
+                            onClick={() => setReading(false)}
+                          >
+                            <ArrowLeftIcon aria-hidden />
+                            <T>Back to the list</T>
+                          </Button>
+                        )}
+                        {askWaits && selected.ask !== null ? (
+                          <div className="mb-3">
+                            <DecisionLink
+                              question={selected.ask.question}
+                              onDecide={() => setChatRun(null)}
+                            />
+                          </div>
+                        ) : null}
+                      </>,
                     )}
               </RunLayer>
               {viewer}
@@ -1528,7 +1617,6 @@ export function WorkflowInbox({
                             runTitle={runNode.run.title}
                             onBack={closeRun}
                           />,
-                          true,
                         )}
                   </RunLayer>
                 )
@@ -1562,12 +1650,15 @@ function ItemGlyph({ item }: { readonly item: WorkflowInboxRow["item"] }) {
  * only the rows in view say their ages again.
  */
 function InboxList({
+  forkEnd,
   listRef,
   rows,
   pinnedIndex,
   onLoad,
   renderRow,
 }: {
+  /** Fork: goes under the last row. */
+  readonly forkEnd: React.ReactElement | null;
   readonly listRef: React.RefObject<LegendListRef | null>;
   readonly rows: ReadonlyArray<WorkflowInboxRow>;
   /** Kept mounted while scrolled away, so `aria-activedescendant` always names a row. */
@@ -1586,6 +1677,7 @@ function InboxList({
       extraData={{ renderRow, nowMs }}
       {...(pinnedIndex >= 0 ? { alwaysRender: { indices: [pinnedIndex] } } : {})}
       onLoad={onLoad}
+      ListFooterComponent={forkEnd}
       // The listbox around it is the Tab stop; Chromium would make this scroller one too. A click
       // on a row still focuses the scroller, so focus moves on to the listbox, where the keys work.
       tabIndex={-1}
@@ -2448,7 +2540,7 @@ function ShortcutLegend({
           </Hint>
           {area === "viewer-control" ? <Hint keys={["Esc"]}>{backHint}</Hint> : null}
         </>
-      ) : area === "field" || area === "widget" ? (
+      ) : area === "field" || area === "widget" || area === "step-chat" ? (
         <Hint keys={["Esc"]}>
           <T>back to the list</T>
         </Hint>

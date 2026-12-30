@@ -36,8 +36,10 @@ export function workflowAnswerFate(
       Date.parse(each.endedAt) >= Date.parse(askedAt),
   );
   if (step === undefined) return null;
-  // The server ends the step just before it writes the answer; one closed without says so in `detail`.
-  if (step.status === "completed" && step.result === null && step.detail === null) return null;
+  // The server ends the step just before it writes the answer, and keeps one over 8,000 characters
+  // as cut text that can't be read. One closed without an answer says so in `detail`.
+  const unread = step.result === null || typeof step.result === "string";
+  if (step.status === "completed" && unread && step.detail === null) return null;
   const answer = workflowAnswer(step.result);
   return answer?.choice === given.choice && (answer.reason?.trim() ?? "") === given.reason
     ? "used"

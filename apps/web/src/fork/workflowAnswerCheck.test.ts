@@ -41,6 +41,8 @@ describe("a workflow question", () => {
     expect(fate(answered(5, { choice: "Merge" }))).toBeNull();
     // Read after the step ended and before its answer was written, unlike one that timed out.
     expect(fate(answered(12, null))).toBeNull();
+    // A long one is kept as cut text, which doesn't say whose it was.
+    expect(fate(answered(12, '{"choice":"Leave","reason":"Not y…'))).toBeNull();
     expect(fate(step("ask", "ship", 12, { detail: "timed out" }))).toEqual({ choice: null });
   });
 

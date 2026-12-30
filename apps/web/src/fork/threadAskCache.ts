@@ -70,6 +70,11 @@ export interface ThreadAskCache {
   readonly snapshot: () => OpenAsksByThread;
   /** Every thread read, listed or not; a new map only when one changes. */
   readonly found: () => ThreadReads;
+  /**
+   * Whether the snapshot has told a listed thread's asks since this load: they were read, or were
+   * saved at the state it still has.
+   */
+  readonly knows: (key: string) => boolean;
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Reads the threads that moved since their last read, a few at a time. The snapshot holds only
@@ -119,6 +124,7 @@ export function createThreadAskCache(options: {
       { state, progress, at: 0, failed: false },
     ]),
   );
+  const known = new Set<string>();
   const wanted = new Map<string, AskReadRequest>();
   const active = new Set<string>();
   const running = new Map<string, Promise<unknown>>();
@@ -210,8 +216,10 @@ export function createThreadAskCache(options: {
           options.storage?.save(key, { log, state, progress });
           const was = found.get(key);
           const now = { state, worksFor: worksFor(log) };
-          if (was?.state !== now.state || was.worksFor !== now.worksFor) {
-            found = new Map(found).set(key, now);
+          const moved = was?.state !== now.state || was.worksFor !== now.worksFor;
+          if (moved) found = new Map(found).set(key, now);
+          if (moved || !known.has(key)) {
+            known.add(key);
             emit();
           }
         }
@@ -230,22 +238,28 @@ export function createThreadAskCache(options: {
   return {
     snapshot: () => open,
     found: () => found,
+    knows: (key) => scope.has(key) && known.has(key),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     request: (requests, listed) => {
-      if (scope.size !== listed.size || [...listed].some((key) => !scope.has(key))) {
-        scope = listed;
-        open = openInScope();
-        emit();
-      }
       // The list is the whole of what is wanted: a thread since settled is not read again.
       wanted.clear();
       for (const request of requests) {
         const { environmentId, threadId } = request;
         wanted.set(sidebarThreadKey({ environmentId, id: threadId }), request);
       }
+      const still = [...wanted].filter(
+        ([key, { state }]) => !known.has(key) && found.get(key)?.state === state,
+      );
+      for (const [key] of still) known.add(key);
+      const relisted = scope.size !== listed.size || [...listed].some((key) => !scope.has(key));
+      if (relisted) {
+        scope = listed;
+        open = openInScope();
+      }
+      if (relisted || still.length > 0) emit();
       pump();
     },
     readNow: async (ref) => {
@@ -265,7 +279,7 @@ export function createThreadAskCache(options: {
     },
     clearEnvironment: (environmentId) => {
       cleared += 1;
-      for (const keyed of [logs, reads, wanted]) {
+      for (const keyed of [logs, reads, wanted, known]) {
         for (const key of keyed.keys()) {
           if (key.startsWith(`${environmentId}:`)) keyed.delete(key);
         }

@@ -24,6 +24,7 @@ import {
   type LineageThread,
 } from "./sidebarLineage";
 import type { SpaceThreadsInbox } from "./spacesView.logic";
+import { useAsksKnown } from "./threadAskStore";
 import { threadsInboxLists, type HeldRow, type ThreadsInboxLists } from "./threadsInbox.logic";
 
 const NO_THREADS: readonly never[] = [];
@@ -78,6 +79,8 @@ function useThreadsInboxLists<T extends SidebarHierarchyThread>(
   openThreadKey: string | null,
 ): ThreadsInboxLists<T> | null {
   const [held, setHeld] = useState<HeldRow | null>(null);
+  // Until its asks are read it has no place to keep: they may lift it.
+  const asksKnown = useAsksKnown(openThreadKey);
   if (inbox === null) {
     if (held !== null) setHeld(null);
     return null;
@@ -98,7 +101,8 @@ function useThreadsInboxLists<T extends SidebarHierarchyThread>(
     held,
   });
   // Settled, snoozed or not listed: it takes its place anew once it is back.
-  if (arranged.held !== held) setHeld(arranged.held);
+  const keeps = asksKnown ? arranged.held : null;
+  if (keeps !== held) setHeld(keeps);
   return arranged;
 }
 

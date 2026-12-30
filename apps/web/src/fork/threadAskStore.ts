@@ -132,6 +132,11 @@ export const useOpenAsks = (): OpenAsksByThread =>
 /** What each thread's last read found beside its asks, by sidebar key. */
 export const useThreadReads = (): ThreadReads =>
   useSyncExternalStore(threadAskCache.subscribe, threadAskCache.found, threadAskCache.found);
+/** Whether useOpenAsks tells the thread's asks yet; after a load it doesn't at first. */
+export function useAsksKnown(key: string | null): boolean {
+  const known = () => key !== null && threadAskCache.knows(key);
+  return useSyncExternalStore(threadAskCache.subscribe, known, known);
+}
 export const readOpenAsks = (): OpenAsksByThread => threadAskCache.snapshot();
 
 /** The thread's open asks that have no answer on its way. */

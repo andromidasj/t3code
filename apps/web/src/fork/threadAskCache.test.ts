@@ -78,8 +78,11 @@ describe("thread ask cache", () => {
 
     for (const stored of [storage, savedLogs()]) {
       const reloaded = open(chat, stored);
+      expect(reloaded.knows(KEY)).toBe(false);
       reloaded.request([request("run-2")], LISTED);
+      expect(reloaded.knows(KEY)).toBe(stored === storage);
       await settle();
+      expect(reloaded.knows(KEY)).toBe(true);
       expect(ids(reloaded)).toEqual(["mergeUndo"]);
     }
     // One that moved while the app was closed is read again.
@@ -91,6 +94,7 @@ describe("thread ask cache", () => {
     later.request([request("run-3")], LISTED);
     await settle();
     expect(ids(later)).toEqual(["mergeUndo"]);
+    expect(later.knows(KEY)).toBe(false);
     later.request([], new Set());
     expect(ids(later)).toEqual([]);
     chat.fail(false);
@@ -98,6 +102,7 @@ describe("thread ask cache", () => {
     later.request([request("run-3")], LISTED);
     await settle();
     expect(ids(later)).toEqual([]);
+    expect(later.knows(KEY)).toBe(true);
   });
 
   it("reads a thread again only once it moves, and mid-run messages at their own pace", async () => {

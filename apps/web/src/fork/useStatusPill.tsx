@@ -39,7 +39,7 @@ import {
   requestCardDetail,
   useRequestLabels,
 } from "./PillRequestLine";
-import type { PillAnnouncement, StatusPillFoldingItem, StatusPillItem } from "./StatusPill";
+import type { PillAnnouncement, StatusPillFoldingItem, StatusPillItem } from "./StatusPillView";
 import {
   dropAnsweredFields,
   oldestFirst,

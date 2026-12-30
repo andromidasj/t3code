@@ -73,7 +73,7 @@ import {
 } from "~/fork/InboxItemView";
 import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
-import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
+import { StatusPill, StatusPillChip } from "~/fork/StatusPillView";
 import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
 import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
@@ -3413,7 +3413,7 @@ export default function ChatView(props: ChatViewProps) {
     ];
   })() as ComposerBannerStackItem[];
 
-  // Fork: the one status above the message box (fork/StatusPill). Notices about the next send stay
+  // Fork: the one status above the message box (fork/StatusPillView). Notices about the next send stay
   // docked on it, and over an Inbox ask all of them do, where the ask's own layers win.
   const pillError =
     timelineThreadError === null || (workspaceError && threadErrorIsServerRuntimeError)

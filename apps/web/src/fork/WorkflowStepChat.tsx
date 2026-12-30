@@ -24,9 +24,11 @@ export function useStepChatRoom() {
   const attach = (run: HTMLElement | null) => {
     const region = run?.parentElement;
     if (region == null) return;
-    return observeResize(region, () =>
-      setRoom(region.clientWidth >= MIN_WIDTH && region.clientHeight >= MIN_HEIGHT),
-    );
+    return observeResize(region, () => {
+      const fits = region.clientWidth >= MIN_WIDTH && region.clientHeight >= MIN_HEIGHT;
+      // An on-screen keyboard lowers the region: the chat being typed in stays.
+      if (fits || !inStepChat(document.activeElement)) setRoom(fits);
+    });
   };
   return { room, attach };
 }

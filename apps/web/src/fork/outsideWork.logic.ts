@@ -30,6 +30,10 @@ export function waitsForItsWork(
 ): boolean {
   const { latestRun } = thread;
   if (latestRun?.status !== "completed") return false;
+  // Its row alone shows what a side chat, a subagent or a guest asks.
+  if (thread.pendingSubagentRequest != null || (thread.pendingGuestMessageCount ?? 0) > 0) {
+    return false;
+  }
   const repliedAt = Date.parse(latestRun.completedAt ?? "");
   const visitedAt = Date.parse(lastVisitedAt ?? "");
   const wokeAt = threadWokeAt(thread, { now });

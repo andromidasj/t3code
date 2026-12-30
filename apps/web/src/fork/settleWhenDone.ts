@@ -168,13 +168,11 @@ export interface SettleWhenDoneContext {
   readonly placementOverrides: ThreadPlacementOverrides;
   readonly now: string;
   readonly launcherEdges?: LauncherEdges;
-  /** readAskHold of the lane. */
-  readonly askHold?: "asks" | "unread" | null;
 }
 
 /**
  * What to do with a marked lane now. "settle" once it finished cleanly; "clear" (leave it open)
- * when it needs the user, an ask in its messages included, its run ended any other way, it settled some other way, or the user
+ * when it needs the user, its run ended any other way, it settled some other way, or the user
  * took it over so it no longer follows its parent (wrote in it, pinned it, snoozed it or moved
  * it to the main list). A lane this client cannot see yet waits.
  */
@@ -192,8 +190,7 @@ export function settleWhenDoneVerdict(
     return "clear";
   }
   if (thread.latestRun == null || isThreadRunning(thread)) return "wait";
-  if (thread.latestRun.status !== "completed" || context.askHold === "asks") return "clear";
-  return context.askHold === "unread" ? "wait" : "settle";
+  return thread.latestRun.status === "completed" ? "settle" : "clear";
 }
 
 type SettleResult = { readonly _tag: string };

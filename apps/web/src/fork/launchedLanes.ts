@@ -161,12 +161,11 @@ export function launcherLookupTargets<T extends LaunchedLaneThread>(
 }
 
 /**
- * An agent-launched lane whose work may be its launcher's still. Once the user wrote in it, it is
- * theirs too, and only a run that goes on can be for the launcher.
+ * Whether a lane's work may be its launcher's still. Once the user wrote in it, it is theirs too,
+ * and only a run that goes on can be for the launcher.
  */
 export const mayWorkForLauncher = (thread: EnvironmentThreadShell): boolean =>
-  isAgentLaunched(thread) &&
-  (thread.latestUserAuthoredMessageAt == null || isThreadRunning(thread));
+  thread.latestUserAuthoredMessageAt == null || isThreadRunning(thread);
 
 /**
  * The launchers still to look up only to tell whose work goes on: those of the lanes that stand on
@@ -179,6 +178,7 @@ export const workLookupTargets = <T extends EnvironmentThreadShell>(
   threads
     .filter(
       (thread) =>
+        isAgentLaunched(thread) &&
         mayWorkForLauncher(thread) &&
         !isLaunchedLane(thread) &&
         !senders.has(sidebarThreadKey(thread)),

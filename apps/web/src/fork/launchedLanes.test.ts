@@ -19,8 +19,8 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isAgentLaunched,
   isLaunchedLane,
-  mayWorkForLauncher,
   launcherLookupTargets,
   launchMessageItemId,
   resolveLauncherEdges,
@@ -301,7 +301,7 @@ describe("resolveLauncherEdges", () => {
     const senders = new Map(own.map((lane) => [key(lane), bot.id]));
     expect(workLookupTargets(threads, senders)).toEqual([]);
     expect(resolveLauncherEdges(threads, senders).size).toBe(0);
-    expect(resolveLauncherEdges(threads, senders, mayWorkForLauncher)).toEqual(
+    expect(resolveLauncherEdges(threads, senders, isAgentLaunched)).toEqual(
       new Map(own.map((lane) => [key(lane), key(bot)])),
     );
   });

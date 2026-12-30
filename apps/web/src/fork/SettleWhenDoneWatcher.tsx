@@ -1,5 +1,5 @@
 import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useQuietThreadShell } from "~/state/entities";
@@ -10,11 +10,12 @@ import {
   clearSettleWhenDoneFor,
   createSettleWhenDoneRunner,
   intermediateOwnerKeys,
+  readSettleWhenDoneMarks,
   useSettleWhenDoneMarks,
   type SettleWhenDoneMark,
 } from "./settleWhenDone";
 import type { LauncherEdges } from "./sidebarLineage";
-import { readAskHold, threadAskCache } from "./threadAskStore";
+import { readAskHold } from "./threadAskStore";
 import { useForkLauncherEdges } from "./useLaunchedLanes";
 
 // Kept for the app session, so a remount never settles a lane twice at once.
@@ -86,8 +87,6 @@ function MarkedLane({
 }) {
   const thread = useQuietThreadShell(scopeThreadRef(mark.environmentId, mark.threadId));
   const { threadPlacementOverrides: placementOverrides } = useForkSettings();
-  const hold = () => (thread === null ? null : readAskHold(thread));
-  const askHold = useSyncExternalStore(threadAskCache.subscribe, hold, hold);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the marked lane on the server once its shell shows a clean finish, including a lane that finished while the app was closed
   useEffect(() => {
@@ -95,10 +94,16 @@ function MarkedLane({
       key: laneKey,
       mark,
       thread,
-      context: { placementOverrides, now: new Date().toISOString(), launcherEdges, askHold },
-      settle,
+      context: { placementOverrides, now: new Date().toISOString(), launcherEdges },
+      settle: async (ref, ownerKeys) => {
+        const hold = thread === null ? null : await readAskHold(thread);
+        if (hold === "asks") clearSettleWhenDoneFor(laneKey);
+        // The user may have taken the mark back during the read.
+        const marked = readSettleWhenDoneMarks()[laneKey] !== undefined;
+        return hold === null && marked ? settle(ref, ownerKeys) : { _tag: "Held" };
+      },
     });
-  }, [laneKey, mark, thread, placementOverrides, settle, launcherEdges, askHold]);
+  }, [laneKey, mark, thread, placementOverrides, settle, launcherEdges]);
 
   return null;
 }

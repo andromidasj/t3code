@@ -75,8 +75,6 @@ export interface ThreadAskCache {
    * saved and nothing moved since.
    */
   readonly knows: (key: string) => boolean;
-  /** Whether the thread is among those kept read. */
-  readonly lists: (key: string) => boolean;
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Reads the threads that moved since their last read, a few at a time. The snapshot holds only
@@ -240,7 +238,6 @@ export function createThreadAskCache(options: {
   return {
     snapshot: () => open,
     found: () => found,
-    lists: (key) => scope.has(key),
     knows: (key) => scope.has(key) && known.has(key),
     subscribe: (listener) => {
       listeners.add(listener);

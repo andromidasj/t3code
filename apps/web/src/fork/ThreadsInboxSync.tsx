@@ -6,11 +6,12 @@ import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useQuietThreadShells } from "~/state/entities";
 
 import { useForkSettings } from "./forkSettings";
+import { mayWorkForLauncher } from "./launchedLanes";
 import { canHoldAsk } from "./liveThreads.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import { resolveSpaceScope } from "./spacesView.logic";
-import { useReadThreadAsks } from "./threadAskStore";
+import { hasOpenAsks, useReadThreadAsks } from "./threadAskStore";
 import { threadsInboxSpaces } from "./threadsInboxMode";
 import { useSaveWorkflowWaits } from "./useSpaceWorkflows";
 import {
@@ -51,19 +52,22 @@ function ReadThreadAsks() {
   const launchers = sharedLauncherEdges(threads, senders);
   const workLaunchers = sharedWorkLaunchers(threads, senders);
   const { spaces, defaultSpaceId } = settings;
-  const scopes = threadsInboxSpaces(settings).map((space) =>
-    resolveSpaceScope({
-      state: { spaces, defaultSpaceId, activeSpaceId: space.id },
-      groups,
-      threads,
-      launcherEdges: settings.sidebarHierarchyEnabled ? launchers : NO_EDGES,
-      requestLaunchers: launchers,
-      unresolvedLanes,
-    }),
-  );
-  const inScope = (key: string | undefined) =>
-    key !== undefined &&
-    scopes.some(
+  const scopesBy = (launcherEdges: LauncherEdges, requestLaunchers: LauncherEdges) =>
+    threadsInboxSpaces(settings).map((space) =>
+      resolveSpaceScope({
+        state: { spaces, defaultSpaceId, activeSpaceId: space.id },
+        groups,
+        threads,
+        launcherEdges,
+        requestLaunchers,
+        unresolvedLanes,
+      }),
+    );
+  const scopes = scopesBy(settings.sidebarHierarchyEnabled ? launchers : NO_EDGES, launchers);
+  // Work of a listed thread counts wherever it is done, and so do the asks it leaves open.
+  const workScopes = scopesBy(workLaunchers, workLaunchers);
+  const isIn = (within: typeof scopes, key: string) =>
+    within.some(
       (scope) => scope === null || scope.threadKeys.has(key) || scope.requestThreadKeys.has(key),
     );
   const keys = threads
@@ -74,8 +78,8 @@ function ReadThreadAsks() {
         // A side chat's copy of the conversation asks nothing.
         thread.lineage.sideChat !== true &&
         (key === openKey || canHoldAsk(thread, now)) &&
-        // Work of a listed thread counts wherever it is done.
-        (inScope(key) || inScope(workLaunchers.get(key)))
+        (isIn(scopes, key) ||
+          ((mayWorkForLauncher(thread) || hasOpenAsks(key)) && isIn(workScopes, key)))
       );
     })
     .map(sidebarThreadKey)

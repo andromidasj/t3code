@@ -10,6 +10,7 @@ import { useConnectedEnvironmentIds } from "~/state/environments";
 import { environmentThreadShells } from "~/state/threads";
 
 import { onEnvironmentRemoved } from "./environmentRemoved";
+import { readForkSettings } from "./forkSettings";
 import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import {
@@ -30,6 +31,7 @@ import {
   type AskOutcome,
   type ThreadAsk,
 } from "./threadAsks.logic";
+import { threadsInboxSpaces } from "./threadsInboxMode";
 
 const READ_CONCURRENCY = 2;
 const RETRY_AFTER_MS = 5 * 60_000;
@@ -134,15 +136,29 @@ export const useOpenAsks = (): OpenAsksByThread =>
 export const useThreadReads = (): ThreadReads =>
   useSyncExternalStore(threadAskCache.subscribe, threadAskCache.found, threadAskCache.found);
 /**
- * What in its messages keeps a thread from being settled by itself: an open ask, or messages not
- * read since its last run. Null also for a thread of no Space whose threads are its inbox.
+ * What in its messages keeps a thread from being settled along with its parent, read now unless
+ * that was done since its last run: an open ask, or "unknown" when the read fails. Always null
+ * while no Space's threads are its inbox.
  */
-export function readAskHold(thread: EnvironmentThreadShell): "asks" | "unread" | null {
+export async function readAskHold(
+  thread: EnvironmentThreadShell,
+): Promise<"asks" | "unknown" | null> {
+  if (threadsInboxSpaces(readForkSettings()).length === 0) return null;
   const key = sidebarThreadKey(thread);
-  if (!threadAskCache.lists(key)) return null;
-  if (readOpenAsks().has(key)) return "asks";
-  return threadAskCache.found().get(key)?.state === threadState(thread) ? null : "unread";
+  const fresh = threadAskCache.found().get(key)?.state === threadState(thread);
+  try {
+    const asks = fresh
+      ? openAsks(threadAskCache.log(key) ?? [])
+      : await threadAskCache.readNow(scopeThreadRef(thread.environmentId, thread.id));
+    return asks.length > 0 ? "asks" : null;
+  } catch {
+    return "unknown";
+  }
 }
+
+/** Whether the thread's last read left an ask open, listed or not. */
+export const hasOpenAsks = (key: string): boolean =>
+  openAsks(threadAskCache.log(key) ?? []).length > 0;
 
 /** Whether useOpenAsks tells the thread's asks yet; after a load it doesn't at first. */
 export function useAsksKnown(key: string | null): boolean {

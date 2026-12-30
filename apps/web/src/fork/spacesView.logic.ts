@@ -144,7 +144,7 @@ export interface SpacesView<G extends SpacesGroup> {
 export interface SpaceThreadsInbox {
   /** Every thread that needs the user, whatever its Space. */
   readonly needs: ThreadNeeds;
-  /** Bots' lanes of this Space that need the user or are open, which its list otherwise leaves out. */
+  /** Lanes this Space's list otherwise leaves out, that need the user or are open. */
   readonly laneKeys: ReadonlySet<string>;
   /** Threads that wait for work of theirs that goes on by itself (waitsForItsWork). */
   readonly waitingKeys: ReadonlySet<string>;
@@ -251,19 +251,21 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   );
   const placements = threadsInboxPlacements(input.placementOverrides);
   const spaceIdsByThreadKey = new Map<string, ReadonlyArray<string>>();
+  const shownByWork = new Set<string>();
   for (const [key, thread] of lineage) {
     const idsBy = (launchers: LauncherEdges | undefined) =>
       threadSpaceIds(thread, lineage, projects.spaceByRefKey, launchers);
     const own = idsBy(input.launcherEdges);
-    // A bot's lane with a group has no launcher to nest under. Where its own Space reads no asks,
-    // its launcher's is the one that can show them.
+    // A lane the user grouped, pinned or wrote in has no launcher to nest under. Where its own
+    // Space reads no asks, its launcher's is the one that can show them.
     const byWork =
       inboxSpaceIds.size > 0 &&
-      isInboxLane(thread, placements) &&
+      (isInboxLane(thread, placements) || input.asks?.has(key) === true) &&
       !own.some((id) => inboxSpaceIds.has(id))
         ? idsBy(input.workLaunchers).filter((id) => inboxSpaceIds.has(id))
         : [];
     spaceIdsByThreadKey.set(key, [...own, ...byWork]);
+    if (byWork.length > 0) shownByWork.add(key);
   }
 
   const routeOwners =
@@ -327,7 +329,9 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
         : resolving
           ? []
           : (shownByRoot ?? own.filter((id) => inboxSpaceIds.has(id)));
-      if (lane && spaceIds.includes(shownSpace.id)) inboxLaneKeys.add(key);
+      if ((lane || shownByWork.has(key)) && spaceIds.includes(shownSpace.id)) {
+        inboxLaneKeys.add(key);
+      }
       if (need === null) continue;
       for (const id of spaceIds) inboxCounts.set(id, (inboxCounts.get(id) ?? 0) + 1);
     }

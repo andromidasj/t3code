@@ -162,9 +162,9 @@ describe("Space membership", () => {
 
   it("shows a grouped lane's ask in its launcher's Space when its own can't, and opens it there", () => {
     const parent = thread("parent", "chief");
-    const lane = { ...thread("lane", "repo", { bot: true }), group: { id: "g", name: "G" } };
+    const grouped = { ...thread("lane", "repo", { bot: true }), group: { id: "g", name: "G" } };
     const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
-    const shown = (ids: readonly string[]) => {
+    const shown = (ids: readonly string[], lane: Thread = grouped) => {
       const { shownSpace, stats, inbox } = buildSpacesView({
         state: state({
           spaces: state().spaces.map((entry) => ({
@@ -187,6 +187,13 @@ describe("Space membership", () => {
     expect(shown(["home"])).toEqual(["home", 1, true]);
     expect(shown(["home", "work"])).toEqual(["work", 0, true]);
     expect(shown([])).toEqual(["work", 0, undefined]);
+    // One of two questions answered, or pinned.
+    expect(shown(["home"], { ...grouped, latestUserAuthoredMessageAt: NOW })).toEqual([
+      "home",
+      1,
+      true,
+    ]);
+    expect(shown(["home"], { ...grouped, pinnedAt: NOW })).toEqual(["home", 1, true]);
   });
 
   it("keeps a thread hidden by hand elsewhere in the list where threads are the inbox", () => {
@@ -298,6 +305,8 @@ describe("Space membership", () => {
       expect(waits(ran(parent, { status: "interrupted" }), { runs })).toBe(false);
       expect(waits({ ...parent, hasPendingApprovals: true }, { runs })).toBe(false);
       expect(waits({ ...parent, pinnedAt: REPLIED }, { runs })).toBe(true);
+      expect(waits({ ...parent, pendingGuestMessageCount: 1 }, { runs })).toBe(false);
+      expect(waits({ ...parent, pendingSubagentRequest: "approval" }, { runs })).toBe(false);
       expect(waits({ ...parent, snoozedAt: REPLIED, snoozedUntil: LATER }, { runs })).toBe(false);
       const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
       expect(waits(parent, { runs, asks: new Map([[key(parent), [ask]]]) })).toBe(false);

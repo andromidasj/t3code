@@ -85,6 +85,10 @@ describe("thread ask cache", () => {
       expect(reloaded.knows(KEY)).toBe(true);
       expect(ids(reloaded)).toEqual(["mergeUndo"]);
     }
+    // One whose run went on since the save isn't known until it is read.
+    const midRun = open(chat, storage);
+    midRun.request([request("run-2", 1)], LISTED);
+    expect(midRun.knows(KEY)).toBe(false);
     // One that moved while the app was closed is read again.
     chat.say("assistant", "<!-- ask:mergeUndo closed -->");
     const later = open(chat, storage);

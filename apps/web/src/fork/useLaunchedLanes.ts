@@ -13,8 +13,8 @@ import { isLiveThread } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
 import { inboxThreadRequest } from "./inbox.logic";
 import {
+  isAgentLaunched,
   launcherLookupTargets,
-  mayWorkForLauncher,
   namesNoLauncher,
   resolveLauncherEdges,
   senderFromFirstItem,
@@ -129,10 +129,10 @@ export const sharedLauncherEdges = sharedResult(
     resolveLauncherEdges(threads, senders),
 );
 
-/** The same for every lane that may work for its launcher, one with a group or a pin too. */
+/** The same for every lane, those with a group, a pin or the user's own words too: whose work it is. */
 export const sharedWorkLaunchers = sharedResult(
   (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders): LauncherEdges =>
-    resolveLauncherEdges(threads, senders, mayWorkForLauncher),
+    resolveLauncherEdges(threads, senders, isAgentLaunched),
 );
 
 /**

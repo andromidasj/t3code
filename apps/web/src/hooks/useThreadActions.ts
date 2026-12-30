@@ -1111,11 +1111,16 @@ export function useThreadActions() {
     },
   ) => {
     const running = lanes.filter(settlesWhenDone);
-    const waiting = lanes.filter(
-      (lane) => isWaitingOnUser(lane) || (!running.includes(lane) && readAskHold(lane) !== null),
+    const holds = await Promise.all(
+      lanes.map(
+        async (lane) =>
+          isWaitingOnUser(lane) || (!running.includes(lane) && (await readAskHold(lane)) !== null),
+      ),
     );
+    const waiting = lanes.filter((_, index) => holds[index]);
     const marked = new Set(running.map(sidebarThreadKey));
     const cancelMarks = () => clearSettleWhenDone(marked);
+    if (options.isCurrent?.() === false) return;
     const outcomes = await Promise.all(
       lanes
         .filter((lane) => !waiting.includes(lane) && !marked.has(sidebarThreadKey(lane)))

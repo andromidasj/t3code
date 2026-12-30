@@ -14,9 +14,17 @@ import {
 } from "~/composerDraftStore";
 import { hasActiveVoiceInput } from "~/speech/voiceInputSession";
 
-import { askFilesItem, readAskFiles } from "./askFiles";
-import type { AskPanelRow } from "./askPanel.logic";
-import { askPanelKey, putAskDraft, readAskDraft, readAskWords, writeAsk } from "./askPanelStore";
+import { askFilesItem } from "./askFiles";
+import type { AskFileRevisions, AskPanelRow, AskPanelState } from "./askPanel.logic";
+import {
+  askDraftMark,
+  askPanelKey,
+  putAskDraft,
+  readAskDraft,
+  readAskDraftMark,
+  readAskWords,
+  writeAsk,
+} from "./askPanelStore";
 import { replyAttachmentsDraftId, saveReplyImages, splitPrompt } from "./inboxReply";
 import type { ThreadAsk } from "./threadAsks.logic";
 
@@ -30,8 +38,8 @@ const REFUSED = {
 interface Moved {
   readonly prompt: string;
   readonly files: ReadonlySet<string>;
-  /** The ask's words with the message in them; changed since, the two can't be told apart. */
-  readonly words: string;
+  /** The answer with the message in it; changed in any way since, it is the user's newer one. */
+  readonly mark: string;
   readonly before: ReturnType<typeof readAskDraft>;
 }
 
@@ -88,33 +96,33 @@ export function moveMessageToAsk(
   writeAsk(key, ask, words);
   void saveReplyImages(answer);
   useMovedStore.setState({
-    [nameOf(key, version)]: { prompt: draft.prompt, files, words, before },
+    [nameOf(key, version)]: {
+      prompt: draft.prompt,
+      files,
+      mark: readAskDraftMark(key, version),
+      before,
+    },
   });
   return null;
 }
 
-/** Whether the message moved to answer the ask is still there whole, so it can go back. */
-export function useMovedMessage(key: string, row: AskPanelRow | undefined): boolean {
+/** Whether the answer is still as moving the message into it left it, so that can go back. */
+export function useMovedMessage(
+  key: string,
+  row: AskPanelRow | undefined,
+  state: AskPanelState,
+  filesOf: AskFileRevisions,
+): boolean {
   const moved = useMovedStore((all) => (row ? all[nameOf(key, row.version)] : undefined));
-  return (
-    row !== undefined &&
-    moved !== undefined &&
-    row.writing &&
-    row.words === moved.words &&
-    isWhole(key, row, moved)
-  );
+  if (row === undefined || moved === undefined) return false;
+  return moved.mark === askDraftMark(state, row.version, filesOf(row.version));
 }
-
-const isWhole = (key: string, { version }: Pick<AskPanelRow, "version">, { files }: Moved) => {
-  const held = new Set(readAskFiles(key, version).map(({ id }) => id));
-  return [...files].every((id) => held.has(id));
-};
 
 /** Puts the moved message back in the box, behind anything written there since. */
 export function moveMessageBack(ref: ScopedThreadRef, version: string): string | null {
   const key = askPanelKey(ref);
   const moved = useMovedStore.getState()[nameOf(key, version)];
-  if (moved === undefined || !isWhole(key, { version }, moved)) return null;
+  if (moved?.mark !== readAskDraftMark(key, version)) return null;
   const answer = replyAttachmentsDraftId(askFilesItem(key, version));
   if (isTaking(ref) || isTaking(answer)) return REFUSED.adding;
   if (countDraftAttachments(ref) + moved.files.size > PROVIDER_SEND_TURN_MAX_ATTACHMENTS)

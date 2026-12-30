@@ -523,7 +523,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       className={cn(
         "relative isolate flex h-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none sm:h-8 [&_svg]:pointer-events-none",
         labelled
-          ? "min-w-9 shrink-0 whitespace-nowrap px-2.5 font-medium text-xs sm:min-w-8 @xl/composer-surface:px-3.5 @xl/composer-surface:text-sm"
+          ? "min-w-9 shrink-0 whitespace-nowrap px-2.5 font-medium text-xs sm:min-w-8 @max-[360px]/composer-surface:h-auto @max-[360px]/composer-surface:min-h-9 @max-[360px]/composer-surface:max-w-28 @max-[360px]/composer-surface:whitespace-normal @max-[360px]/composer-surface:rounded-2xl @max-[360px]/composer-surface:py-1 @xl/composer-surface:px-3.5 @xl/composer-surface:text-sm"
           : "w-9 hover:scale-105 disabled:hover:scale-100 sm:w-8",
         stageBackdropVariant
           ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"

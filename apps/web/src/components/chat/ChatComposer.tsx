@@ -2493,6 +2493,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const askSend = useAskSend(asks, {
     message: hasMessageToSend || voiceInputActive,
     command: isCommand(prompt),
+    running: phase === "running" || phase === "connecting",
   });
   const compactsBeforeSend =
     props.resumeCompactionTokens !== null && !props.keepFullHistory && !sendsAnswers;
@@ -3122,13 +3123,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         : forkAsksRef === null || isCommand(promptRef.current)
           ? null
           : readAskPress(forkAsksRef);
-    if (
-      options?.forkAskSendKey &&
-      askPress === null &&
-      forkAsksRef !== null &&
-      hasAskToAnswer(forkAsksRef) &&
-      !boxInUse(forkAsksRef)
-    ) {
+    // While the thread asks something this key is Send's alone, whatever else it does elsewhere.
+    const sendsForAsks =
+      options?.forkAskSendKey === true && forkAsksRef !== null && hasAskToAnswer(forkAsksRef);
+    if (sendsForAsks && askPress === null && !boxInUse(forkAsksRef)) {
       event?.preventDefault();
       goOnPastAsks();
       return true;
@@ -3262,6 +3260,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       options?.sendsQueuedMessage &&
       askPress === null &&
+      !sendsForAsks &&
       !activePendingProgress &&
       !isEditingQueuedMessage &&
       onSteerNextQueuedMessage()
@@ -3271,6 +3270,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       options?.fromShortcut &&
       askPress === null &&
+      !sendsForAsks &&
       // Send-and-next shares Mod+Shift+Enter with the queue shortcut when sending needs a modifier,
       // and migrated non-Mac configs keep composer Mod+Enter after prepended Ctrl+Enter.
       ((submissionIntent === "next" &&
@@ -5695,7 +5695,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canInterrupt={canInterrupt}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}
-                    canSteer={canSteer}
+                    canSteer={canSteer && !sendsAnswers}
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     stopShortcutLabel={stopShortcutLabel}
                     voiceInputActive={voiceInputActive}

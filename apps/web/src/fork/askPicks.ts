@@ -6,6 +6,7 @@ import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import { composerTargetKey } from "~/composerDraftStore";
 
 import { askFilesItem, readAskFiles } from "./askFiles";
+import { hasUnsureNote } from "./askNotes";
 import {
   askPanelKey,
   noteSentAsks,
@@ -31,6 +32,7 @@ const BLOCKED = {
   ),
   edited: msg("Your answers changed after you pressed send, so nothing was sent. Send again."),
   held: msg("Your answers weren't sent. Send again in a moment."),
+  unsure: msg("Still checking whether your last message arrived, so nothing was sent."),
 };
 
 type SendableAttachment = Extract<
@@ -51,8 +53,8 @@ export interface AskPicksSend {
    * panel says why not. Notes that they do, so an app that reloads meanwhile knows.
    */
   readonly check: (messageId: string) => Promise<boolean>;
-  /** Whether they reached the conversation although their send failed. */
-  readonly landed: (messageId: string) => Promise<boolean>;
+  /** Whether they reached the conversation although their send failed; null when unread. */
+  readonly landed: (messageId: string) => Promise<boolean | null>;
   readonly sent: (messageId: string) => void;
   /** Why the message didn't go out, shown beside the answers. */
   readonly fail: (reason: string) => void;
@@ -90,6 +92,11 @@ export function takeAskPicks(ref: ScopedThreadRef, press: string): AskPicksSend 
   const key = askPanelKey(ref);
   if (readAskPress(ref) !== press) {
     setAskProblem(key, BLOCKED.edited);
+    return null;
+  }
+  // Sent again on their own, they could arrive without the message they went out with.
+  if (hasUnsureNote(ref)) {
+    setAskProblem(key, BLOCKED.unsure);
     return null;
   }
   const answers = readAnswers(ref);

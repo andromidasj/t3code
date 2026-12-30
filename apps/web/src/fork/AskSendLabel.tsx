@@ -6,7 +6,10 @@ import { askSendPlan, type AskPanelModel } from "./askPanel.logic";
  * What the message box's Send takes while the thread asks something, in the words of its button,
  * and what it leaves; null for a thread that asks nothing.
  */
-export function useAskSend(model: AskPanelModel, box: Parameters<typeof askSendPlan>[1]) {
+export function useAskSend(
+  model: AskPanelModel,
+  box: Parameters<typeof askSendPlan>[1] & { readonly running: boolean },
+) {
   const gt = useGT();
   if (model.rows.length === 0) return null;
   const { answers: count, message, staysOpen, alone } = askSendPlan(model, box);
@@ -18,11 +21,17 @@ export function useAskSend(model: AskPanelModel, box: Parameters<typeof askSendP
       : message
         ? gt`${plural({ count }, { one: part`Send answer + message`, other: part`Send ${{ count }} answers + message` })}`
         : gt`${plural({ count }, { one: part`Send answer`, other: part`Send ${{ count }} answers` })}`;
+  const stays = staysOpen > 0 && (count > 0 || message);
+  // A plain message may steer the bot, so what goes behind its turn says so first.
   const note = alone
     ? gt`A command goes alone. Your answers wait.`
-    : staysOpen > 0 && (count > 0 || message)
-      ? gt`${plural({ count: staysOpen }, { one: part`${{ count: staysOpen }} question stays open`, other: part`${{ count: staysOpen }} questions stay open` })}`
-      : null;
+    : box.running && count > 0
+      ? stays
+        ? gt`${plural({ count: staysOpen }, { one: part`Waits its turn · ${{ count: staysOpen }} stays open`, other: part`Waits its turn · ${{ count: staysOpen }} stay open` })}`
+        : gt`Waits its turn`
+      : stays
+        ? gt`${plural({ count: staysOpen }, { one: part`${{ count: staysOpen }} question stays open`, other: part`${{ count: staysOpen }} questions stay open` })}`
+        : null;
   return { label, note };
 }
 
@@ -47,7 +56,7 @@ export function AskSendNote({ note }: Pick<AskSend, "note">) {
 /** What Send's button reads. */
 export function AskSendLabel({ label, note }: AskSend) {
   return (
-    <span className="flex flex-col items-center leading-tight">
+    <span className="flex flex-col items-center text-center leading-tight">
       {label}
       {note === null ? null : (
         <span className="font-normal text-2xs leading-none @xl/composer-surface:hidden">

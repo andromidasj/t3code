@@ -2,6 +2,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-react";
 import { create } from "zustand";
 
+import { usePreparingComposerImageStore } from "~/components/chat/preparingComposerImages";
+import { useComposerDraftStore } from "~/composerDraftStore";
+
 import {
   askAfter,
   askDrafts,
@@ -59,6 +62,8 @@ interface SavedDraft {
   readonly words: AskWords | undefined;
   readonly tried: AskTry | undefined;
   readonly writing: boolean;
+  /** Left for later: none of it is an answer until the user says so. */
+  readonly skipped: boolean;
 }
 
 const draftOf = (state: AskPanelState | undefined, version: string): SavedDraft => ({
@@ -66,16 +71,23 @@ const draftOf = (state: AskPanelState | undefined, version: string): SavedDraft 
   words: state?.words[version],
   tried: state?.tried[version],
   writing: state?.writing.has(version) === true,
+  skipped: state?.skipped.has(version) === true,
 });
+
+/** The ids of the files each draft was last saved with, to miss one that a reload loses. */
+const savedFiles = new Map<string, string>();
+const fileIds = (key: string, version: string) => readAskFiles(key, version).map(({ id }) => id);
 
 /** Each ask apart, so a window that has another one open writes over nothing of this. */
 function save(key: string, version: string, draft: SavedDraft): void {
   const name = `${SAVED_PREFIX}${key}\n${version}`;
+  const files = fileIds(key, version);
+  savedFiles.set(name, files.join());
   try {
     // Gone first: where the new one has no room, what it replaced must not come back as the answer.
     localStorage.removeItem(name);
     if (draft.pick !== undefined || draft.words !== undefined) {
-      localStorage.setItem(name, JSON.stringify(draft));
+      localStorage.setItem(name, JSON.stringify({ ...draft, files }));
     }
   } catch {
     // Blocked or full storage: it lasts until the app closes.
@@ -89,20 +101,25 @@ function readSaved(): Readonly<Record<string, AskPanelState>> {
     if (name?.startsWith(SAVED_PREFIX) !== true) continue;
     const [key = "", ...rest] = name.slice(SAVED_PREFIX.length).split("\n");
     const version = rest.join("\n");
-    const { pick, words, tried, writing } = JSON.parse(
+    const { pick, words, tried, writing, skipped, files } = JSON.parse(
       localStorage.getItem(name) ?? "{}",
-    ) as Partial<SavedDraft>;
+    ) as Partial<SavedDraft & { readonly files: readonly string[] }>;
     const state = states[key] ?? NEW_ASK_PANEL;
-    const files = readAskFiles(key, version).map(({ id }) => id);
-    // One settled on with a file that wasn't kept is the user's to look at again.
-    const whole = pick?.files?.every((id) => files.includes(id)) !== false;
+    // Words whose file wasn't kept answer nothing until the user has looked at them again.
+    const held = fileIds(key, version);
+    const inWords = writing === true || pick?.choice === null;
+    const lost = inWords && files?.every((id) => held.includes(id)) === false;
+    const waits = skipped === true || lost;
+    savedFiles.set(name, (files ?? held).join());
     states[key] = {
       ...state,
-      picks: pick !== undefined && whole ? { ...state.picks, [version]: pick } : state.picks,
+      picks: pick === undefined || waits ? state.picks : { ...state.picks, [version]: pick },
       words: words === undefined ? state.words : { ...state.words, [version]: words },
       tried: tried === undefined ? state.tried : { ...state.tried, [version]: tried },
-      writing: writing === true ? new Set(state.writing).add(version) : state.writing,
-      problem: whole ? state.problem : FILE_LOST,
+      writing: inWords ? new Set(state.writing).add(version) : state.writing,
+      skipped: waits ? new Set(state.skipped).add(version) : state.skipped,
+      opened: lost ? version : state.opened,
+      problem: lost ? FILE_LOST : state.problem,
     };
   }
   return states;
@@ -143,13 +160,30 @@ useAskPanelStore.subscribe((all, before) => {
         draft.pick !== old.pick ||
         draft.words !== old.words ||
         draft.tried !== old.tried ||
-        draft.writing !== old.writing
+        draft.writing !== old.writing ||
+        draft.skipped !== old.skipped
       ) {
         save(key, version, draft);
       }
     }
   }
 });
+
+/** A file comes or goes in a store of its own, and later than the words beside it. */
+function saveFileChanges(): void {
+  for (const [key, state] of Object.entries(useAskPanelStore.getState())) {
+    for (const version of askDrafts(state)) {
+      const saved = savedFiles.get(`${SAVED_PREFIX}${key}\n${version}`);
+      if (saved !== undefined && saved !== fileIds(key, version).join()) {
+        save(key, version, draftOf(state, version));
+      }
+    }
+  }
+}
+useComposerDraftStore.subscribe((next, previous) => {
+  if (next.draftsByThreadKey !== previous.draftsByThreadKey) saveFileChanges();
+});
+usePreparingComposerImageStore.subscribe(saveFileChanges);
 
 onEnvironmentRemoved((environmentId) => {
   const removed = Object.entries(useAskPanelStore.getState()).filter(([key]) =>
@@ -179,6 +213,21 @@ export const readAskWords = (key: string, version: string): string =>
 /** What the panel keeps to answer one ask. */
 export const readAskDraft = (key: string, version: string): SavedDraft =>
   draftOf(read(key), version);
+
+/** An ask's answer as it stands, to tell whether anything about it changed since. */
+export const askDraftMark = (
+  state: AskPanelState,
+  version: string,
+  revisions: readonly string[],
+): string => {
+  const { pick, words, writing, skipped } = draftOf(state, version);
+  // Going on to the next ask settles on the words without changing them.
+  const choice = pick?.choice === null ? undefined : pick?.answer;
+  return JSON.stringify([choice, words?.text, writing, skipped, revisions]);
+};
+
+export const readAskDraftMark = (key: string, version: string): string =>
+  askDraftMark(read(key), version, fileRevisions(key)(version));
 
 const patch = (key: string, change: Partial<AskPanelState>) =>
   useAskPanelStore.setState((all) => ({
@@ -253,14 +302,16 @@ function goOn(
 export const openAsk = (key: string, version: string): void =>
   patch(key, { opened: version, folded: false });
 
-/** Folds the panel, or opens it: asks all left for later are then there to answer again. */
-export const foldAsks = (key: string, asks: readonly ThreadAsk[], folded: boolean): void =>
-  patch(
-    key,
-    !folded && readAskPanel(key, asks).allSkipped
-      ? { folded, skipped: new Set(), opened: null }
-      : { folded },
-  );
+/**
+ * Folds the panel, or opens it. Looking at asks left for later answers none: what was written for
+ * them stays out of a send until the user picks, writes or accepts it.
+ */
+export function foldAsks(key: string, asks: readonly ThreadAsk[], folded: boolean): void {
+  const { allSkipped, rows, current } = readAskPanel(key, asks);
+  const opened = folded ? null : (rows[current]?.version ?? null);
+  // It folds by itself with nothing opened, and so opens by itself for one asked later.
+  patch(key, allSkipped ? { folded: false, opened } : { folded });
+}
 
 /** Keeps the answer to `ask` and opens the next one left. Returns the panel as it then is. */
 export function pickAsk(
@@ -271,24 +322,24 @@ export function pickAsk(
 ): AskPanelModel {
   const state = read(key);
   const version = askVersion(ask);
-  const files = choice === null ? { files: readAskFiles(key, version).map(({ id }) => id) } : {};
   return goOn(key, asks, version, {
     ...state,
-    picks: { ...state.picks, [version]: { answer, choice, question: ask.question, ...files } },
+    picks: { ...state.picks, [version]: { answer, choice, question: ask.question } },
     writing:
       choice === null ? new Set(state.writing).add(version) : without(state.writing, version),
     skipped: without(state.skipped, version),
   });
 }
 
-/** Opens the field for words of `ask`, with any written before. */
-export function openWords(key: string, ask: ThreadAsk): void {
+/** Opens the field for words of `ask`, with any written before; `adding` a file to them, too. */
+export function openWords(key: string, ask: ThreadAsk, adding = false): void {
   const state = read(key);
   const version = askVersion(ask);
   const words = state.words[version] ?? { text: "", question: ask.question };
   patch(key, {
     words: { ...state.words, [version]: words },
     writing: new Set(state.writing).add(version),
+    skipped: adding ? without(state.skipped, version) : state.skipped,
     opened: version,
   });
 }
@@ -318,13 +369,14 @@ export function writeAsk(key: string, ask: ThreadAsk, text: string): void {
 
 /** Puts back what readAskDraft read. */
 export function putAskDraft(key: string, version: string, draft: SavedDraft): void {
-  const { picks, words, writing } = read(key);
+  const { picks, words, writing, skipped } = read(key);
   const put = <T>(record: Readonly<Record<string, T>>, value: T | undefined) =>
     value === undefined ? omit(record, [version]) : { ...record, [version]: value };
   patch(key, {
     picks: put(picks, draft.pick),
     words: put(words, draft.words),
     writing: draft.writing ? new Set(writing).add(version) : without(writing, version),
+    skipped: draft.skipped ? new Set(skipped).add(version) : without(skipped, version),
     opened: version,
   });
 }
@@ -359,8 +411,9 @@ export function skipAsk(key: string, asks: readonly ThreadAsk[], version: string
     skipped: new Set(state.skipped).add(version),
   });
   // Folded now, so one asked later is the one it opens on.
-  if (next.allSkipped) patch(key, { opened: null });
-  return next;
+  if (!next.allSkipped) return next;
+  patch(key, { opened: null });
+  return readAskPanel(key, asks);
 }
 
 /**

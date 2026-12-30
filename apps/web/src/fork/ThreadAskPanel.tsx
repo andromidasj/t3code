@@ -22,7 +22,8 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { askExplainPrompt } from "./askChat.logic";
 import { boxInUse, moveMessageBack, moveMessageToAsk, useMovedMessage } from "./askFromMessage";
-import { AskPanelView, SendingAnswers, UnsentAnswers } from "./AskPanelView";
+import { discardNote, putNoteInBox, useWaitingNotes } from "./askNotes";
+import { AskPanelView, SendingAnswers, UnsentAnswers, WaitingMessages } from "./AskPanelView";
 import { hasWritten, unsentPicks, type AskPanelRow } from "./askPanel.logic";
 import {
   closeWords,
@@ -79,7 +80,8 @@ export function ThreadAskPanel(props: {
   const ownerDocument = useOwnerWindow().document;
   const navigate = useNavigate();
   const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef), filesOf);
-  const folded = state.folded || blocked || model.allSkipped;
+  const waiting = useWaitingNotes(key, sending !== undefined);
+  const folded = state.folded || blocked || model.rests;
   const panelRef = useRef<HTMLDivElement>(null);
   const listens = asks.length > 0 && !blocked && !backgroundThread;
 
@@ -91,7 +93,7 @@ export function ThreadAskPanel(props: {
     if (asks.length === 1 && !boxInUse(threadRef)) props.onSend(true);
   });
   const current = model.rows[model.current];
-  const hasMoved = useMovedMessage(key, current);
+  const hasMoved = useMovedMessage(key, current, state, filesOf);
   const choices = current?.ask.choices.length ?? 0;
   // The one after the choices answers in words.
   const digits =
@@ -149,6 +151,14 @@ export function ThreadAskPanel(props: {
   const notes = (
     <>
       {unsentAnswers}
+      {waiting.length === 0 ? null : (
+        <WaitingMessages
+          notes={waiting}
+          boxInUse={hasMessage}
+          onPutInBox={({ messageId }) => void putNoteInBox(threadRef, messageId)}
+          onDiscard={({ messageId }) => discardNote(threadRef, messageId)}
+        />
+      )}
       {open.length === asks.length ? null : <SendingAnswers count={open.length - asks.length} />}
     </>
   );
@@ -176,7 +186,7 @@ export function ThreadAskPanel(props: {
         onOpen={(version) => openAsk(key, version)}
         onChoose={choose}
         onProblem={(problem) => setAskProblem(key, problem)}
-        onOpenWords={(row) => openWords(key, row.ask)}
+        onOpenWords={(row, adding) => openWords(key, row.ask, adding)}
         onCloseWords={(row) => closeWords(key, row.version)}
         onWords={(row, text) => writeAsk(key, row.ask, text)}
         onWordsDone={(row) => {

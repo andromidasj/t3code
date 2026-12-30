@@ -29,6 +29,7 @@ import {
   type AskPanelRow,
   type UnsentPick,
 } from "./askPanel.logic";
+import type { WaitingNote } from "./askNotes";
 import { AskWordsField } from "./AskWordsField";
 import { MAX_CHOICE_DIGIT } from "./chatKeys";
 import { choiceRowClass } from "./choiceRow";
@@ -55,7 +56,8 @@ export interface AskPanelViewProps {
   readonly onFold: (folded: boolean) => void;
   readonly onOpen: (version: string) => void;
   readonly onChoose: (row: AskPanelRow, choice: number) => void;
-  readonly onOpenWords: (row: AskPanelRow) => void;
+  /** `adding` a file to them, which is part of the answer as a word is. */
+  readonly onOpenWords: (row: AskPanelRow, adding?: boolean) => void;
   /** Back to the choices. */
   readonly onCloseWords: (row: AskPanelRow) => void;
   readonly onWords: (row: AskPanelRow, text: string) => void;
@@ -83,7 +85,7 @@ export function AskPanelView(props: AskPanelViewProps) {
   const many = model.rows.length > 1;
   const shown = model.rows[model.current];
   if (shown === undefined) return null;
-  const position = model.allSkipped
+  const position = model.rests
     ? many
       ? gt`${{ count: model.rows.length }} questions for later`
       : gt`For later`
@@ -100,6 +102,12 @@ export function AskPanelView(props: AskPanelViewProps) {
       <ChevronDownIcon className={cn("size-3.5", folded && "rotate-180")} />
     </Button>
   );
+  const problem =
+    props.problem === null ? null : (
+      <p role="alert" className="px-3 pb-2 text-destructive-foreground">
+        {props.problem}
+      </p>
+    );
   if (folded) {
     return (
       <ComposerBanner.Attachment>
@@ -110,7 +118,7 @@ export function AskPanelView(props: AskPanelViewProps) {
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => props.onFold(false)}
             >
-              {many || model.allSkipped ? (
+              {many || model.rests ? (
                 <span className="shrink-0 text-muted-foreground tabular-nums">{position}</span>
               ) : null}
               <span
@@ -122,6 +130,7 @@ export function AskPanelView(props: AskPanelViewProps) {
             </button>
             {fold}
           </div>
+          {problem}
         </ComposerBanner.Root>
       </ComposerBanner.Attachment>
     );
@@ -162,11 +171,7 @@ export function AskPanelView(props: AskPanelViewProps) {
             ) : null}
           </div>
         </ComposerBanner.Scroll>
-        {props.problem === null ? null : (
-          <p role="alert" className="px-3 pb-2 text-destructive-foreground">
-            {props.problem}
-          </p>
-        )}
+        {problem}
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );
@@ -385,7 +390,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
                 : null
           }
           onWords={(text) => props.onWords(row, text)}
-          onAttach={() => props.onOpenWords(row)}
+          onAttach={() => props.onOpenWords(row, true)}
           onDone={() => props.onWordsDone(row)}
           onEnter={() => (goesOn || skipped ? props.onWordsDone(row) : props.onSend(false))}
           onSendKey={() => props.onSend(true)}
@@ -465,6 +470,71 @@ export function SendingAnswers({ count }: { readonly count: number }) {
             </span>
           </ComposerBanner.Content>
         </ComposerBanner.Row>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
+  );
+}
+
+/**
+ * The message that went out with answers and isn't in the conversation: back, but with something
+ * else in the box now, or not known yet to have arrived.
+ */
+export function WaitingMessages(props: {
+  readonly notes: readonly WaitingNote[];
+  readonly boxInUse: boolean;
+  readonly onPutInBox: (note: WaitingNote) => void;
+  readonly onDiscard: (note: WaitingNote) => void;
+}) {
+  const gt = useGT();
+  const fileCount = useFileCountLabel();
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root data-testid="ask-message-waiting" variant="warning">
+        {props.notes.map((note) => (
+          <ComposerBanner.Row key={note.messageId}>
+            <ComposerBanner.Content>
+              <span className="min-w-0 flex-1 py-1 wrap-anywhere">
+                <span className="block text-muted-foreground">
+                  {!note.back
+                    ? gt`Checking whether this message arrived`
+                    : props.boxInUse
+                      ? gt`This message wasn't sent. Empty the box to put it back.`
+                      : gt`This message wasn't sent.`}
+                </span>
+                <span className="line-clamp-3 text-foreground" dir={textDirection(note.text)}>
+                  {[note.text, note.files > 0 ? fileCount(note.files) : ""]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </span>
+            </ComposerBanner.Content>
+            <ComposerBanner.Actions>
+              {note.text === "" ? null : <MessageCopyButton text={note.text} />}
+              {note.back ? (
+                <>
+                  <Button
+                    data-acts
+                    size="xs"
+                    variant="outline"
+                    disabled={props.boxInUse}
+                    onClick={() => props.onPutInBox(note)}
+                  >
+                    {gt`Put it in the box`}
+                  </Button>
+                  <Button
+                    data-acts
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Discard message`}
+                    onClick={() => props.onDiscard(note)}
+                  >
+                    <XIcon />
+                  </Button>
+                </>
+              ) : null}
+            </ComposerBanner.Actions>
+          </ComposerBanner.Row>
+        ))}
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );

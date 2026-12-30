@@ -129,7 +129,7 @@ import { useMultipleModelSend } from "./useMultipleModelSend";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
 import { checkActingPress } from "~/fork/pressOnce";
 import { boxInUse } from "~/fork/askFromMessage";
-import { keepAskNote } from "~/fork/askNotes";
+import { giveNoteBack, setNoteAside } from "~/fork/askNotes";
 import { takeAskPicks, type AskPicksSend } from "~/fork/askPicks";
 import { startCheckedTurn } from "~/fork/checkedTurn";
 import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
@@ -1753,10 +1753,15 @@ export function useComposerSend(input: ComposerSendInput) {
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
     const messageSent = Promise.withResolvers<void>();
+    const forkSentRef = scopeThreadRef(environmentId, threadIdForSend);
     if (hasSendableContent) {
-      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
+      // Fork: beside answers the draft is set aside whole, saved until its bot has read it.
+      if (askPicks) setNoteAside(forkSentRef, messageIdForSend, sendSnapshot.draftText);
+      else clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
       writeToEditor("");
     }
+    // Fork: the answers may have arrived all the same, which only their conversation can tell.
+    let forkUnsure = false;
 
     const title = deriveComposerSendTitle(sendSnapshot, m);
     const threadCreateModelSelection = createModelSelection(
@@ -1974,23 +1979,16 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       const startResult = await startPromise;
       refused = askPicks !== null && startResult._tag === "Success" && startResult.value === false;
-      if (
-        startResult._tag === "Failure" &&
-        !(askPicks && (await askPicks.landed(messageIdForSend)))
-      ) {
+      const landed =
+        startResult._tag === "Failure" && askPicks !== null
+          ? await askPicks.landed(messageIdForSend)
+          : false;
+      if (startResult._tag === "Failure" && landed !== true) {
         failure = startResult;
+        forkUnsure = landed === null;
       } else if (!refused) {
         turnStartSucceeded = true;
-        if (askPicks) {
-          askPicks.sent(messageIdForSend);
-          if (hasSendableContent) {
-            keepAskNote(
-              scopeThreadRef(environmentId, threadIdForSend),
-              messageIdForSend,
-              sendSnapshot,
-            );
-          }
-        }
+        askPicks?.sent(messageIdForSend);
         // Fork: an Inbox answer's receipt keeps its message, which Show in thread opens.
         forkBoardAnswer?.onSent({
           environmentId,
@@ -2085,8 +2083,24 @@ export function useComposerSend(input: ComposerSendInput) {
       optimisticBlobPreviews.release(optimisticMessage);
       if (askPicks && !hasSendableContent) {
         // Fork: the box was never emptied, and the answers show in their panel again.
+      } else if (askPicks) {
+        // Fork: back in the box if that is still empty, else beside the answers.
+        const back = !forkUnsure && giveNoteBack(forkSentRef, messageIdForSend);
+        const restored = useComposerDraftStore.getState().getComposerDraft(forkSentRef);
+        const cursor = collapseExpandedComposerCursor(
+          sendSnapshot.draftText,
+          sendSnapshot.draftText.length,
+        );
+        if (
+          back &&
+          restored !== null &&
+          writeToEditor(restored.prompt, { cursor, detectTrigger: true })
+        ) {
+          composerImagesRef.current = [...restored.images];
+          composerFilesRef.current = [...restored.files];
+          composerTerminalContextsRef.current = [...restored.terminalContexts];
+        }
       } else if (
-        !askPicks &&
         failure !== null &&
         composerDraftHasUserContent(
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -2198,30 +2212,26 @@ export function useComposerSend(input: ComposerSendInput) {
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
         if (wasFollowUpDraft) markFollowUpDraft(composerDraftTarget);
-        // Fork: beside answers it comes back behind anything typed since.
-        const restored = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
-        const restoredText = askPicks ? (restored?.prompt ?? "") : sendSnapshot.draftText;
-        const cursor = collapseExpandedComposerCursor(restoredText, restoredText.length);
-        if (writeToEditor(restoredText, { cursor, detectTrigger: true })) {
-          composerImagesRef.current = askPicks
-            ? [...(restored?.images ?? [])]
-            : retryComposerImages;
-          composerFilesRef.current = askPicks
-            ? [...(restored?.files ?? [])]
-            : composerFilesSnapshot;
-          composerTerminalContextsRef.current = askPicks
-            ? [...(restored?.terminalContexts ?? [])]
-            : composerTerminalContextsSnapshot;
+        const cursor = collapseExpandedComposerCursor(
+          sendSnapshot.draftText,
+          sendSnapshot.draftText.length,
+        );
+        if (writeToEditor(sendSnapshot.draftText, { cursor, detectTrigger: true })) {
+          composerImagesRef.current = retryComposerImages;
+          composerFilesRef.current = composerFilesSnapshot;
+          composerTerminalContextsRef.current = composerTerminalContextsSnapshot;
         }
       }
       if (askPicks) {
         if (failure !== null) {
           askPicks.fail(
-            isAtomCommandInterrupted(failure)
+            forkUnsure || isAtomCommandInterrupted(failure)
               ? m(
-                  msg(
-                    "The connection dropped, so your answer may not have arrived. Try again: it won't go out twice.",
-                  ),
+                  forkUnsure
+                    ? msg(
+                        "The connection dropped, so this may not have arrived. Sending again checks that first.",
+                      )
+                    : msg("The connection dropped before this went out. Send again."),
                 )
               : (thrownErrorMessage(squashAtomCommandFailure(failure), m) ??
                   m(msg("The answer couldn't be sent. Try again."))),

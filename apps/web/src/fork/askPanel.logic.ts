@@ -8,8 +8,6 @@ export interface AskPick {
   readonly choice: number | null;
   /** The question it answers, to name it once that is no longer open. */
   readonly question: string;
-  /** The ids of the files that were beside it as it was settled on, for one in words. */
-  readonly files?: readonly string[];
 }
 
 /** What the user writes to answer in words, an answer while its field is open. */
@@ -95,8 +93,10 @@ export interface AskPanelModel {
   >;
   /** How many still want an answer or a skip. */
   readonly left: number;
-  /** Every ask was left for later, which folds the panel until one is asked or it is opened. */
+  /** Every ask was left for later. */
   readonly allSkipped: boolean;
+  /** So the panel folds, until one is asked or the user opens one to look at it. */
+  readonly rests: boolean;
 }
 
 export function askPanelModel(
@@ -127,6 +127,7 @@ export function askPanelModel(
   });
   const opened = rows.findIndex((row) => row.version === state.opened);
   const firstLeft = rows.findIndex((row) => row.state === "left");
+  const allSkipped = rows.length > 0 && rows.every((row) => row.state === "skipped");
   return {
     rows,
     current: opened >= 0 ? opened : Math.max(firstLeft, 0),
@@ -136,7 +137,8 @@ export function askPanelModel(
       return [{ ask, answer: chosen ? pick.answer : words, inWords: !chosen }];
     }),
     left: rows.filter((row) => row.state === "left").length,
-    allSkipped: rows.length > 0 && rows.every((row) => row.state === "skipped"),
+    allSkipped,
+    rests: allSkipped && opened < 0,
   };
 }
 
@@ -172,8 +174,14 @@ export function panelFolded(
   outcomes: ReadonlyMap<string, AskOutcome>,
 ): boolean {
   if (state === undefined) return false;
-  const open = [...outcomes].filter(([, outcome]) => outcome.state === "open");
-  return state.folded || (open.length > 0 && open.every(([version]) => state.skipped.has(version)));
+  const open = [...outcomes].flatMap(([version, { state: now }]) =>
+    now === "open" ? version : [],
+  );
+  return (
+    state.folded ||
+    (open.length > 0 &&
+      open.every((version) => state.skipped.has(version) && version !== state.opened))
+  );
 }
 
 /** The asks, as asked, that hold a pick or anything written, in an open field or a closed one. */

@@ -60,10 +60,9 @@ async function load(log: readonly AskLogEntry[], listed = true) {
   const { replyAttachmentsDraftId } = await import("./inboxReply");
   const { readAsksToAnswer, threadAskCache } = await import("./threadAskStore");
   const { moveMessageBack, moveMessageToAsk } = await import("./askFromMessage");
-  const { keepAskNote, settleAskNotes } = await import("./askNotes");
+  const { hasUnsureNote, putNoteInBox, setNoteAside, settleAskNotes } = await import("./askNotes");
   const { readAskPress, takeAskPicks } = await import("./askPicks");
   const { createThreadAskCache } = await import("./threadAskCache");
-  const { snapshotComposerSend } = await import("~/components/ChatView.logic");
   if (listed) threadAskCache.request([], new Set([KEY]));
   const asks = readAsksToAnswer(KEY);
   const version = "ship\nm1";
@@ -96,21 +95,26 @@ async function load(log: readonly AskLogEntry[], listed = true) {
     },
     /** The box goes out with the answers as `m2`; `log` is what the conversation says next. */
     sendNote: () => {
-      const draft = useComposerDraftStore.getState().getComposerDraft(REF)!;
-      const { prompt, terminalContexts } = draft;
-      const sent = { ...draft, prompt, terminalContexts, sendableTerminalContexts: [] };
-      keepAskNote(REF, "m2", snapshotComposerSend(sent));
-      useComposerDraftStore.getState().clearComposerContent(REF);
+      setNoteAside(REF, "m2", useComposerDraftStore.getState().getComposerDraft(REF)!.prompt);
     },
-    settle: async (...reads: ReadonlyArray<readonly AskLogEntry[]>) => {
-      let read: readonly AskLogEntry[] = [];
+    /** Every message set aside, as the store keeps it. */
+    aside: () =>
+      Object.entries(useComposerDraftStore.getState().draftsByThreadKey).flatMap(([name, draft]) =>
+        name.includes("ask-note") ? [draft] : [],
+      ),
+    unsure: () => hasUnsureNote(REF),
+    putInBox: () => putNoteInBox(REF, "m2"),
+    drafts: useComposerDraftStore,
+    /** What the conversation says next, one read after another; null is one that fails. */
+    settle: async (...reads: ReadonlyArray<readonly AskLogEntry[] | null>) => {
+      let read: readonly AskLogEntry[] | null = [];
       const cache = createThreadAskCache({
-        read: async () => read,
+        read: async () => read ?? Promise.reject(new Error("offline")),
         concurrency: 1,
         retryAfterMs: 1_000,
       });
       for (read of reads) {
-        await cache.readNow(REF);
+        await cache.readNow(REF).catch(() => undefined);
         settleAskNotes(cache);
         await vi.advanceTimersByTimeAsync(1);
       }
@@ -215,8 +219,45 @@ it("says so where a file beside words settled on wasn't kept", async () => {
   expect(app.panel()).toMatchObject({ state: "picked", files: 1 });
   localStorage.removeItem("t3code:composer-drafts:v1");
   const again = await load(ASKED);
-  expect(again.panel()).toMatchObject({ files: 0, words: "Use this chart" });
+  // The words alone answer nothing until the user has looked at them, however often it reloads.
+  const waits = { files: 0, words: "Use this chart", state: "skipped" };
+  expect(again.panel()).toMatchObject(waits);
+  expect(again.readAskPanel(KEY, [again.ship])).toMatchObject({ answers: [], rests: false });
   expect(again.useAskPanelStore.getState()[KEY]?.problem).toContain("wasn't kept");
+  again.write("Something else");
+  const later = await load(ASKED);
+  expect(later.panel()).toMatchObject(waits);
+  later.pickAsk(KEY, [later.ship], later.ship, { answer: "Use this chart", choice: null });
+  expect(later.panel()).toMatchObject({ state: "picked" });
+});
+
+it("misses a file that joined after the words, too", async () => {
+  const app = await load(ASKED);
+  app.writeAsk(KEY, app.ship, "Use this chart");
+  app.attach();
+  localStorage.removeItem("t3code:composer-drafts:v1");
+  expect((await load(ASKED)).panel()).toMatchObject({ state: "skipped", files: 0 });
+});
+
+it("keeps words left for later out of a send while the user only looks", async () => {
+  const both = [entry("m1", `${ask("Ship it?")}\n${ask("Rename it?", "name")}`)];
+  const [ship, name] = openAsks(both);
+  const asks = [ship!, name!];
+  const app = await load(both);
+  const answers = () => app.readAskPanel(KEY, asks).answers.length;
+  app.skipAsk(KEY, asks, "ship\nm1");
+  app.writeAsk(KEY, name!, "Go ahead");
+  expect(answers()).toBe(1);
+  expect(app.skipAsk(KEY, asks, "name\nm1").rests).toBe(true);
+  app.foldAsks(KEY, asks, false);
+  expect(app.readAskPanel(KEY, asks)).toMatchObject({ rests: false, allSkipped: true });
+  app.openAsk(KEY, "name\nm1");
+  app.openWords(KEY, name!);
+  expect(answers()).toBe(0);
+  app.foldAsks(KEY, asks, true);
+  expect(app.readAskPanel(KEY, asks).rests).toBe(true);
+  const again = await load(both);
+  expect(again.readAskPanel(KEY, asks).answers).toEqual([]);
 });
 
 it("keeps answers over a reload, for the question they were given to only", async () => {
@@ -275,6 +316,33 @@ it("moves the box's words and files into an answer whole, and back", async () =>
   expect(app.panel()).toMatchObject({ pick: { answer: "No", choice: 1 }, files: 0, words: "" });
 });
 
+it("takes a moved message back only from the answer as the move left it", async () => {
+  const app = await load(ASKED);
+  const asks = [app.ship];
+  app.pickAsk(KEY, asks, app.ship, { answer: "Yes", choice: 0 });
+  app.write("Not before noon");
+  app.moveIn();
+  // Another choice since then is the newer answer.
+  app.pickAsk(KEY, asks, app.ship, { answer: "No", choice: 1 });
+  app.openWords(KEY, app.ship);
+  app.moveBack();
+  expect(app.message()).toBe("");
+  expect(app.panel().words).toBe("Not before noon");
+
+  const other = await load(ASKED);
+  other.writeAsk(KEY, other.ship, "Go ahead");
+  other.skipAsk(KEY, [other.ship], "ship\nm1");
+  other.write("Not before noon");
+  other.moveIn();
+  expect(other.panel().state).toBe("picked");
+  // Going on to the next ask settles on the words, and changes nothing about them.
+  const words = other.panel().words;
+  other.pickAsk(KEY, [other.ship], other.ship, { answer: words, choice: null });
+  other.moveBack();
+  expect(other.message()).toBe("Not before noon");
+  expect(other.panel()).toMatchObject({ words: "Go ahead", state: "skipped" });
+});
+
 it("moves nothing where an answer can't hold it all", async () => {
   const app = await load(ASKED);
   app.addToBox(...Array.from({ length: 99 }, (_, index) => `${index}.png`));
@@ -325,14 +393,87 @@ it("gives a message sent with answers back when it is withdrawn, not once its bo
   const withdrawn = await send();
   await withdrawn.settle([...ASKED, queued]);
   expect(withdrawn.box()).toBeNull();
-  withdrawn.write("New words");
   await withdrawn.settle([...ASKED, queued], ASKED);
-  expect(withdrawn.box()!.prompt).toMatch(/^New words\n\nThen the rest\./u);
+  expect(withdrawn.box()!.prompt).toMatch(/^Then the rest\./u);
   expect([withdrawn.box()!.images.length, withdrawn.box()!.files.length]).toEqual([1, 1]);
+  expect(withdrawn.aside()).toEqual([]);
   await withdrawn.settle(ASKED);
   expect(withdrawn.box()!.images).toHaveLength(1);
 
   const read = await send();
   await read.settle([...ASKED, answer], [...ASKED, answer, entry("m3", "On it.")], ASKED);
   expect(read.box()).toBeNull();
+});
+
+const REPLY = { contextId: "reply-a" } as never;
+const TERMINAL = {
+  id: "t1",
+  threadId: ThreadId.make("t1"),
+  terminalId: "default",
+  terminalLabel: "Terminal 1",
+  lineStart: 1,
+  lineEnd: 2,
+  text: "tide 3.1\ntide 3.4",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
+it("never mixes a message that comes back with one in the box", async () => {
+  const app = await load(ASKED);
+  app.write("Monday's data");
+  app.addToBox("low.png");
+  app.drafts.getState().setTerminalContexts(REF, [TERMINAL]);
+  app.drafts.getState().setReplyTo(REF, REPLY);
+  const sent = app.box()!;
+  app.sendNote();
+  expect(app.box()).toBeNull();
+  app.write("Tuesday's data");
+  app.addToBox("low.png");
+  const typed = app.box()!;
+  // Not in the conversation, so it never arrived.
+  await app.settle(ASKED);
+  expect(app.box()).toEqual(typed);
+  expect(app.putInBox()).toBe(false);
+  expect(app.aside()).toHaveLength(1);
+
+  // An empty box takes it only when the user says so, not as a key that sent the other repeats.
+  app.drafts.getState().clearComposerContent(REF);
+  await app.settle(ASKED);
+  expect(app.box()).toBeNull();
+  expect(app.putInBox()).toBe(true);
+  expect(app.box()).toMatchObject({ prompt: sent.prompt, replyTo: REPLY });
+  expect(app.box()!.terminalContexts).toMatchObject([{ text: TERMINAL.text }]);
+  expect([app.box()!.images.length, app.box()!.files.length]).toEqual([1, 1]);
+  expect(app.aside()).toEqual([]);
+});
+
+it("holds the answers while it isn't known whether their message arrived", async () => {
+  inbox();
+  const app = await load(ASKED);
+  app.pickAsk(KEY, [app.ship], app.ship, { answer: "No", choice: 1 });
+  app.write("Also post the update");
+  app.sendNote();
+  await app.settle(null);
+  expect(app.unsure()).toBe(true);
+  expect(app.take(app.press()!)).toBeNull();
+  expect(app.useAskPanelStore.getState()[KEY]?.problem).toContain("Still checking");
+  // It had arrived: neither part is there to send again.
+  const answer = askAnswerMessage([{ ask: app.ship, answer: "No" }], { text: "Also", files: [] });
+  await app.settle([...ASKED, entry("m2", answer, "user")]);
+  expect(app.message()).toBe("");
+  expect(app.unsure()).toBe(false);
+});
+
+it("gives a message back after a reload that came before its send was confirmed", async () => {
+  const app = await load(ASKED);
+  app.write("Also post the update");
+  app.sendNote();
+  app.write("A newer one");
+  await vi.advanceTimersByTimeAsync(5_000);
+  const again = await load(ASKED);
+  expect(again.message()).toBe("A newer one");
+  await again.settle(ASKED);
+  expect(again.message()).toBe("A newer one");
+  again.write("");
+  expect(again.putInBox()).toBe(true);
+  expect(again.message()).toBe("Also post the update");
 });

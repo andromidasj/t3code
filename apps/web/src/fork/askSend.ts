@@ -40,11 +40,8 @@ export interface AskHold {
    * answer must not go out.
    */
   readonly check: () => Promise<"changed" | "unread" | null>;
-  /**
-   * Whether an answer whose send failed is in the conversation all the same. False too when that
-   * can't be read: a new try is checked against the conversation first.
-   */
-  readonly landed: (messageId: string) => Promise<boolean>;
+  /** Whether an answer whose send failed is in the conversation all the same; null when unread. */
+  readonly landed: (messageId: string) => Promise<boolean | null>;
   /**
    * The answer went out as `messageId`; its asks take no other until the conversation shows it, or
    * shows that it was withdrawn.
@@ -103,7 +100,7 @@ export function holdAsks(
         if (found !== null) return found;
         if (Date.now() >= until) break;
       }
-      return false;
+      return null;
     },
     sent: async (messageId) => {
       const until = Date.now() + CONFIRM_WITHIN_MS;

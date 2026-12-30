@@ -91,6 +91,7 @@ function RunningThreadsPopover(props: {
         render={<span className="flex shrink-0" />}
         label={props.tooltip}
         side="bottom"
+        disabled={open}
       >
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger

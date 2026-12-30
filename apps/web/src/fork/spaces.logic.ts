@@ -21,7 +21,7 @@ export const SPACE_TINT_IDS = ["none", "indigo", "sky", "emerald", "amber", "ros
 export type SpaceTintId = (typeof SPACE_TINT_IDS)[number];
 
 /**
- * A named set of projects the sidebar shows at once, with its own grid of pinned threads.
+ * A named set of projects the sidebar shows at once.
  * Project keys are the project menu's group keys; a project listed in no Space is in the default.
  */
 export interface SidebarSpace {
@@ -30,8 +30,6 @@ export interface SidebarSpace {
   readonly icon: SpaceIconId;
   readonly tint: SpaceTintId;
   readonly projectKeys: ReadonlyArray<string>;
-  readonly gridThreadKeys: ReadonlyArray<string>;
-  readonly gridLabels: Readonly<Record<string, string>>;
   /** Its threads are the inbox: no Inbox or Board places, and what needs the user leads the list. */
   readonly threadsInbox?: boolean;
   /** The tag its workflow runs carry after `space:`, when it isn't the slug of its name. */
@@ -50,8 +48,6 @@ export const HOME_SPACE: SidebarSpace = {
   icon: "home",
   tint: "indigo",
   projectKeys: [],
-  gridThreadKeys: [],
-  gridLabels: {},
 };
 
 const isSpaceIconId = (value: unknown): value is SpaceIconId =>
@@ -78,20 +74,12 @@ export function normalizeSidebarSpaces(raw: unknown): ReadonlyArray<SidebarSpace
     if (typeof id !== "string" || id === "" || spaces.some((space) => space.id === id)) continue;
     const projectKeys = uniqueStrings(record.projectKeys).filter((key) => !claimed.has(key));
     for (const key of projectKeys) claimed.add(key);
-    const gridLabels: Record<string, string> = {};
-    if (typeof record.gridLabels === "object" && record.gridLabels !== null) {
-      for (const [key, label] of Object.entries(record.gridLabels)) {
-        if (typeof label === "string" && label.trim() !== "") gridLabels[key] = label;
-      }
-    }
     spaces.push({
       id,
       name: typeof record.name === "string" ? record.name : "",
       icon: isSpaceIconId(record.icon) ? record.icon : "folder",
       tint: isSpaceTintId(record.tint) ? record.tint : "none",
       projectKeys,
-      gridThreadKeys: uniqueStrings(record.gridThreadKeys),
-      gridLabels,
       ...(record.threadsInbox === true ? { threadsInbox: true } : {}),
       ...(typeof record.workflowTag === "string" && record.workflowTag.trim() !== ""
         ? { workflowTag: record.workflowTag.trim() }
@@ -170,7 +158,7 @@ export function createSpace(
   if (base.spaces.some((space) => space.id === input.id)) return base;
   return {
     ...base,
-    spaces: [...base.spaces, { ...input, projectKeys: [], gridThreadKeys: [], gridLabels: {} }],
+    spaces: [...base.spaces, { ...input, projectKeys: [] }],
     activeSpaceId: input.id,
   };
 }
@@ -307,35 +295,6 @@ export function setDefaultSpace(
         : space,
     ),
   };
-}
-
-export function setGridThread(
-  state: SidebarSpacesState,
-  spaceId: string,
-  threadKey: string,
-  pinned: boolean,
-): SidebarSpacesState {
-  return mapSpace(state, spaceId, (space) => {
-    const rest = space.gridThreadKeys.filter((key) => key !== threadKey);
-    const { [threadKey]: _label, ...gridLabels } = space.gridLabels;
-    return pinned
-      ? { ...space, gridThreadKeys: [...rest, threadKey] }
-      : { ...space, gridThreadKeys: rest, gridLabels };
-  });
-}
-
-/** A tile's own label; an empty one goes back to the default. */
-export function setGridLabel(
-  state: SidebarSpacesState,
-  spaceId: string,
-  threadKey: string,
-  label: string,
-): SidebarSpacesState {
-  const trimmed = label.trim();
-  return mapSpace(state, spaceId, (space) => {
-    const { [threadKey]: _previous, ...rest } = space.gridLabels;
-    return { ...space, gridLabels: trimmed === "" ? rest : { ...rest, [threadKey]: trimmed } };
-  });
 }
 
 /**

@@ -50,7 +50,7 @@ export interface ThreadPlacementMenuInput {
 
 /**
  * The thread menu with the placement entry added, for an active or working thread while the
- * sidebar filter is on. A thread already pinned, settled, snoozed or in a Space's grid is not in
+ * sidebar filter is on. A thread already pinned, settled or snoozed is not in
  * the list that nesting splits, so it gets none.
  */
 export function withThreadPlacementItem<T extends string>(

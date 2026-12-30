@@ -178,7 +178,6 @@ function setup(
   const previousSettings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-  // The Board off: these Spaces keep their Pinned Grid, which Inbox mode drops.
   updateForkSettings({
     sidebarHierarchyEnabled: true,
     sidebarFilterPresets: [],
@@ -354,8 +353,6 @@ describe("Hybrid nested threads", () => {
       icon: "home" as const,
       tint: "indigo" as const,
       projectKeys: [projectKey(desk)],
-      gridThreadKeys: [],
-      gridLabels: {},
     } satisfies SidebarSpace;
     const homeSpace = { ...deskSpace, id: "home", name: "Home", projectKeys: [] };
     const world = setup(stack, [parent, idle, running, done], {
@@ -432,72 +429,6 @@ describe("Hybrid nested threads", () => {
     ).toBe("page");
     await userEvent.click(pillOf(parent)!);
     await vi.waitFor(() => expect(nestedTitles()).toEqual([]));
-  });
-
-  it("badges a grid tile with active lanes and opens one drawer under the grid", async () => {
-    using stack = new DisposableStack();
-    const parent = shell("Pinned parent");
-    const running = shell("Tile lane", { from: "Pinned parent", bot: true, status: "running" });
-    const other = shell("Other pinned");
-    const space = {
-      id: "home",
-      name: "Home",
-      icon: "home" as const,
-      tint: "indigo" as const,
-      projectKeys: [],
-      gridThreadKeys: [key(parent), key(other)],
-      gridLabels: {},
-    } satisfies SidebarSpace;
-    const world = setup(stack, [parent, running, other], {
-      spacesEnabled: true,
-      spaces: [space],
-      defaultSpaceId: "home",
-      activeSpaceId: "home",
-    });
-    await using screen = await renderSidebar();
-    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
-    const badge = page.getByTestId(`space-grid-child-badge-${key(parent)}`);
-    await expect.element(badge).toBeInTheDocument();
-    expect(badge.element().textContent).toBe("1");
-    expect(
-      document.querySelector(`[data-testid="space-grid-child-badge-${key(other)}"]`),
-    ).toBeNull();
-    expect(document.querySelector('[data-testid="space-grid-children-drawer"]')).toBeNull();
-
-    await userEvent.click(badge);
-    const drawer = page.getByTestId("space-grid-children-drawer");
-    await expect.element(drawer).toBeInTheDocument();
-    expect(navigate).not.toHaveBeenCalled();
-    expect(drawer.element().textContent).toContain("1 active");
-    expect(nestedTitles()).toEqual([key(running)]);
-    // Right under the grid.
-    expect(page.getByTestId("space-grid").element().nextElementSibling).toBe(drawer.element());
-
-    // The badge again closes it; so does ×.
-    await userEvent.click(badge);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="space-grid-children-drawer"]')).toBeNull(),
-    );
-    await userEvent.click(badge);
-    await userEvent.click(page.getByTestId("space-grid-children-close"));
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="space-grid-children-drawer"]')).toBeNull(),
-    );
-
-    // Open, then the lane finishes: the badge turns quiet and the drawer folds it away.
-    await userEvent.click(badge);
-    await expect.element(page.getByTestId("space-grid-children-drawer")).toBeInTheDocument();
-    world.setThreads([
-      parent,
-      shell("Tile lane", { from: "Pinned parent", bot: true, status: "completed" }),
-      other,
-    ]);
-    await vi.waitFor(() => expect(badge.element().getAttribute("data-status")).toBe("finished"));
-    await vi.waitFor(() => expect(nestedTitles()).toEqual([]));
-    expect(finishedToggle()!.textContent).toBe("1 finished");
-    expect(page.getByTestId("space-grid-children-drawer").element().textContent).not.toContain(
-      "active",
-    );
   });
 });
 
@@ -590,43 +521,7 @@ describe("Real bot lanes", () => {
     vi.mocked(useDelegatedUnderParent).mockReturnValue(keys);
   };
 
-  it("badges a pinned, running grid tile with its waiting delegated and delegate_task lanes", async () => {
-    using stack = new DisposableStack();
-    const parent = parentShell("Pinned bot");
-    const other = shell("Other pinned");
-    const threads = [parent, ...lanes(parent), other];
-    const space = {
-      id: "home",
-      name: "Home",
-      icon: "home" as const,
-      tint: "indigo" as const,
-      projectKeys: [],
-      gridThreadKeys: [key(parent), key(other)],
-      gridLabels: {},
-    } satisfies SidebarSpace;
-    setup(stack, threads, {
-      spacesEnabled: true,
-      spaces: [space],
-      defaultSpaceId: "home",
-      activeSpaceId: "home",
-    });
-    delegateUnder(threads);
-    stack.defer(() => vi.mocked(useDelegatedUnderParent).mockReset());
-    await using _screen = await renderSidebar();
-
-    const badge = page.getByTestId(`space-grid-child-badge-${key(parent)}`);
-    await expect.element(badge).toBeInTheDocument();
-    expect(badge.element().textContent).toBe("2");
-    await userEvent.click(badge);
-    const drawer = page.getByTestId("space-grid-children-drawer");
-    await expect.element(drawer).toBeInTheDocument();
-    expect(drawer.element().textContent).toContain("2 active");
-    expect(nestedTitles().toSorted()).toEqual([key(threads[1]!), key(threads[2]!)].toSorted());
-    // The provider's own subagent stays inside its parent, out of the list.
-    expect(document.body.textContent).not.toContain("Explore agent");
-  });
-
-  it("puts the same lanes behind a pill on the pinned row", async () => {
+  it("puts its waiting delegated and delegate_task lanes behind a pill on the pinned row", async () => {
     using stack = new DisposableStack();
     const parent = parentShell("Pinned bot");
     const threads = [parent, ...lanes(parent)];
@@ -706,47 +601,6 @@ describe("Real bot lanes", () => {
       stack.defer(() => vi.mocked(readFirstTurnItem).mockReset());
     };
 
-    it("badges a pinned, running grid tile with its two launched lanes", async () => {
-      using stack = new DisposableStack();
-      const parent = parentShell("Pinned bot");
-      const other = shell("Other pinned");
-      const lanes = [launchedLane("ENG-1"), launchedLane("ENG-2")];
-      const threads = [parent, ...lanes, other];
-      const space = {
-        id: "home",
-        name: "Home",
-        icon: "home" as const,
-        tint: "indigo" as const,
-        projectKeys: [],
-        gridThreadKeys: [key(parent), key(other)],
-        gridLabels: {},
-      } satisfies SidebarSpace;
-      setup(stack, threads, {
-        spacesEnabled: true,
-        spaces: [space],
-        defaultSpaceId: "home",
-        activeSpaceId: "home",
-      });
-      mockFirstItems(stack, parent.id);
-      await using _screen = await renderSidebar();
-
-      const badge = page.getByTestId(`space-grid-child-badge-${key(parent)}`);
-      await expect.element(badge).toBeInTheDocument();
-      expect(badge.element().textContent).toBe("2");
-      // Each lane's first item was read once, whatever the renders.
-      expect(
-        vi
-          .mocked(readFirstTurnItem)
-          .mock.calls.map(([, ref]) => ref.threadId)
-          .toSorted(),
-      ).toEqual(lanes.map((lane) => lane.id).toSorted());
-      await userEvent.click(badge);
-      const drawer = page.getByTestId("space-grid-children-drawer");
-      await expect.element(drawer).toBeInTheDocument();
-      expect(drawer.element().textContent).toContain("2 active");
-      expect(nestedTitles().toSorted()).toEqual(lanes.map(key).toSorted());
-    });
-
     it("puts a launched lane behind a pill on its launcher's row", async () => {
       using stack = new DisposableStack();
       const parent = parentShell("Pinned bot");
@@ -800,8 +654,6 @@ describe("Action needed strip", () => {
     icon: "home" as const,
     tint: "indigo" as const,
     projectKeys: [],
-    gridThreadKeys: [],
-    gridLabels: {},
   } satisfies SidebarSpace;
   const labSpace: SidebarSpace = {
     ...home,

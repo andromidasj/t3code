@@ -38,14 +38,14 @@ function updatedMs(thread: ActionNeededThread): number {
 
 /**
  * Background and delegated threads waiting on the user that the sidebar does not show right
- * now: under a collapsed parent, a closed tile drawer or another Space. Approvals
+ * now: under a collapsed parent or another Space. Approvals
  * first, then questions and plans, newest first in each. The open thread is never listed.
  */
 export function buildActionNeeded<T extends ActionNeededThread>(input: {
   readonly threads: readonly T[];
   /** Tasks delegated from a listed thread, which upstream lists nowhere. */
   readonly unlistedChildKeys: ReadonlySet<string>;
-  /** Thread rows, nested children and grid tiles the sidebar shows right now. */
+  /** Thread rows and nested children the sidebar shows right now. */
   readonly visibleKeys: ReadonlySet<string>;
   readonly routeThreadKey: string | null;
   readonly now: string;

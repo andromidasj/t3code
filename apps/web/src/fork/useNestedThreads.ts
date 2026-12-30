@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 
@@ -38,14 +38,11 @@ export interface NestedThreadsState {
   readonly rowClosedForRoute: string | null;
   /** The open thread whose finished toggle the user closed; likewise. */
   readonly finishedClosedForRoute: string | null;
-  /** The grid tile whose drawer the user opened (null: closed), and the open thread then. */
-  readonly tile: { readonly key: string | null; readonly routeKey: string | null } | null;
 }
 
 const INITIAL_STATE: NestedThreadsState = {
   rowClosedForRoute: null,
   finishedClosedForRoute: null,
-  tile: null,
 };
 
 let state = INITIAL_STATE;
@@ -61,27 +58,9 @@ const setState = (next: NestedThreadsState) => {
 };
 const getState = () => state;
 
-/** Test seam: forgets the session's route and tile state. */
+/** Test seam: forgets the session's route state. */
 export function resetNestedThreadsState(): void {
   setState(INITIAL_STATE);
-}
-
-/**
- * The grid tile whose drawer is open. Opening a child of a tile opens that tile's drawer until
- * the user picks another tile or closes it; a tile with no children shows none.
- */
-function resolveOpenTile(
-  current: NestedThreadsState,
-  nestedByParentKey: ReadonlyMap<string, NestedChildThreads<unknown>>,
-  routeTileKey: string | null,
-  routeThreadKey: string | null,
-): string | null {
-  const hasChildren = (key: string | null) =>
-    key !== null && nestedByParentKey.get(key)?.placement === "tile";
-  if (routeTileKey !== null && (current.tile === null || current.tile.routeKey !== routeThreadKey))
-    return routeTileKey;
-  const key = current.tile?.key ?? null;
-  return hasChildren(key) ? key : null;
 }
 
 export interface ForkNestedThreads {
@@ -91,18 +70,15 @@ export interface ForkNestedThreads {
   /** Whether a parent's "N finished" toggle is open: opened, or holding the open thread. */
   readonly isFinishedExpanded: (parentKey: string) => boolean;
   readonly toggleFinished: (parentKey: string) => void;
-  /** The grid tile whose children show in the drawer under the grid. */
-  readonly openTileKey: string | null;
-  readonly toggleTile: (parentKey: string) => void;
-  /** Opens the parent row or tile a child nests under, so it shows. */
+  /** Opens the parent row a child nests under, so it shows. */
   readonly reveal: (parentKey: string) => void;
-  /** Children the sidebar shows right now: under an open, listed row or in the tile drawer. */
+  /** Children the sidebar shows right now: under an open, listed row. */
   readonly visibleChildKeys: ReadonlySet<string>;
 }
 
 /**
  * Whether a row parent shows its children. With the row's toggle hidden by the layout, a regular
- * row parent has no way to reopen, so it stays expanded; hidden parents and tiles keep theirs.
+ * row parent has no way to reopen, so it stays expanded; hidden parents keep theirs.
  */
 export function resolveRowExpanded<T>(input: {
   readonly parentKey: string;
@@ -115,7 +91,7 @@ export function resolveRowExpanded<T>(input: {
   const { parentKey, hierarchy } = input;
   if (
     input.rowToggleHidden &&
-    hierarchy.nestedByParentKey.get(parentKey)?.placement === "row" &&
+    hierarchy.nestedByParentKey.has(parentKey) &&
     !hierarchy.hiddenParents.some((row) => row.key === parentKey)
   ) {
     return true;
@@ -126,22 +102,17 @@ export function resolveRowExpanded<T>(input: {
   );
 }
 
-/** The children the sidebar shows: under rendered, expanded row parents and the open tile. */
+/** The children the sidebar shows: under rendered, expanded row parents. */
 export function collectVisibleChildKeys<T extends SidebarHierarchyThread>(input: {
   readonly nestedByParentKey: ReadonlyMap<string, NestedChildThreads<T>>;
   readonly renderedRowKeys: readonly string[];
   readonly expanded: (parentKey: string) => boolean;
   readonly finishedExpanded: (parentKey: string) => boolean;
-  readonly openTileKey: string | null;
 }): Set<string> {
   const rendered = new Set(input.renderedRowKeys);
   const visibleChildKeys = new Set<string>();
   for (const nested of input.nestedByParentKey.values()) {
-    const shown =
-      nested.placement === "row"
-        ? rendered.has(nested.parentKey) && input.expanded(nested.parentKey)
-        : input.openTileKey === nested.parentKey;
-    if (!shown) continue;
+    if (!rendered.has(nested.parentKey) || !input.expanded(nested.parentKey)) continue;
     const children = input.finishedExpanded(nested.parentKey)
       ? [...nested.threads, ...nested.finished]
       : nested.threads;
@@ -171,8 +142,7 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
   const { hierarchy, routeThreadKey } = input;
   const nestedByParentKey = hierarchy.nestedByParentKey;
   const routeParent = findNestedParent(hierarchy, routeThreadKey);
-  const routeRowParent = routeParent?.placement === "row" ? routeParent.parentKey : null;
-  const routeTileParent = routeParent?.placement === "tile" ? routeParent.parentKey : null;
+  const routeRowParent = routeParent?.parentKey ?? null;
   const routeFinishedParent =
     routeParent?.finished.some((thread) => sidebarThreadKey(thread) === routeThreadKey) === true
       ? routeParent.parentKey
@@ -189,22 +159,11 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
   const finishedExpanded = (parentKey: string) =>
     openFinished.has(parentKey) ||
     (routeFinishedParent === parentKey && current.finishedClosedForRoute !== routeThreadKey);
-  const openTileKey = resolveOpenTile(current, nestedByParentKey, routeTileParent, routeThreadKey);
-
-  const staleTile = current.tile?.key != null && !nestedByParentKey.has(current.tile.key);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the tile drawer for good once every child of its tile is settled, so a later run does not reopen it unasked
-  useEffect(() => {
-    if (!staleTile) return;
-    const latest = getState();
-    setState({ ...latest, tile: { key: null, routeKey: latest.tile?.routeKey ?? null } });
-  }, [staleTile]);
-
   const visibleChildKeys = collectVisibleChildKeys({
     nestedByParentKey,
     renderedRowKeys: input.renderedRowKeys,
     expanded,
     finishedExpanded,
-    openTileKey,
   });
 
   return {
@@ -234,19 +193,7 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
         setState({ ...current, finishedClosedForRoute: null });
       }
     },
-    openTileKey,
-    toggleTile: (parentKey) =>
-      setState({
-        ...current,
-        tile: { key: openTileKey === parentKey ? null : parentKey, routeKey: routeThreadKey },
-      }),
     reveal: (parentKey) => {
-      const placement = nestedByParentKey.get(parentKey)?.placement;
-      if (placement === "tile") {
-        // Stamped with no route, so the tile wins over whatever thread opens next.
-        setState({ ...current, tile: { key: parentKey, routeKey: null } });
-        return;
-      }
       if (collapsed.has(parentKey)) setCollapsed((keys) => savedParentKeys(keys, parentKey, false));
       if (current.rowClosedForRoute !== null) setState({ ...current, rowClosedForRoute: null });
     },

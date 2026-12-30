@@ -300,14 +300,14 @@ import {
 } from "~/fork/useSidebarHierarchy";
 import { SpaceFrame } from "~/fork/SpaceFrame";
 import { SpacePager } from "~/fork/SpacePager";
-import { SpaceGrid, SpaceHeader } from "~/fork/SpaceHeader";
+import { SpaceHeader } from "~/fork/SpaceHeader";
 import { SpaceDots } from "~/fork/SpaceDots";
 import type { LauncherEdges } from "~/fork/sidebarLineage";
 import { isSidePanelMenuId } from "~/fork/sidePanelLanes";
 import { useForkLaneSidePanel } from "~/fork/useForkLaneSidePanel";
 import { applyThreadPlacement, isThreadPlacementMenuId } from "~/fork/threadPlacementMenu";
 import { useForkLauncherEdges } from "~/fork/useLaunchedLanes";
-import { isSpaceGridMenuId, useSidebarSpaces } from "~/fork/useSidebarSpaces";
+import { useSidebarSpaces } from "~/fork/useSidebarSpaces";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -573,11 +573,8 @@ function useSidebarThreads(input: {
   readonly forkSwiping: boolean;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly forkLineageScope: ReadonlySet<string> | null;
-  readonly forkShownAboveThreadKeys: ReadonlySet<string>;
   /** Fork: live tasks delegated from a listed thread, which nest or group under their parent. */
   readonly forkUnlistedChildren: readonly EnvironmentThreadShell[];
-  /** Fork: the Space's grid tiles, which children nest under. */
-  readonly forkTileParentKeys: ReadonlySet<string>;
   /** Fork: same-environment launched lanes' launchers, which they nest or group under. */
   readonly forkLauncherEdges: LauncherEdges;
   /** Fork: what needs the user, where the shown Space's threads are its inbox. */
@@ -599,9 +596,7 @@ function useSidebarThreads(input: {
     forkSwiping,
     scopedProjectKeys,
     forkLineageScope,
-    forkShownAboveThreadKeys,
     forkUnlistedChildren,
-    forkTileParentKeys,
     forkLauncherEdges,
     forkInbox,
     serverConfigs,
@@ -669,7 +664,7 @@ function useSidebarThreads(input: {
   });
   const listedPartition =
     forkInbox === null ? upstreamPartition : threadsInboxPartition(upstreamPartition);
-  const partition = useForkSidebarHierarchy(listedPartition, forkShownAboveThreadKeys, {
+  const partition = useForkSidebarHierarchy(listedPartition, {
     lineageThreads: threads,
     // The scope the partition used, so a child lists only where its parent can.
     unlistedChildren: forkUnlistedChildren.filter((thread) =>
@@ -678,7 +673,6 @@ function useSidebarThreads(input: {
           scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)
         : forkLineageScope.has(threadShellKey(thread)),
     ),
-    tileParentKeys: forkTileParentKeys,
     launcherEdges: forkLauncherEdges,
     inbox: forkInbox,
     openThreadKey: routeRowThreadKey,
@@ -1400,8 +1394,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : routeUtilityPathname === null
         ? null
         : `page:${routeUtilityPathname}`);
-  // Fork: the Space's grid, which the list leaves out.
-  const forkShownAboveThreadKeys = forkSpaces.gridThreadKeys;
 
   // History, the palette and links can open a thread the scope hides or the list
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
@@ -1415,13 +1407,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenProjectScope.scopedProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
-    // Fork: a delegated lane the scope lists through its parent, or a thread shown above the
-    // list, needs no widening; with Spaces on, the sidebar follows the route to its Space instead.
+    // Fork: a delegated lane the scope lists through its parent needs no widening; with Spaces on,
+    // the sidebar follows the route to its Space instead.
     findThread: (key) =>
-      key === routeRowThreadKey &&
-      !forkSpaces.enabled &&
-      !forkLineageScope?.has(key) &&
-      !forkShownAboveThreadKeys.has(key)
+      key === routeRowThreadKey && !forkSpaces.enabled && !forkLineageScope?.has(key)
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
@@ -1659,9 +1648,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     forkSwiping: forkSpaces.restingId !== null,
     scopedProjectKeys,
     forkLineageScope: widenedProjectScopeKeys === null ? forkLineageScope : null,
-    forkShownAboveThreadKeys,
     forkUnlistedChildren,
-    forkTileParentKeys: forkSpaces.gridThreadKeys,
     forkLauncherEdges,
     forkInbox,
     serverConfigs,
@@ -1843,13 +1830,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  // Fork: the shown Space's grid tiles lead the jump order, as they lead the sidebar.
-  const forkGridTiles = forkSpaces.view?.tiles ?? [];
-  const orderedRowKeys = [
-    ...forkGridTiles.map((tile) => tile.key),
-    ...draftIdByRowKey.keys(),
-    ...orderedThreadKeys,
-  ];
+  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
@@ -2175,11 +2156,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? null
       : {
           spaceId: forkInboxSpaceId,
-          order: [
-            ...forkGridTiles.map((tile) => tile.key),
-            ...draftIdByRowKey.keys(),
-            ...allOrderedThreadKeys,
-          ],
+          order: [...draftIdByRowKey.keys(), ...allOrderedThreadKeys],
           needs: forkInbox.needs,
         },
   );
@@ -3620,7 +3597,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
-          forkSpaces.threadMenu(api, threadKey).show(
+          forkSpaces.threadMenu(api).show(
             buildSidebarThreadMenuItems(
               {
                 canOperate: readEnvironmentScope(
@@ -3674,7 +3651,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 !isSettled &&
                 !isSnoozed &&
                 !isPinned &&
-                !forkSpaces.gridThreadKeys.has(threadKey) &&
                 !forkHierarchy.unlistedChildKeys.has(threadKey),
             },
             !fromSearch && forkLaneSidePanel.offers(threadRef),
@@ -3684,10 +3660,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (clicked._tag === "Failure" || clicked.value === null) return;
         if (isSidePanelMenuId(clicked.value)) {
           forkLaneSidePanel.open(threadRef);
-          return;
-        }
-        if (isSpaceGridMenuId(clicked.value)) {
-          forkSpaces.toggleGrid(threadKey);
           return;
         }
         if (isThreadPlacementMenuId(clicked.value)) {
@@ -3900,9 +3872,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
-        const targetThread =
-          threadByKey.get(targetRowKey) ??
-          forkGridTiles.find((tile) => tile.key === targetRowKey)?.thread;
+        const targetThread = threadByKey.get(targetRowKey);
         if (targetDraftId === undefined && !targetThread) return false;
         event.preventDefault();
         event.stopPropagation();
@@ -3947,7 +3917,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   }, [
     draftIdByRowKey,
-    forkGridTiles,
     forkHierarchy,
     forkInboxActive,
     keybindings,
@@ -4175,16 +4144,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ) : (
                 <ThreadsInboxNav hidden={!showThreadList} />
               )}
-              <SpaceGrid
-                spaces={forkSpaces}
-                providerEntriesByEnvironment={providerEntriesByEnvironment}
-                environmentLabelById={environmentLabelById}
-                showEnvironments={showProjectEnvironments}
-                jumpLabelByKey={showJumpHints ? jumpLabelByKey : null}
-                onOpenThread={navigateToThread}
-                onNewThread={startThreadInProjectFolder}
-                nesting={forkNesting.grid}
-              />
               <SidebarFilterBar
                 hidden={isSearchingThreads}
                 projectScopeKeys={projectScopeKeys}

@@ -135,17 +135,6 @@ describe("backgroundDescendants", () => {
     expect(settle([parent, wrote, underWrote], { [key(wrote)]: "background" })).toEqual([]);
   });
 
-  it("leaves a lane pinned to a Space grid, and its lanes", () => {
-    const gridPinned = shell("grid-pinned", { from: "parent" });
-    const underPinned = shell("under-pinned", { from: "grid-pinned" });
-    const result = backgroundDescendants(key(parent), [parent, gridPinned, underPinned, done], {
-      placementOverrides: {},
-      now: NOW,
-      keptKeys: new Set([key(gridPinned)]),
-    });
-    expect(ids(result)).toEqual(["done"]);
-  });
-
   it("leaves a lane snoozed until later, and its lanes, but not one whose snooze expired", () => {
     const snoozed = shell("snoozed", {
       from: "parent",

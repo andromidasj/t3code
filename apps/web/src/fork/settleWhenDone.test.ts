@@ -69,7 +69,7 @@ function shell(
   });
 }
 
-const context = { placementOverrides: {}, keptKeys: new Set<string>(), now: NOW };
+const context = { placementOverrides: {}, now: NOW };
 const verdict = (thread: EnvironmentThreadShell | null, extra: Partial<typeof context> = {}) =>
   settleWhenDoneVerdict(thread, { ...context, ...extra });
 const PARENT_KEY = sidebarThreadKey({ environmentId: env, id: ThreadId.make("parent") });
@@ -105,7 +105,6 @@ describe("settleWhenDoneVerdict", () => {
     expect(verdict(shell("lane", { latestUserAuthoredMessageAt: AT }))).toBe("clear");
     expect(verdict(shell("lane", { pinnedAt: AT }))).toBe("clear");
     expect(verdict(shell("lane"), { placementOverrides: { [key]: "main" } })).toBe("clear");
-    expect(verdict(shell("lane"), { keptKeys: new Set([key]) })).toBe("clear");
     expect(
       verdict(shell("lane", { snoozedUntil: DateTime.makeUnsafe("2026-12-03T15:00:00.000Z") })),
     ).toBe("clear");

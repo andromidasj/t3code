@@ -30,18 +30,6 @@ import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
 type Thread = EnvironmentThreadShell;
 
-/** What the Space's grid needs to badge tiles with children and show their drawer. */
-export interface SpaceGridNesting {
-  readonly byParentKey: ReadonlyMap<string, NestedChildThreads<Thread>>;
-  readonly openTileKey: string | null;
-  readonly toggleTile: (parentKey: string) => void;
-  readonly isFinishedExpanded: (parentKey: string) => boolean;
-  readonly listProps: Omit<
-    NestedChildListProps,
-    "nested" | "navigationParent" | "finishedExpanded"
-  >;
-}
-
 export interface ForkSidebarNesting {
   /** The toggle for a list row with background children; undefined otherwise. */
   readonly rowPill: (threadKey: string) => ReactNode;
@@ -52,7 +40,6 @@ export interface ForkSidebarNesting {
    * children: null for those after the last active row, "all" for every one.
    */
   readonly hiddenParentRows: (beforeKey: string | null | "all") => ReactNode[];
-  readonly grid: SpaceGridNesting;
   /** The Action needed strip above the list; null while nothing waits or search is open. */
   readonly strip: ReactNode;
 }
@@ -82,8 +69,8 @@ function reusedPill(pills: Map<string, ReactElement<PillProps>>, props: PillProp
 }
 
 /**
- * The fork's nesting in the sidebar list: background children under their parent row, a dimmed
- * row for a hidden parent, or a grid tile, and the Action needed strip above the list.
+ * The fork's nesting in the sidebar list: background children under their parent row or a dimmed
+ * row for a hidden parent, and the Action needed strip above the list.
  */
 export function useForkSidebarNesting(input: {
   readonly hierarchy: SidebarHierarchyView<Thread>;
@@ -147,21 +134,22 @@ export function useForkSidebarNesting(input: {
   const { openThreadKeys, openOnClick, canOpen, open } = input.sidePanel.rows;
   const openInSidePanel = useStableCallback(open);
   const [pills] = useState(() => new Map<string, ReactElement<PillProps>>());
-  const listProps: SpaceGridNesting["listProps"] = {
-    routeThreadKey,
-    showEnvironments: input.showEnvironments,
-    environmentLabelById: input.environmentLabelById,
-    onOpen: input.onOpenThread,
-    onContextMenu: input.onThreadContextMenu,
-    onToggleFinished: toggleFinished,
-    revealRef: routeThreadKey === input.routeRowThreadKey ? input.revealActiveRow : undefined,
-    sidePanel: { openThreadKeys, openOnClick, canOpen, open: openInSidePanel },
-  };
+  const listProps: Omit<NestedChildListProps, "nested" | "navigationParent" | "finishedExpanded"> =
+    {
+      routeThreadKey,
+      showEnvironments: input.showEnvironments,
+      environmentLabelById: input.environmentLabelById,
+      onOpen: input.onOpenThread,
+      onContextMenu: input.onThreadContextMenu,
+      onToggleFinished: toggleFinished,
+      revealRef: routeThreadKey === input.routeRowThreadKey ? input.revealActiveRow : undefined,
+      sidePanel: { openThreadKeys, openOnClick, canOpen, open: openInSidePanel },
+    };
   const hiddenParentKeys = new Set(hierarchy.hiddenParents.map((row) => row.key));
   // A hidden parent's children sit under its dimmed row, not under its own row on a shelf.
   const rowNested = (threadKey: string) => {
     const entry = hierarchy.nestedByParentKey.get(threadKey);
-    return entry?.placement === "row" && !hiddenParentKeys.has(threadKey) ? entry : null;
+    return entry !== undefined && !hiddenParentKeys.has(threadKey) ? entry : null;
   };
 
   const pill = (entry: NestedChildThreads<Thread>) =>
@@ -221,13 +209,6 @@ export function useForkSidebarNesting(input: {
             children(entry, row.parent.title, `hidden-parent:${row.key}`),
           ];
         }),
-    grid: {
-      byParentKey: hierarchy.nestedByParentKey,
-      openTileKey: nested.openTileKey,
-      toggleTile: nested.toggleTile,
-      isFinishedExpanded: nested.isFinishedExpanded,
-      listProps,
-    },
     strip: input.isSearching ? null : (
       <ActionNeededStrip
         rows={actionNeeded.rows}

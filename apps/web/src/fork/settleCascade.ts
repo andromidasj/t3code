@@ -34,7 +34,6 @@ function followsParent(
 
 interface FollowsParentOptions {
   readonly placementOverrides: ThreadPlacementOverrides;
-  readonly keptKeys?: ReadonlySet<string>;
   readonly now: string;
   /** Same-environment launched lanes' launchers, which make a root-workspace lane a lane. */
   readonly launcherEdges?: LauncherEdges;
@@ -46,7 +45,6 @@ export function followsSettledParent(
   options: FollowsParentOptions,
 ): boolean {
   return (
-    !options.keptKeys?.has(sidebarThreadKey(thread)) &&
     !effectiveSnoozed(thread, { now: options.now }) &&
     followsParent(thread, options.placementOverrides, options.launcherEdges)
   );
@@ -54,8 +52,8 @@ export function followsSettledParent(
 
 /**
  * The background lanes under `rootKey`, at any depth, that are not settled or archived yet.
- * The walk passes only through background lanes, so a child the user kept (pinned, pinned to a
- * Space grid via `keptKeys`, snoozed, wrote in or moved to the main list) keeps its own lanes too.
+ * The walk passes only through background lanes, so a child the user kept (pinned, snoozed, wrote
+ * in or moved to the main list) keeps its own lanes too.
  */
 export function backgroundDescendants<T extends EnvironmentThreadShell>(
   rootKey: string,
@@ -75,13 +73,12 @@ export function backgroundDescendants<T extends EnvironmentThreadShell>(
 
 /** What settling `target` settles along with it; none while nesting is off. */
 export function readSettleCascade(target: ScopedThreadRef): readonly EnvironmentThreadShell[] {
-  const { sidebarHierarchyEnabled, threadPlacementOverrides, spaces } = readForkSettings();
+  const { sidebarHierarchyEnabled, threadPlacementOverrides } = readForkSettings();
   if (!sidebarHierarchyEnabled) return [];
   const threads = readThreadShells();
   return backgroundDescendants(scopedThreadKey(target), threads, {
     placementOverrides: threadPlacementOverrides,
     launcherEdges: readForkLauncherEdges(threads),
-    keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
     now: new Date().toISOString(),
   });
 }

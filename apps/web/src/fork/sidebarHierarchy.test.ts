@@ -324,8 +324,6 @@ describe("placement overrides", () => {
       enabled: true,
       lineageThreads: threads,
       unlistedChildren: [],
-      tileParentKeys: new Set(),
-      shownAboveKeys: new Set(),
       placementOverrides: { [key(lane)]: "main", [key(nestedByHand)]: "background" },
     });
     expect(ids(result.activeThreads)).toEqual(["parent", "lane", "kept"]);

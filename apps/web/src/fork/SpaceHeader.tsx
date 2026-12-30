@@ -1,5 +1,4 @@
 import { SpaceEditorPopover } from "./SpaceEditorPopover";
-import { SpacePinnedGrid, type SpacePinnedGridProps } from "./SpacePinnedGrid";
 import { SpaceBadge } from "./spaceLook";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
@@ -27,16 +26,6 @@ export function SpaceHeader(props: {
           showEnvironments={props.showEnvironments}
         />
       </div>
-    </div>
-  );
-}
-
-/** The shown Space's pinned threads, under its pages. Nothing when Spaces are off. */
-export function SpaceGrid(props: SpacePinnedGridProps) {
-  if (props.spaces.view === null) return null;
-  return (
-    <div data-fork-space-slide className="flex flex-col">
-      <SpacePinnedGrid {...props} />
     </div>
   );
 }

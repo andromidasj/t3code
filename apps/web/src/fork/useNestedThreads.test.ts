@@ -7,12 +7,10 @@ import { collectVisibleChildKeys, resolveRowExpanded, savedParentKeys } from "./
 // Children are keyed by their environment and id, like real threads.
 const nestedEntry = (
   parentKey: string,
-  placement: "row" | "tile",
   children: readonly string[],
 ): NestedChildThreads<SidebarHierarchyThread> => ({
   parentKey,
   parentRef: parseScopedThreadKey(parentKey)!,
-  placement,
   threads: children.map(
     (key) => ({ environmentId: "env", id: key.replace("env:", "") }) as SidebarHierarchyThread,
   ),
@@ -22,15 +20,14 @@ const nestedEntry = (
 
 describe("row toggle hidden by the layout", () => {
   const nestedByParentKey = new Map([
-    ["env:row", nestedEntry("env:row", "row", ["env:row-lane"])],
-    ["env:dimmed", nestedEntry("env:dimmed", "row", ["env:dimmed-lane"])],
-    ["env:tile", nestedEntry("env:tile", "tile", ["env:tile-lane"])],
+    ["env:row", nestedEntry("env:row", ["env:row-lane"])],
+    ["env:dimmed", nestedEntry("env:dimmed", ["env:dimmed-lane"])],
   ]);
   const hierarchy = {
     nestedByParentKey,
     hiddenParents: [{ key: "env:dimmed" }],
   } as never;
-  const collapsed = new Set(["env:row", "env:dimmed", "env:tile"]);
+  const collapsed = new Set(["env:row", "env:dimmed"]);
   const base = { collapsed, routeRowParent: null, routeClosedByUser: false, hierarchy };
 
   it("keeps a collapsed lane group closed while its toggle shows", () => {
@@ -43,9 +40,8 @@ describe("row toggle hidden by the layout", () => {
     const expanded = (parentKey: string) =>
       resolveRowExpanded({ ...base, parentKey, rowToggleHidden: true });
     expect(expanded("env:row")).toBe(true);
-    // Hidden parents and tiles keep their own toggles.
+    // Hidden parents keep their own toggles.
     expect(expanded("env:dimmed")).toBe(false);
-    expect(expanded("env:tile")).toBe(false);
   });
 
   it("lists the forced-open parents' children as visible for Action needed", () => {
@@ -55,7 +51,6 @@ describe("row toggle hidden by the layout", () => {
         renderedRowKeys: ["env:row", "env:dimmed"],
         expanded: (parentKey) => resolveRowExpanded({ ...base, parentKey, rowToggleHidden }),
         finishedExpanded: () => false,
-        openTileKey: null,
       });
     expect([...visible(false)]).toEqual([]);
     expect([...visible(true)]).toEqual(["env:row-lane"]);

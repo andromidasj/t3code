@@ -343,8 +343,6 @@ const SPACES = [
     icon: "folder" as const,
     tint: "sky" as const,
     projectKeys: [`${ENVIRONMENT_ID}:/workspace/render`],
-    gridThreadKeys: [],
-    gridLabels: {},
   },
   {
     id: "elsewhere",
@@ -352,8 +350,6 @@ const SPACES = [
     icon: "folder" as const,
     tint: "emerald" as const,
     projectKeys: [`${ENVIRONMENT_ID}:/workspace/Other`],
-    gridThreadKeys: [],
-    gridLabels: {},
   },
 ];
 
@@ -666,12 +662,7 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
       .query(),
   ).toBeNull();
   expect(page.getByRole("tablist", { name: "Inbox tabs" }).query()).toBeNull();
-  // No Pinned Grid in Inbox mode: a pinned thread lists with the rest.
-  await act(() =>
-    updateForkSettings({ spaces: [{ ...SPACES[0]!, gridThreadKeys: [deskKey] }, SPACES[1]!] }),
-  );
   await expect.element(page.getByText(`Thread ${DESK_THREAD.id}`).first()).toBeVisible();
-  expect(document.querySelector('[data-testid="space-grid"]')).toBeNull();
   expect(document.querySelector(`[data-sidebar-row="${deskKey}"]`)).not.toBeNull();
   const shape = sidebarShape();
 

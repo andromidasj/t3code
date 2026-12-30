@@ -48,14 +48,6 @@ function MarkedLanes({ marks }: { readonly marks: Readonly<Record<string, Settle
   );
 }
 
-function useSettleContext() {
-  const { threadPlacementOverrides, spaces } = useForkSettings();
-  return {
-    placementOverrides: threadPlacementOverrides,
-    keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
-  };
-}
-
 /** A lane marks depend on; once the user takes it over (even after it settled) they're dropped. */
 function MarkOwner({
   ownerKey,
@@ -65,16 +57,16 @@ function MarkOwner({
   readonly launcherEdges: LauncherEdges;
 }) {
   const thread = useQuietThreadShell(parseScopedThreadKey(ownerKey));
-  const { placementOverrides, keptKeys } = useSettleContext();
+  const { threadPlacementOverrides: placementOverrides } = useForkSettings();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the stored marks that depend on a lane once the user takes it over
   useEffect(() => {
     if (thread === null) return;
     const now = new Date().toISOString();
-    if (!followsSettledParent(thread, { placementOverrides, keptKeys, now, launcherEdges })) {
+    if (!followsSettledParent(thread, { placementOverrides, now, launcherEdges })) {
       clearSettleWhenDoneFor(ownerKey);
     }
-  }, [thread, placementOverrides, keptKeys, ownerKey, launcherEdges]);
+  }, [thread, placementOverrides, ownerKey, launcherEdges]);
 
   return null;
 }
@@ -92,7 +84,7 @@ function MarkedLane({
   readonly launcherEdges: LauncherEdges;
 }) {
   const thread = useQuietThreadShell(scopeThreadRef(mark.environmentId, mark.threadId));
-  const { placementOverrides, keptKeys } = useSettleContext();
+  const { threadPlacementOverrides: placementOverrides } = useForkSettings();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the marked lane on the server once its shell shows a clean finish, including a lane that finished while the app was closed
   useEffect(() => {
@@ -100,10 +92,10 @@ function MarkedLane({
       key: laneKey,
       mark,
       thread,
-      context: { placementOverrides, keptKeys, now: new Date().toISOString(), launcherEdges },
+      context: { placementOverrides, now: new Date().toISOString(), launcherEdges },
       settle,
     });
-  }, [laneKey, mark, thread, placementOverrides, keptKeys, settle, launcherEdges]);
+  }, [laneKey, mark, thread, placementOverrides, settle, launcherEdges]);
 
   return null;
 }

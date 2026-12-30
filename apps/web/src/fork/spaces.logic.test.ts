@@ -20,8 +20,6 @@ import {
   restoreSpace,
   setActiveSpace,
   setDefaultSpace,
-  setGridLabel,
-  setGridThread,
   spaceIdForProject,
   updateSpace,
   type SidebarSpace,
@@ -38,8 +36,6 @@ function space(id: string, projectKeys: string[] = [], extra: Partial<SidebarSpa
     icon: "folder" as const,
     tint: "none" as const,
     projectKeys,
-    gridThreadKeys: [],
-    gridLabels: {},
     ...extra,
   };
 }
@@ -67,8 +63,6 @@ describe("stored Spaces", () => {
         icon: "rocket",
         tint: "plaid",
         projectKeys: ["q", "r"],
-        gridThreadKeys: ["t1", "t1", 2],
-        gridLabels: { t1: "One", t2: "  ", t3: 4 },
       },
     ]);
     expect(spaces).toEqual([
@@ -78,8 +72,6 @@ describe("stored Spaces", () => {
         icon: "home",
         tint: "sky",
         projectKeys: ["p", "q"],
-        gridThreadKeys: [],
-        gridLabels: {},
       },
       {
         id: "b",
@@ -87,8 +79,6 @@ describe("stored Spaces", () => {
         icon: "folder",
         tint: "none",
         projectKeys: ["r"],
-        gridThreadKeys: ["t1"],
-        gridLabels: { t1: "One" },
       },
     ]);
     expect(normalizeSidebarSpaces("nope")).toEqual([]);
@@ -220,19 +210,6 @@ describe("changing Spaces", () => {
   it("reorders Spaces one place at a time", () => {
     expect(ids(moveSpace(three, "eye", -1))).toEqual(["eye", "home", "work"]);
     expect(ids(moveSpace(three, "work", 1))).toEqual(["home", "eye", "work"]);
-  });
-
-  it("pins threads to a Space's grid in order, and unpinning drops the label", () => {
-    let next = setGridThread(three, "eye", "t1", true);
-    next = setGridThread(next, "eye", "t2", true);
-    next = setGridThread(next, "eye", "t1", true);
-    expect(next.spaces[1]!.gridThreadKeys).toEqual(["t2", "t1"]);
-    next = setGridLabel(next, "eye", "t1", "  Lane  ");
-    expect(next.spaces[1]!.gridLabels).toEqual({ t1: "Lane" });
-    expect(setGridLabel(next, "eye", "t1", " ").spaces[1]!.gridLabels).toEqual({});
-    next = setGridThread(next, "eye", "t1", false);
-    expect(next.spaces[1]!.gridThreadKeys).toEqual(["t2"]);
-    expect(next.spaces[1]!.gridLabels).toEqual({});
   });
 });
 

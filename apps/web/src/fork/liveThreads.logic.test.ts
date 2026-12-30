@@ -4,8 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "~/test-fixtures";
 
-import { canHoldAsk, isLiveThread, withoutThreadsShownAbove } from "./liveThreads.logic";
-import { sidebarThreadKey } from "./sidebarHierarchy";
+import { canHoldAsk, isLiveThread } from "./liveThreads.logic";
 
 const bots = EnvironmentId.make("bots");
 const NOW = "2026-11-25T12:00:00.000Z";
@@ -79,45 +78,6 @@ function thread(
       : { ...base.source, createdBy: options.bot ? ("agent" as const) : ("user" as const) },
   };
 }
-
-type Thread = ReturnType<typeof thread>;
-
-describe("threads shown above the list", () => {
-  it("leaves them out of every section, and keeps them searchable", () => {
-    const main = thread("main", "penny", { pinOrder: "a" });
-    const second = thread("second", "penny", { pinOrder: "b" });
-    const active = thread("active", "chief");
-    const lane = thread("lane", "chief", { bot: true, run: "running" });
-    const otherBot = thread("other bot", "chief", { bot: true, run: "completed" });
-    const settled = thread("settled", "chief", { settled: true });
-    const partition = {
-      pinnedThreads: [main, second],
-      activeThreads: [active, lane],
-      workingThreads: [],
-      snoozedThreads: [],
-      settledThreads: [settled],
-      forkHierarchy: {
-        enabled: true,
-        hiddenThreads: [otherBot] as Thread[],
-        nestedByParentKey: new Map(),
-        hiddenParents: [],
-        unlistedChildKeys: new Set<string>(),
-      },
-    };
-    const shown = new Set([main, lane, settled].map(sidebarThreadKey));
-    const result = withoutThreadsShownAbove(partition, shown);
-    expect(result.pinnedThreads.map((entry) => entry.id)).toEqual(["second"]);
-    expect(result.activeThreads.map((entry) => entry.id)).toEqual(["active"]);
-    expect(result.settledThreads).toEqual([]);
-    expect(result.forkHierarchy.hiddenThreads.map((entry) => entry.id)).toEqual([
-      "other bot",
-      "main",
-      "lane",
-      "settled",
-    ]);
-    expect(withoutThreadsShownAbove(partition, new Set())).toBe(partition);
-  });
-});
 
 describe("live threads", () => {
   it("are neither archived, settled nor snoozed", () => {

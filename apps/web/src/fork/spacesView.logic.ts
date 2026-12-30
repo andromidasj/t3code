@@ -24,7 +24,6 @@ import { hasSpentMark } from "./spentUserActions";
 import {
   indexLineageThreads,
   isForkListedLineage,
-  lineageAncestorKeys,
   lineageProjectKey,
   lineageProjectKeys,
   lineageRootThread,
@@ -56,7 +55,6 @@ export interface SpaceProjectIndex<G extends SpacesGroup> {
   /** Open project groups by Space, in the project menu's order. */
   readonly groupsBySpace: ReadonlyMap<string, ReadonlyArray<G>>;
   readonly spaceByRefKey: ReadonlyMap<string, string>;
-  readonly groupByRefKey: ReadonlyMap<string, G>;
 }
 
 /** `environmentId:projectId` of every open project in the Space, as boardForSpace matches them. */
@@ -75,17 +73,13 @@ function indexSpaceProjects<G extends SpacesGroup>(
 ): SpaceProjectIndex<G> {
   const groupsBySpace = new Map<string, G[]>(resolved.spaces.map((space) => [space.id, []]));
   const spaceByRefKey = new Map<string, string>();
-  const groupByRefKey = new Map<string, G>();
   for (const group of groups) {
     if (group.archived) continue;
     const spaceId = spaceIdForProject(resolved, group.projectKey);
     groupsBySpace.get(spaceId)!.push(group);
-    for (const ref of group.memberProjectRefs) {
-      spaceByRefKey.set(refKey(ref), spaceId);
-      groupByRefKey.set(refKey(ref), group);
-    }
+    for (const ref of group.memberProjectRefs) spaceByRefKey.set(refKey(ref), spaceId);
   }
-  return { groupsBySpace, spaceByRefKey, groupByRefKey };
+  return { groupsBySpace, spaceByRefKey };
 }
 
 /**
@@ -125,28 +119,13 @@ function requestSpaceId<T extends SpacesThread>(
   return spaceByRefKey.get(lineageProjectKey(root));
 }
 
-export type SpaceTileStatus = "needs" | "working" | "idle";
-
-export interface SpaceGridTile<T extends SpacesThread, G extends SpacesGroup> {
-  readonly key: string;
-  readonly thread: T;
-  /** The thread's own project; null when it is archived or not loaded. */
-  readonly group: G | null;
-  readonly label: string;
-  readonly defaultLabel: string;
-  /** Rolls up the lanes delegated or spawned from it. */
-  readonly status: SpaceTileStatus;
-  readonly unread: boolean;
-  readonly selected: boolean;
-}
-
 export interface SpaceStats {
   readonly projectCount: number;
   readonly needsCount: number;
   readonly unreadCount: number;
 }
 
-export interface SpacesView<T extends SpacesThread, G extends SpacesGroup> {
+export interface SpacesView<G extends SpacesGroup> {
   readonly resolved: ResolvedSpaces;
   /** The Space the sidebar shows this render: the active one, or the one a new route opened in. */
   readonly shownSpace: SidebarSpace;
@@ -155,10 +134,6 @@ export interface SpacesView<T extends SpacesThread, G extends SpacesGroup> {
   /** The open thread or draft has a project in some Space. */
   readonly routeOwnerKnown: boolean;
   readonly projects: SpaceProjectIndex<G>;
-  /** The shown Space's tiles, in pin order; under Needs me, only those waiting on the user. */
-  readonly tiles: ReadonlyArray<SpaceGridTile<T, G>>;
-  /** Every thread the shown Space's grid holds, which the list below leaves out. */
-  readonly gridThreadKeys: ReadonlySet<string>;
   readonly stats: ReadonlyMap<string, SpaceStats>;
   /** The Spaces each loaded thread lists in. */
   readonly spaceIdsByThreadKey: ReadonlyMap<string, ReadonlyArray<string>>;
@@ -242,14 +217,6 @@ function threadsWaitingForWork<T extends SpacesThread>(
 
 const NO_ASKS: readonly ThreadAsk[] = [];
 
-const TICKET_ID = /^[A-Z][A-Z0-9]+-\d+/u;
-
-/** A short tile label from a thread title: a leading ticket id, else the title without its 👉. */
-export function conciseThreadLabel(title: string): string {
-  const cleaned = title.replace(/^\s*👉\s*/u, "").trim();
-  return cleaned.match(TICKET_ID)?.[0] ?? cleaned;
-}
-
 export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(input: {
   readonly state: SidebarSpacesState;
   readonly groups: ReadonlyArray<G>;
@@ -275,7 +242,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   /** The threads' open asks, for the Spaces whose threads are their inbox. */
   readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
   readonly outsideWork?: OutsideWorkSources;
-}): SpacesView<T, G> {
+}): SpacesView<G> {
   const resolved = resolveSpaces(input.state);
   const projects = indexSpaceProjects(resolved, input.groups);
   const lineage = indexLineageThreads(input.threads);
@@ -359,8 +326,6 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   }
   const inboxShown = shownSpace.threadsInbox === true;
   const counts = new Map(resolved.spaces.map((space) => [space.id, { needs: 0, unread: 0 }]));
-  const lanesNeedMe = new Set<string>();
-  const lanesRunning = new Set<string>();
   for (const [key, thread] of lineage) {
     if (!isLiveThread(thread, input.now)) continue;
     const inboxLane = input.inboxMode === true && isInboxLane(thread, input.placementOverrides);
@@ -395,12 +360,6 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       if (needs || spentMark) count.needs += 1;
       if (unread) count.unread += 1;
     }
-    const running = isThreadRunning(thread);
-    if (!needs && !running) continue;
-    for (const ancestor of lineageAncestorKeys(thread, lineage, input.launcherEdges)) {
-      if (needs) lanesNeedMe.add(ancestor);
-      if (running) lanesRunning.add(ancestor);
-    }
   }
   const stats = new Map<string, SpaceStats>(
     resolved.spaces.map((space) => {
@@ -416,55 +375,12 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     }),
   );
 
-  const gridThreads = shownSpace.gridThreadKeys.flatMap((key) => {
-    const thread = lineage.get(key);
-    return thread !== undefined &&
-      thread.archivedAt === null &&
-      (spaceIdsByThreadKey.get(key) ?? []).includes(shownSpace.id)
-      ? [{ key, thread, group: projects.groupByRefKey.get(lineageProjectKey(thread)) ?? null }]
-      : [];
-  });
-  const tilesPerGroup = new Map<string, number>();
-  for (const { group } of gridThreads) {
-    if (group !== null) {
-      tilesPerGroup.set(group.projectKey, (tilesPerGroup.get(group.projectKey) ?? 0) + 1);
-    }
-  }
-  const tiles = gridThreads.map(({ key, thread, group }): SpaceGridTile<T, G> => {
-    const defaultLabel =
-      group !== null && tilesPerGroup.get(group.projectKey) === 1
-        ? group.displayName
-        : conciseThreadLabel(thread.title);
-    const need = inboxNeeds.get(key);
-    const needs = inboxShown
-      ? need !== undefined && need.kind !== "reply"
-      : threadNeedsMe(thread, input.placementOverrides, input.launcherEdges) ||
-        lanesNeedMe.has(key);
-    const status: SpaceTileStatus = needs
-      ? "needs"
-      : isThreadRunning(thread) || lanesRunning.has(key)
-        ? "working"
-        : "idle";
-    return {
-      key,
-      thread,
-      group,
-      label: shownSpace.gridLabels[key] ?? defaultLabel,
-      defaultLabel,
-      status,
-      unread: isUnread(thread),
-      selected: input.routeThreadKey === key,
-    };
-  });
-
   return {
     resolved,
     shownSpace,
     routeSpaceId,
     routeOwnerKnown: routeOwners.length > 0,
     projects,
-    tiles,
-    gridThreadKeys: new Set(gridThreads.map(({ key }) => key)),
     stats,
     spaceIdsByThreadKey,
     inbox: inboxShown

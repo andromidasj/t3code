@@ -166,7 +166,6 @@ export type SettleWhenDoneVerdict = "wait" | "settle" | "clear";
 
 export interface SettleWhenDoneContext {
   readonly placementOverrides: ThreadPlacementOverrides;
-  readonly keptKeys: ReadonlySet<string>;
   readonly now: string;
   readonly launcherEdges?: LauncherEdges;
 }

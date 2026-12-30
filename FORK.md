@@ -116,8 +116,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      "Nest background threads" (on by default) puts bots' background lanes you never wrote in
      (delegated, forked, workflow or worktree threads and `· scheduled jobs` threads; no 👉
      title) under the thread they came from, found through `delegatedFrom` and
-     `lineage.parentThreadId`. A lane nests under the nearest parent the sidebar shows, as a row
-     or a grid tile. Running, waiting and failed lanes list on a connector line under the parent
+     `lineage.parentThreadId`. A lane nests under the nearest parent the sidebar shows.
+     Running, waiting and failed lanes list on a connector line under the parent
      row (a lane whose turn ended but that waits on an awaited command or a subagent counts as
      running, here and in every running count); finished lanes fold into one "N finished" toggle
      under them, newest first. Children show by default. A toggle in the parent row's "Running
@@ -125,9 +125,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      left of the model icons; on the title line of slim and folder rows), shown there in place
      of upstream's running-subagents badge (amber shield for an approval, indigo question for
      input or a plan, red for a failure, a spinner while one runs, else a check; plus the count),
-     collapses them; a layout that hides that item hides the toggle too; collapsed parents and open finished toggles are kept on this Mac. A grid
-     tile gets a corner badge that opens its lanes in one drawer under the grid (× or the badge
-     closes it). Opening a nested lane opens its parent for it unless you closed it there.
+     collapses them; a layout that hides that item hides the toggle too; collapsed parents and open finished toggles are kept on this Mac.
+     Opening a nested lane opens its parent for it unless you closed it there.
      A plain click on a nested lane (or Enter on it), its hover panel button or its menu's "Open
      in side panel" opens the lane as a tab in the open thread's right panel (beside its parent,
      which then opens, when no thread is open or the lane itself is); ⌘-click (Ctrl-click off
@@ -164,7 +163,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      cancels that. The app does this, not the server, so it happens only while T3 Code is open
      on this Mac: the pending settles are kept on this Mac, and lanes that finished while it was
      closed settle when it next opens. Lanes waiting on you stay open, and a toast says how
-     many. A lane you pinned (including to a Space's grid), snoozed, wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
+     many. A lane you pinned, snoozed, wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
      (`t3_thread_organize`) settles only that thread. Tasks
      delegated from a listed thread, which upstream shows only inside it, nest the same way:
      those from a linked environment's thread (`delegatedFrom`) and `delegate_task` tasks
@@ -176,12 +175,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      sidebar reads each such lane's first message once per app session, two at a time, and
      until then the lane is an ordinary row. A thread a bot opened on its own, such as a
      digest, stays in the list.
-     "Action needed", above the list (under the Space's grid), lists background lanes waiting
-     on you that the sidebar does not show right now: under a collapsed parent, in a closed
-     tile drawer or in another Space. Approvals come first, then questions and plans,
+     "Action needed", above the list, lists background lanes waiting
+     on you that the sidebar does not show right now: under a collapsed parent
+     or in another Space. Approvals come first, then questions and plans,
      newest first; each row names its parent, its Space when it is elsewhere, and how long ago
      it changed. A click switches to that Space (to the parent's, without reopening the Space's
-     last thread), opens the parent row or tile drawer, and opens the lane. It
+     last thread), opens the parent row, and opens the lane. It
      takes no room while nothing waits. While any thread is
      running on any connected machine, a small pill with a spinner and the count appears in the
      footer beside Settings and Usage; click it for the running threads grouped by machine
@@ -196,10 +195,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      across environments (`delegatedFrom`, `lineage.parentThreadId`, the launch message's sender),
      while "Nest background threads" or Spaces is on.
      "Spaces" (on by default) shows one Space at a time: its own projects
-     (each project is in exactly one; new and unassigned ones land in the default Space),
-     the threads delegated from them, and a grid of threads you pinned there (right-click a
-     thread: Pin to top grid; not in Inbox mode, which lists them with the rest and keeps the pins
-     for later). Switch with the dots above Settings (shown once there are two Spaces: the shown
+     (each project is in exactly one; new and unassigned ones land in the default Space)
+     and the threads delegated from them. A thread an older build kept in its top grid is in the
+     list. Switch with the dots above Settings (shown once there are two Spaces: the shown
      one filled, an amber mini-dot where something waits on you, in Inbox mode whatever its
      Inbox lists under Needs you, filters aside; the Space's name flashes as it changes), a
      two-finger sideways swipe (the Spaces sit side by side in a sideways scroller, `SpacePager`,
@@ -212,8 +210,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
      name edits its name, icon, tint, projects, order and default, deletes it (its toast has
      Undo), and has New Space (so does Settings, Labs, Customizations).
-     ⌘1–9 jump to the grid's tiles first (holding ⌘ numbers them), then on down
-     the list. While on, it replaces the project menu and saved views.
+     While on, it replaces the project menu and saved views.
      Spaces are saved on this Mac only.
      "Show projects & bots in @ mentions" (on by default) lists projects (one per sidebar group,
      across environments, not archived) under "Projects & bots" at the top of the composer's `@`
@@ -349,8 +346,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Needs you); from Running, Snoozed, Projects or Recently closed (their lists, or an ask opened from
      them), the Needs you list on its own selected row and scroll (else its first row); and from
      Needs you (its list, an ask or a thread request opened from it), the Space's last thread, as
-     the route last showed them on this Mac; "/" opens on whichever it showed last. Threads has no Pinned
-     Grid. Inbox mode has no Home and no
+     the route last showed them on this Mac; "/" opens on whichever it showed last. Inbox mode has no Home and no
      Board, in either section: no rows, Board list tab (nor one in the right panel's + menu), ⌥⇧⌘H or
      ⌥⇧⌘B, launch page or palette entry; only a Board item an ask's link opens shows beside it. A Board link (or a link card's **Open in the Inbox**)
      opens its ask where the Inbox lists it, else the closed ask in Recently closed, else the list with a notice that it's unavailable; any way onto the Board
@@ -665,16 +661,21 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      own right panel in both; from an open project in Split it is one of that project's tabs.
    - Threads are the inbox: a switch per Space (••• next to its name, Edit Space; off by default), kept
      with the Space on this Mac. Off, the Space works as it does without it. On, its sidebar has no
-     Needs you, Running, Snoozed, Projects or Board: **Workflows** with its count, **Artifacts**, the Pinned Grid,
-     then one list without headings. Threads that need you come first, the oldest wait on top, with what they wait for on
-     the row; then the others; Working, Snoozed and Settled stay folded at the bottom. The open thread's
-     row holds its place until you leave it. Board links and cards in messages keep working.
+     Needs you, Running, Snoozed, Projects or Board: **Workflows** with its count, **Artifacts**,
+     then one list, with headings only for thread groups. Pinned threads lead it in the order of the pins, and one pinned
+     thread takes its whole group along. Then groups and ungrouped threads together, the one with the oldest wait on top,
+     with what they wait for on the row; then those with nothing waiting. Inside a group what needs you comes first too. A
+     folded group shows how many questions wait in it. ⌘1–9 number the rows from the first, and "next" opens a
+     folded group rather than pass one over. Working, Snoozed and Settled stay folded at the bottom, a pinned or
+     grouped thread at work included, whose place waits for it. The open thread's row and its group
+     hold their place until you leave it, or pin or regroup it. Nothing is reordered by hand there. Board links and cards in messages keep working.
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
-     clears all. A bot's hidden lane lists only while it has an ask or a request.
+     clears all. A bot's hidden lane lists only while it has an ask or a request;
+     pin it or write in it to keep it. There is no hiding by hand: a settled thread comes back with its next message.
      A read thread that only waits for its own work sits under Working, marked Waiting: a run tagged
-     `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a lane it launched
-     that works on its message. It lists again once any of that asks, pauses or ends (a `helper`: stops) without a
+     `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a thread it launched
+     that works on its message, in any group, project or Space. It lists again once any of that asks, pauses or ends (a `helper`: stops) without a
      new reply from it, while someone else has one of its lanes at work, and whenever that can't be told, such as while its machine is away (`outsideWork.logic.ts`).
      A background command that waits on you, such as a sign-in, counts until you write after it was marked
      and a run starts after that; then it reads as plain background work (`spentUserActions.ts`), except on the
@@ -915,7 +916,7 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Background threads nest under their parent                  | none (fork-only)           | upstream separates bot threads          |
 | Scheduled jobs health on the Board (Jobs)                   | none (fork-only)           | the Board patch is dropped              |
 | Project scope follows delegated threads                     | none (fork-only)           | upstream scopes lanes with their parent |
-| Spaces sidebar with pinned thread grids                     | none (fork-only)           | upstream ships sidebar spaces           |
+| Spaces sidebar                                              | none (fork-only)           | upstream ships sidebar spaces           |
 | Spaces swipe-back and slide polish                          | none (fork-only)           | the Spaces patch is dropped             |
 | Keep bot turns with questions or new handoffs open          | none (fork-only)           | the folding patch is dropped            |
 | Projects & bots in `@` mentions; hide files                 | none (fork-only)           | upstream mentions projects with `@`     |
@@ -924,7 +925,6 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Setting to turn off swipe back/forward                      | PR #28370                  | upstream makes the swipe optional       |
 | Only bot lanes nest under a parent                          | none (fork-only)           | the sidebar filter patch is dropped     |
 | Per-thread nest-under-parent placement override             | none (fork-only)           | the sidebar filter patch is dropped     |
-| ⌘1–9 start with the Space's Pinned Grid tiles               | none (fork-only)           | the Spaces patch is dropped             |
 | Hide the Space dots with one Space; New Space in •••        | none (fork-only)           | the Spaces patch is dropped             |
 | Running threads pill in the footer, by machine              | none (fork-only)           | upstream shows running threads          |
 | Native in-app image preview from Board items                | none (fork-only)           | the Board patch is dropped              |

@@ -50,11 +50,7 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
   if (!hierarchy.enabled || view?.shownSpace.threadsInbox === true) {
     return { rows: [], spaceById: new Map(), open: () => undefined };
   }
-  const visibleKeys = new Set([
-    ...input.renderedRowKeys,
-    ...nested.visibleChildKeys,
-    ...spaces.gridThreadKeys,
-  ]);
+  const visibleKeys = new Set([...input.renderedRowKeys, ...nested.visibleChildKeys]);
   const rows = buildActionNeeded({
     threads: input.threads,
     unlistedChildKeys: input.unlistedChildKeys,

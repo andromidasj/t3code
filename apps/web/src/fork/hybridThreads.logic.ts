@@ -86,17 +86,13 @@ export interface HybridThreadsOptions<T> {
   readonly lineageThreads: readonly T[];
   /** Live tasks delegated from a listed thread; upstream lists them nowhere. */
   readonly unlistedChildren: readonly T[];
-  /** The shown Space's grid tiles, which children can nest under. */
-  readonly tileParentKeys: ReadonlySet<string>;
-  /** Threads shown above the list (the Space's grid tiles), which it leaves out. */
-  readonly shownAboveKeys: ReadonlySet<string>;
   readonly placementOverrides?: ThreadPlacementOverrides;
   /** Same-environment launched lanes' launchers, a parent where nothing else names one. */
   readonly launcherEdges?: LauncherEdges;
 }
 
 /**
- * Nests bots' background lanes under their nearest ancestor the sidebar shows (a row or a tile),
+ * Nests bots' background lanes under their nearest ancestor the sidebar has a row for,
  * else the nearest one not itself nested, whose dimmed row joins the active list only while a lane
  * runs, waits on the user or failed (snoozed: waits or failed). Parentless lanes keep their rows;
  * settled and snoozed lanes stay on their shelves.
@@ -109,7 +105,6 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
   if (!options.enabled) {
     return { ...partition, forkHierarchy: disabledSidebarHierarchy<T>() };
   }
-  const { shownAboveKeys } = options;
   const keyOf = sidebarThreadKey;
   const unlistedChildKeys = new Set(options.unlistedChildren.map(keyOf));
   const isBackground = (thread: T) =>
@@ -124,7 +119,7 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     ...options.unlistedChildren,
   ]) {
     const key = keyOf(thread);
-    if (thread.group != null || pooled.has(key) || shownAboveKeys.has(key)) continue;
+    if (thread.group != null || pooled.has(key)) continue;
     pooled.add(key);
     pool.push(thread);
   }
@@ -143,18 +138,13 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
   const isNested = (thread: T) => nestedKeys.has(keyOf(thread));
   const activeThreads = [
     ...partition.activeThreads.filter((thread) => !isNested(thread)),
-    ...options.unlistedChildren.filter(
-      (thread) => !isNested(thread) && !shownAboveKeys.has(keyOf(thread)),
-    ),
+    ...options.unlistedChildren.filter((thread) => !isNested(thread)),
   ];
   const workingThreads = partition.workingThreads.filter((thread) => !isNested(thread));
   const rowKeys = new Set(
-    [...partition.pinnedThreads, ...activeThreads, ...workingThreads]
-      .map(keyOf)
-      .filter((key) => !shownAboveKeys.has(key)),
+    [...partition.pinnedThreads, ...activeThreads, ...workingThreads].map(keyOf),
   );
 
-  const isVisible = (key: string) => rowKeys.has(key) || options.tileParentKeys.has(key);
   const lists = new Map<
     string,
     { threads: Array<{ thread: T; status: ActiveChildStatus }>; finished: T[] }
@@ -165,7 +155,9 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     if (ancestors.length === 0) continue;
     nestedThreads.push(thread);
     const parentKey =
-      ancestors.find(isVisible) ?? ancestors.find((key) => !nestedKeys.has(key)) ?? ancestors[0]!;
+      ancestors.find((key) => rowKeys.has(key)) ??
+      ancestors.find((key) => !nestedKeys.has(key)) ??
+      ancestors[0]!;
     const list = lists.get(parentKey) ?? { threads: [], finished: [] };
     const status = activeChildStatus(thread);
     if (status === null) list.finished.push(thread);
@@ -182,12 +174,11 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     nestedByParentKey.set(parentKey, {
       parentKey,
       parentRef: scopeThreadRef(parent.environmentId, parent.id),
-      placement: options.tileParentKeys.has(parentKey) && !rowKeys.has(parentKey) ? "tile" : "row",
       threads: ranked.map((entry) => entry.thread),
       finished: list.finished.toSorted(byNewestActivity),
       status: ranked[0]?.status ?? null,
     });
-    if (isVisible(parentKey)) continue;
+    if (rowKeys.has(parentKey)) continue;
     // Lanes that hold no dimmed row stay with the parent's own row on its shelf.
     const holdsDimmedRow = snoozedKeys.has(parentKey)
       ? ranked.some((entry) => entry.status !== "working")
@@ -203,9 +194,10 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     });
   }
 
-  const activeKeys = activeThreads
-    .filter((thread) => !shownAboveKeys.has(keyOf(thread)))
-    .map((thread) => ({ key: keyOf(thread), sortKey: rowSortKey(thread) }));
+  const activeKeys = activeThreads.map((thread) => ({
+    key: keyOf(thread),
+    sortKey: rowSortKey(thread),
+  }));
   const hiddenParents: HiddenParentRow<T>[] = hidden
     .toSorted((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
     .map((entry) => ({
@@ -276,7 +268,7 @@ export function resolveListedRouteKey<T extends HybridThread>(
   routeRowThreadKey: string | null,
 ): string | null {
   const nested = findNestedParent(view, routeRowThreadKey);
-  return nested?.placement === "row" ? nested.parentKey : routeRowThreadKey;
+  return nested?.parentKey ?? routeRowThreadKey;
 }
 
 /**

@@ -49,7 +49,7 @@ export interface ForkSettings {
   readonly sidebarFilterPresets: ReadonlyArray<SidebarFilterPreset>;
   /** Threads the user moved between the main list and under their parent by hand. */
   readonly threadPlacementOverrides: ThreadPlacementOverrides;
-  /** Arc-style Spaces: the sidebar shows one set of projects at a time, with a pinned grid each. */
+  /** Arc-style Spaces: the sidebar shows one set of projects at a time. */
   readonly spacesEnabled: boolean;
   /** Empty until the first change; the sidebar then shows one Home Space with every project. */
   readonly spaces: ReadonlyArray<SidebarSpace>;
@@ -62,7 +62,7 @@ export interface ForkSettings {
   /** Two-finger sideways swipes no longer go back or forward (they still switch Spaces). */
   readonly disableHistorySwipeNavigation: boolean;
   /**
-   * A plain click opens a nested lane (sidebar, Pinned Grid drawer) or a chat link to another
+   * A plain click opens a nested lane in the sidebar or a chat link to another
    * connected machine's thread in the side panel; ⌘/Ctrl or middle click opens it full screen.
    * Off swaps the two.
    */

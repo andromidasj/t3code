@@ -7,7 +7,6 @@ import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 
-import { withoutThreadsShownAbove } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
 import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
 import { isInboxMode } from "./inboxView";
@@ -28,15 +27,12 @@ import type { SpaceThreadsInbox } from "./spacesView.logic";
 import { threadsInboxLists, type HeldRow, type ThreadsInboxLists } from "./threadsInbox.logic";
 
 const NO_THREADS: readonly never[] = [];
-const NO_KEYS: ReadonlySet<string> = new Set();
 
 export interface ForkSidebarHierarchyInput<T> {
   /** Every loaded thread, so a lane finds its parent through threads the list leaves out. */
   readonly lineageThreads?: readonly T[];
   /** Live tasks delegated from a listed thread, which upstream lists nowhere. */
   readonly unlistedChildren?: readonly T[];
-  /** The shown Space's grid tiles, which children nest under. */
-  readonly tileParentKeys?: ReadonlySet<string>;
   /** Same-environment launched lanes' launchers. */
   readonly launcherEdges?: LauncherEdges;
   /** What needs the user in the shown Space, when its threads are its inbox. */
@@ -108,15 +104,13 @@ function useThreadsInboxLists<T extends SidebarHierarchyThread>(
 
 /**
  * The sidebar's partition with bots' background lanes nested under the thread that spawned
- * them, or in Inbox mode left to its Running; upstream's when the hierarchy is off. Threads the
- * Space's grid shows leave the list.
+ * them, or in Inbox mode left to its Running; upstream's when the hierarchy is off.
  */
 export function useForkSidebarHierarchy<
   T extends SidebarHierarchyThread,
   P extends SidebarPartitionLists<T>,
 >(
   partition: P & SidebarPartitionLists<T>,
-  shownAboveThreadKeys: ReadonlySet<string>,
   input: ForkSidebarHierarchyInput<T> = {},
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
   const settings = useForkSettings();
@@ -126,19 +120,14 @@ export function useForkSidebarHierarchy<
     inbox === null
       ? settings.threadPlacementOverrides
       : threadsInboxPlacements(settings.threadPlacementOverrides);
-  const partitioned = withoutThreadsShownAbove(
-    applyHybridThreads<T, P>(partition, {
-      enabled: sidebarHierarchyEnabled,
-      inboxMode: isInboxMode(settings) || inbox !== null,
-      lineageThreads: input.lineageThreads ?? NO_THREADS,
-      unlistedChildren: input.unlistedChildren ?? NO_THREADS,
-      tileParentKeys: input.tileParentKeys ?? NO_KEYS,
-      ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
-      shownAboveKeys: shownAboveThreadKeys,
-      placementOverrides,
-    }),
-    shownAboveThreadKeys,
-  );
+  const partitioned = applyHybridThreads<T, P>(partition, {
+    enabled: sidebarHierarchyEnabled,
+    inboxMode: isInboxMode(settings) || inbox !== null,
+    lineageThreads: input.lineageThreads ?? NO_THREADS,
+    unlistedChildren: input.unlistedChildren ?? NO_THREADS,
+    ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
+    placementOverrides,
+  });
   // A pin lifts its whole group, whose bots' own threads stay out of the list all the same.
   const shown =
     inbox === null
@@ -156,10 +145,7 @@ export function useForkSidebarHierarchy<
   const lists = useThreadsInboxLists<T>(
     inbox,
     shown,
-    lineageThreads.filter((thread) => {
-      const key = sidebarThreadKey(thread);
-      return !listed.has(key) && !shownAboveThreadKeys.has(key);
-    }),
+    lineageThreads.filter((thread) => !listed.has(sidebarThreadKey(thread))),
     input.openThreadKey ?? null,
   );
   if (lists === null) return shown;

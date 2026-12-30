@@ -108,8 +108,6 @@ function hybrid(
       ...base.settledThreads,
     ],
     unlistedChildren: options.unlistedChildren ?? [],
-    tileParentKeys: options.tileParentKeys ?? new Set(),
-    shownAboveKeys: options.shownAboveKeys ?? new Set(),
     ...(options.placementOverrides ? { placementOverrides: options.placementOverrides } : {}),
     ...(options.launcherEdges ? { launcherEdges: options.launcherEdges } : {}),
     ...(options.inboxMode ? { inboxMode: true } : {}),
@@ -170,7 +168,6 @@ describe("applyHybridThreads", () => {
       workingThreads: [running, forked],
     });
     const nested = nestedOf(result, parent);
-    expect(nested.placement).toBe("row");
     expect(nested.status).toBe("approval");
     expect(ids(nested.threads)).toEqual(["approves", "asks", "failed", "running", "forked"]);
     // Nested children are no list rows; search still finds them.
@@ -237,16 +234,12 @@ describe("applyHybridThreads", () => {
     expect(ids(nested.finished)).toEqual(["done"]);
   });
 
-  it("nests children under a pinned or working parent, and a grid tile", () => {
-    const pinned = partition({ pinnedThreads: [parent], workingThreads: [running] });
-    expect(nestedOf(hybrid(pinned), parent).placement).toBe("row");
-    const tile = hybrid(
-      { activeThreads: [parent, done], workingThreads: [running] },
-      { tileParentKeys: new Set([key(parent)]), shownAboveKeys: new Set([key(parent)]) },
-    );
-    expect(nestedOf(tile, parent)).toMatchObject({ placement: "tile", status: "working" });
-    expect(ids(nestedOf(tile, parent).finished)).toEqual(["done"]);
-    expect(tile.forkHierarchy.hiddenParents).toEqual([]);
+  it("nests children under a pinned or working parent", () => {
+    const pinned = hybrid({ pinnedThreads: [parent], workingThreads: [running] });
+    expect(ids(nestedOf(pinned, parent).threads)).toEqual(ids([running]));
+    expect(pinned.forkHierarchy.hiddenParents).toEqual([]);
+    const working = hybrid({ workingThreads: [parent, running] });
+    expect(ids(nestedOf(working, parent).threads)).toEqual(ids([running]));
   });
 
   it.each([
@@ -262,7 +255,6 @@ describe("applyHybridThreads", () => {
       { key: key(parent), parent, beforeKey: null },
     ]);
     const nested = nestedOf(result, parent);
-    expect(nested.placement).toBe("row");
     expect(ids(nested.threads)).toEqual(["asks", "running"]);
     expect(ids(nested.finished)).toEqual(["done"]);
     expect(ids(result.activeThreads)).toEqual([]);
@@ -276,7 +268,7 @@ describe("applyHybridThreads", () => {
     (_label, lists) => {
       const result = hybrid({ ...lists, activeThreads: [done] }, { all: [parent, done] });
       expect(result.forkHierarchy.hiddenParents).toEqual([]);
-      expect(nestedOf(result, parent)).toMatchObject({ placement: "row", status: null });
+      expect(nestedOf(result, parent)).toMatchObject({ status: null });
       expect(ids(nestedOf(result, parent).finished)).toEqual(["done"]);
       expect(ids(result.activeThreads)).toEqual([]);
     },
@@ -393,22 +385,12 @@ describe("applyHybridThreads", () => {
     expect(ids(result.activeThreads)).toEqual(["parent", "asks"]);
   });
 
-  it("leaves threads shown above the list out of the nesting", () => {
-    const result = hybrid(
-      { activeThreads: [parent, done], workingThreads: [running] },
-      { shownAboveKeys: new Set([key(done), key(running)]) },
-    );
-    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-  });
-
   it("leaves the partition alone with the hierarchy off", () => {
     const base = partition({ activeThreads: [parent, running] });
     const result = applyHybridThreads(base, {
       enabled: false,
       lineageThreads: [parent, running],
       unlistedChildren: [],
-      tileParentKeys: new Set(),
-      shownAboveKeys: new Set(),
     });
     expect(result.activeThreads).toBe(base.activeThreads);
     expect(result.forkHierarchy.enabled).toBe(false);
@@ -536,26 +518,26 @@ describe("applyHybridThreads in Inbox mode", () => {
 });
 
 describe("real lane shapes", () => {
-  // A grid tile that is also upstream-pinned and itself running.
-  const tile = laneShell(bots, "tile-parent", {
+  // Pinned and itself running.
+  const parent = laneShell(bots, "parent-parent", {
     createdBy: "user",
     creationSource: "web",
     pinnedAt: AT,
     status: "running",
     activityRunStatus: "running",
-    activeRunId: RunId.make("tile-parent-run"),
+    activeRunId: RunId.make("parent-parent-run"),
     latestRunCompletedAt: null,
   });
   // t3_thread_launch with delegatedFrom: listed lineage, held by an awaited command.
   const launched = laneShell(bots, "mcp:launched-lane", {
-    delegatedFrom: { environmentId: bots, threadId: tile.id, title: tile.title },
+    delegatedFrom: { environmentId: bots, threadId: parent.id, title: parent.title },
     pendingBackgroundTasks: [...AWAITED_COMMAND],
   });
   // delegate_task: subagent lineage, no delegatedFrom, created over MCP.
   const delegated = laneShell(bots, "thread:delegated-task:cmd-1", {
     lineage: {
-      rootThreadId: tile.id,
-      parentThreadId: tile.id,
+      rootThreadId: parent.id,
+      parentThreadId: parent.id,
       relationshipToParent: "subagent",
     },
     pendingBackgroundTasks: [...AWAITED_COMMAND],
@@ -563,8 +545,8 @@ describe("real lane shapes", () => {
   // A provider's own Agent tool: the same lineage, created by the provider.
   const native = laneShell(bots, "subagent:explore-1", {
     lineage: {
-      rootThreadId: tile.id,
-      parentThreadId: tile.id,
+      rootThreadId: parent.id,
+      parentThreadId: parent.id,
       relationshipToParent: "subagent",
     },
     creationSource: "provider",
@@ -574,8 +556,8 @@ describe("real lane shapes", () => {
   });
   const sideChat = laneShell(bots, "side-chat", {
     lineage: {
-      rootThreadId: tile.id,
-      parentThreadId: tile.id,
+      rootThreadId: parent.id,
+      parentThreadId: parent.id,
       relationshipToParent: "subagent",
       sideChat: true,
     },
@@ -584,15 +566,15 @@ describe("real lane shapes", () => {
   });
   const workflowStep = laneShell(bots, "workflow-step", {
     lineage: {
-      rootThreadId: tile.id,
-      parentThreadId: tile.id,
+      rootThreadId: parent.id,
+      parentThreadId: parent.id,
       relationshipToParent: "subagent",
       workflowStep: true,
     },
     status: "running",
     activityRunStatus: "running",
   });
-  const all = [tile, launched, delegated, native, sideChat, workflowStep];
+  const all = [parent, launched, delegated, native, sideChat, workflowStep];
   const delegatedUnderParent = new Set([upstreamKey(launched)]);
 
   it("counts a lane its background work holds as working, and a waiting run whose turn ended", () => {
@@ -640,54 +622,37 @@ describe("real lane shapes", () => {
     expect(selectUnlistedChildren(gone, new Set(), NOW)).toEqual([]);
   });
 
-  it("badges a pinned, running grid tile with both waiting lanes", () => {
+  it("puts both waiting lanes behind a pinned, running parent's pill", () => {
     const unlistedChildren = selectUnlistedChildren(all, delegatedUnderParent, NOW);
-    const result = hybrid(
-      { pinnedThreads: [tile] },
-      {
-        all,
-        unlistedChildren,
-        tileParentKeys: new Set([key(tile)]),
-        shownAboveKeys: new Set([key(tile)]),
-      },
-    );
-    const nested = result.forkHierarchy.nestedByParentKey.get(key(tile))!;
-    expect(nested.placement).toBe("tile");
+    const result = hybrid({ pinnedThreads: [parent] }, { all, unlistedChildren });
+    const nested = result.forkHierarchy.nestedByParentKey.get(key(parent))!;
     expect(nested.status).toBe("working");
     expect(ids(nested.threads)).toEqual(["mcp:launched-lane", "thread:delegated-task:cmd-1"]);
     expect(result.forkHierarchy.hiddenParents).toEqual([]);
   });
 
-  it("puts the same lanes behind the pinned row's pill when the parent is a list row", () => {
-    const unlistedChildren = selectUnlistedChildren(all, delegatedUnderParent, NOW);
-    const result = hybrid({ pinnedThreads: [tile] }, { all, unlistedChildren });
-    const nested = result.forkHierarchy.nestedByParentKey.get(key(tile))!;
-    expect(nested.placement).toBe("row");
-    expect(nested.threads).toHaveLength(2);
-  });
-
   it("folds a finished delegate_task lane under its parent", () => {
     const finished = { ...delegated, pendingBackgroundTasks: [] };
     const result = hybrid(
-      { pinnedThreads: [tile] },
+      { pinnedThreads: [parent] },
       {
-        all: [tile, finished],
+        all: [parent, finished],
         unlistedChildren: selectUnlistedChildren([finished], new Set(), NOW),
       },
     );
-    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(tile))!.finished)).toEqual([
+    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(parent))!.finished)).toEqual([
       finished.id,
     ]);
   });
 
   it("nests a lane on another environment under the parent that delegated it", () => {
     const remoteLane = laneShell(mac, "mcp:coding-lane", {
-      delegatedFrom: { environmentId: bots, threadId: tile.id, title: tile.title },
+      delegatedFrom: { environmentId: bots, threadId: parent.id, title: parent.title },
       status: "running",
       activityRunStatus: "running",
       latestRunCompletedAt: null,
     });
-    const threads = [tile, remoteLane];
+    const threads = [parent, remoteLane];
     const unlistedChildren = selectUnlistedChildren(
       threads,
       new Set([upstreamKey(remoteLane)]),
@@ -695,22 +660,20 @@ describe("real lane shapes", () => {
     );
     expect(ids(unlistedChildren)).toEqual(["mcp:coding-lane"]);
     const result = hybrid(
-      { pinnedThreads: [tile] },
+      { pinnedThreads: [parent] },
       {
         all: threads,
         unlistedChildren,
-        tileParentKeys: new Set([key(tile)]),
-        shownAboveKeys: new Set([key(tile)]),
       },
     );
-    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(tile))!.threads)).toEqual([
+    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(parent))!.threads)).toEqual([
       "mcp:coding-lane",
     ]);
   });
 
   it("keeps a provider-native subagent out of the nesting", () => {
     const result = hybrid(
-      { pinnedThreads: [tile] },
+      { pinnedThreads: [parent] },
       { all, unlistedChildren: selectUnlistedChildren([native], new Set(), NOW) },
     );
     expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
@@ -773,32 +736,9 @@ describe("same-environment launched lanes", () => {
       },
     );
     const nested = result.forkHierarchy.nestedByParentKey.get(key(bot))!;
-    expect(nested.placement).toBe("row");
     expect(nested.status).toBe("working");
     expect(ids(nested.threads).toSorted()).toEqual([laneA.id, laneB.id].toSorted());
     expect(ids(result.workingThreads)).toEqual([]);
-  });
-
-  it("(b) nests under a launcher shown as a pinned grid tile, and the badge counts it", () => {
-    const all = [bot, laneA, laneB];
-    const result = hybrid(
-      { pinnedThreads: [bot], workingThreads: [laneA, laneB] },
-      {
-        all,
-        tileParentKeys: new Set([key(bot)]),
-        shownAboveKeys: new Set([key(bot)]),
-        launcherEdges: edgesFor(
-          all,
-          senders([
-            [laneA, bot],
-            [laneB, bot],
-          ]),
-        ),
-      },
-    );
-    const nested = result.forkHierarchy.nestedByParentKey.get(key(bot))!;
-    expect(nested.placement).toBe("tile");
-    expect(nested.threads).toHaveLength(2);
   });
 
   it("folds a finished launched lane under its launcher", () => {
@@ -976,26 +916,34 @@ describe("same-environment launched lanes", () => {
   });
 
   describe("(g) other lanes keep their parents", () => {
-    const tile = laneShell(bots, "tile-parent", {
+    const parent = laneShell(bots, "parent-parent", {
       createdBy: "user",
       creationSource: "web",
       pinnedAt: AT,
       ...RUNNING,
     });
     const delegated = laneShell(bots, "thread:delegated-task:cmd-1", {
-      lineage: { rootThreadId: tile.id, parentThreadId: tile.id, relationshipToParent: "subagent" },
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
       pendingBackgroundTasks: [...AWAITED_COMMAND],
     });
     const fromRemote = laneShell(mac, "mcp:coding-lane", {
-      delegatedFrom: { environmentId: bots, threadId: tile.id, title: tile.title },
+      delegatedFrom: { environmentId: bots, threadId: parent.id, title: parent.title },
       ...RUNNING,
     });
     const native = laneShell(bots, "subagent:explore-1", {
-      lineage: { rootThreadId: tile.id, parentThreadId: tile.id, relationshipToParent: "subagent" },
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
       creationSource: "provider",
       ...RUNNING,
     });
-    const all = [bot, tile, delegated, fromRemote, native];
+    const all = [bot, parent, delegated, fromRemote, native];
     // Answers naming the wrong thread for every one of them change nothing.
     const answers = senders([
       [delegated, bot],
@@ -1012,18 +960,16 @@ describe("same-environment launched lanes", () => {
       const options = {
         all,
         unlistedChildren,
-        tileParentKeys: new Set([key(tile)]),
-        shownAboveKeys: new Set([key(tile)]),
       };
-      const without = hybrid({ pinnedThreads: [bot, tile] }, options);
+      const without = hybrid({ pinnedThreads: [bot, parent] }, options);
       const withAnswers = hybrid(
-        { pinnedThreads: [bot, tile] },
+        { pinnedThreads: [bot, parent] },
         { ...options, launcherEdges: edgesFor(all, answers) },
       );
       expect(withAnswers.forkHierarchy.nestedByParentKey).toEqual(
         without.forkHierarchy.nestedByParentKey,
       );
-      expect(ids(withAnswers.forkHierarchy.nestedByParentKey.get(key(tile))!.threads)).toEqual([
+      expect(ids(withAnswers.forkHierarchy.nestedByParentKey.get(key(parent))!.threads)).toEqual([
         delegated.id,
         fromRemote.id,
       ]);
@@ -1047,7 +993,6 @@ describe("adjacentRowKey", () => {
         {
           parentKey: key(root),
           parentRef: { environmentId: root.environmentId, threadId: root.id },
-          placement: "row" as const,
           threads: [lane],
           finished: [],
           status: "working" as const,

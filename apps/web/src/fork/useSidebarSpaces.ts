@@ -49,7 +49,6 @@ import {
   resolveSpaces,
   restoreSpace,
   setActiveSpace,
-  setGridThread,
   type SidebarSpace,
   type SidebarSpacesState,
 } from "./spaces.logic";
@@ -73,15 +72,9 @@ import { useThreadRuns } from "./useSpaceWorkflows";
 
 export type SpacesThread = EnvironmentThreadShell;
 export type SpacesGroup = SidebarProjectSnapshot;
-export type ForkSpacesView = SpacesView<SpacesThread, SpacesGroup>;
+export type ForkSpacesView = SpacesView<SpacesGroup>;
 
-const GRID_MENU_ID = "fork-space-grid";
 const PROJECT_FILTER_MENU_ID = "filter-by-project";
-
-/** The thread menu's Pin to top grid entry, which the fork handles itself. */
-export function isSpaceGridMenuId(value: string): value is typeof GRID_MENU_ID {
-  return value === GRID_MENU_ID;
-}
 
 // The route each sidebar last followed. Keyed by the reveal AppSidebarLayout owns, so a Settings
 // remount does not read as a new route and pull the sidebar back to the open thread's Space.
@@ -104,8 +97,6 @@ export interface ForkSidebarSpaces {
   readonly enabled: boolean;
   /** The shown Space's project keys, for the sidebar's project scope; null when Spaces are off. */
   readonly scopeKeys: ReadonlyArray<string> | null;
-  /** The shown Space's grid, which the list leaves out. */
-  readonly gridThreadKeys: ReadonlySet<string>;
   readonly view: ForkSpacesView | null;
   readonly routeThreadKey: string | null;
   readonly state: SidebarSpacesState;
@@ -130,18 +121,14 @@ export interface ForkSidebarSpaces {
   readonly addSpace: () => void;
   /** Deletes a Space, with a toast that offers Undo. */
   readonly deleteSpace: (space: SidebarSpace) => void;
-  readonly toggleGrid: (threadKey: string) => void;
   readonly editorOpen: boolean;
   readonly setEditorOpen: (open: boolean) => void;
   /**
-   * The thread menu, with Move to main sidebar / Nest under parent and Pin to top grid added and
-   * the project filter left out when Spaces are on, and Open in side panel first when
-   * `sidePanel` offers it (a background lane a panel can show).
+   * The thread menu, with Move to main sidebar / Nest under parent added and the project filter
+   * left out when Spaces are on, and Open in side panel first when `sidePanel` offers it (a
+   * background lane a panel can show).
    */
-  readonly threadMenu: (
-    api: LocalApi,
-    threadKey: string,
-  ) => {
+  readonly threadMenu: (api: LocalApi) => {
     readonly show: <T extends string>(
       items: readonly ContextMenuItem<T>[],
       position: { x: number; y: number },
@@ -149,7 +136,7 @@ export interface ForkSidebarSpaces {
       placement: ThreadPlacementMenuInput,
       sidePanel?: boolean,
       options?: { minWidth: number },
-    ) => Promise<T | typeof GRID_MENU_ID | ThreadPlacementMenuId | SidePanelMenuId | null>;
+    ) => Promise<T | ThreadPlacementMenuId | SidePanelMenuId | null>;
   };
   /** Starts the toolbar's new thread in the Space's projects; false leaves it to upstream. */
   readonly newThread: (input: {
@@ -168,7 +155,7 @@ const spaceFrame = () =>
 const prefersReducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Slides the Space's header, grid and list in from the side it came from after commit. */
+/** Slides the Space's header and list in from the side it came from after commit. */
 function playSpaceSlide(frame: HTMLElement | null, direction: -1 | 1): void {
   if (frame === null || prefersReducedMotion()) return;
   for (const element of frame.querySelectorAll<HTMLElement>("[data-fork-space-slide]")) {
@@ -239,8 +226,6 @@ export function useSidebarSpaces(input: {
   if (storedSwipe !== null && swipe === null) setSwipe(null);
   const routeKept =
     input.routeThreadRef !== null && keptRouteKeys.has(scopedThreadKey(input.routeThreadRef));
-  // Inbox mode has no Pinned Grid, but where threads are the inbox: its threads list as any other,
-  // and its pins wait for it.
   const inboxMode = isInboxMode(settings);
   const asks = useOpenAsks();
   const runs = useThreadRuns();
@@ -248,7 +233,7 @@ export function useSidebarSpaces(input: {
   const connected = useConnectedEnvironmentIds();
   const view = enabled
     ? buildSpacesView({
-        state: withShownSpace(inboxMode ? withoutGrids(state) : state, swipe?.shown),
+        state: withShownSpace(state, swipe?.shown),
         groups: input.groups,
         threads,
         routeThreadKey,
@@ -272,13 +257,10 @@ export function useSidebarSpaces(input: {
     : null;
   const routeSpaceId = view?.routeSpaceId ?? null;
   const routeOwnerKnown = view?.routeOwnerKnown ?? false;
-  const routeInGrid =
-    routeThreadKey !== null && (view?.gridThreadKeys.has(routeThreadKey) ?? false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows a route that opened a thread in another Space into this Mac's stored Space, once per route, and settles the reveal of a thread the grid shows
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows a route that opened a thread in another Space into this Mac's stored Space, once per route
   useEffect(() => {
     if (!enabled || routeThreadKey === null) return;
-    if (routeInGrid) completeSidebarRouteReveal(routeReveal);
     // A thread whose project has not loaded yet is followed once it has.
     if (!routeOwnerKnown) return;
     if (pendingRouteKeys.get(routeReveal) === routeThreadKey || routeKept) {
@@ -299,7 +281,7 @@ export function useSidebarSpaces(input: {
         activeSpaceId: next.activeSpaceId,
       });
     }
-  }, [enabled, routeInGrid, routeKept, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
+  }, [enabled, routeKept, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
 
   const shownSpaceIdForRoute = view?.shownSpace.id ?? null;
   const swiping = swipe !== null;
@@ -463,25 +445,12 @@ export function useSidebarSpaces(input: {
       },
     });
   };
-  const toggleGrid = (threadKey: string) => {
-    if (shownSpace === null) return;
-    save(
-      setGridThread(
-        state,
-        shownSpace.id,
-        threadKey,
-        !shownSpace.gridThreadKeys.includes(threadKey),
-      ),
-    );
-  };
-
   return {
     enabled,
     scopeKeys:
       view === null || shownSpace === null
         ? null
         : (view.projects.groupsBySpace.get(shownSpace.id) ?? []).map((group) => group.projectKey),
-    gridThreadKeys: view?.gridThreadKeys ?? NO_KEYS,
     view,
     routeThreadKey,
     state,
@@ -500,10 +469,9 @@ export function useSidebarSpaces(input: {
     openThreadInSpace,
     addSpace,
     deleteSpace: removeSpace,
-    toggleGrid,
     editorOpen: enabled && editorOpen,
     setEditorOpen,
-    threadMenu: (api, threadKey) => ({
+    threadMenu: (api) => ({
       show: (baseItems, position, source, placement, sidePanel = false, options) => {
         const items = withSidePanelItem(
           withThreadPlacementItem(baseItems, placement, {
@@ -515,20 +483,8 @@ export function useSidebarSpaces(input: {
           gt`Open in side panel`,
         );
         if (shownSpace === null) return api.contextMenu.show(items, position, source, options);
-        const listed = items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID);
-        if (inboxMode && shownSpace.threadsInbox !== true)
-          return api.contextMenu.show(listed, position, source, options);
-        const inGrid = shownSpace.gridThreadKeys.includes(threadKey);
-        return api.contextMenu.show<(typeof items)[number]["id"] | typeof GRID_MENU_ID>(
-          [
-            ...listed,
-            {
-              id: GRID_MENU_ID,
-              label: inGrid ? gt`Remove from top grid` : gt`Pin to top grid`,
-              icon: inGrid ? "pin-off" : "pin",
-              separatorBefore: true,
-            },
-          ],
+        return api.contextMenu.show(
+          items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID),
           position,
           source,
           options,
@@ -572,17 +528,7 @@ export function useSidebarSpaces(input: {
   };
 }
 
-const NO_KEYS: ReadonlySet<string> = new Set();
 const NO_THREADS: ReadonlyArray<SpacesThread> = [];
-
-const withoutGrids = (state: SidebarSpacesState): SidebarSpacesState => ({
-  ...state,
-  spaces: state.spaces.map((space) =>
-    space.gridThreadKeys.length === 0 || space.threadsInbox === true
-      ? space
-      : { ...space, gridThreadKeys: [] },
-  ),
-});
 
 const withShownSpace = (
   state: SidebarSpacesState,

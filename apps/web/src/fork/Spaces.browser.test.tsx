@@ -118,8 +118,6 @@ function space(id: string, name: string, projectKeys: string[], extra: Partial<S
     icon: "folder" as const,
     tint: "sky" as const,
     projectKeys,
-    gridThreadKeys: [],
-    gridLabels: {},
     ...extra,
   };
 }
@@ -139,7 +137,6 @@ async function setup(
   const previousSettings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-  // The Board off: these Spaces keep their Pinned Grid, which Inbox mode drops.
   updateForkSettings({
     spacesEnabled: true,
     boardEnabled: false,
@@ -193,14 +190,6 @@ const shownSpace = () =>
 const dot = (id: string) => document.querySelector<HTMLElement>(`[data-testid="space-dot-${id}"]`)!;
 const row = (entry: { readonly id: ThreadId }) =>
   document.querySelector<HTMLElement>(`[data-sidebar-row="${threadKey(entry)}"]`);
-const tiles = () =>
-  [...document.querySelectorAll<HTMLElement>('[data-testid^="space-grid-tile-"]')].map((element) =>
-    element.dataset.testid!.slice("space-grid-tile-".length),
-  );
-const tileLabel = (entry: { readonly id: ThreadId }) =>
-  document
-    .querySelector(`[data-testid="space-grid-tile-${threadKey(entry)}"] .line-clamp-2`)
-    ?.textContent?.trim() ?? null;
 const contextMenu = (element: Element) =>
   element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
 
@@ -388,7 +377,7 @@ describe("Spaces sidebar", () => {
     expect(back).not.toHaveBeenCalled();
   });
 
-  it("replaces the project menu and saved views with the Space, its grid and the dots", async () => {
+  it("replaces the project menu and saved views with the Space and the dots", async () => {
     using stack = new DisposableStack();
     await setup(stack);
     await using _screen = await renderSidebar();
@@ -401,8 +390,8 @@ describe("Spaces sidebar", () => {
     expect(text()).not.toContain("Eagle lane in repo");
     expect(page.getByRole("button", { name: "Projects" }).query()).toBeNull();
     expect(page.getByRole("button", { name: "Saved view" }).query()).toBeNull();
-    // An empty grid takes no room: the filter bar follows the header directly.
-    expect(document.querySelector('[data-testid="space-grid"]')).toBeNull();
+    // They replace saved views, so no filter bar takes height under the header.
+    expect(document.querySelector('[data-testid="sidebar-filter-bar"]')).toBeNull();
 
     // The dots sit right above Settings, Home's filled, Work's flagged as waiting, each a button
     // named for its Space.
@@ -670,55 +659,15 @@ describe("Spaces sidebar", () => {
     expect(readForkSettings().activeSpaceId).toBe("work");
   });
 
-  it("pins threads to the grid from the list, renames a tile and moves it back", async () => {
+  it("offers no project filter in a thread's menu", async () => {
     using stack = new DisposableStack();
-    const { show, handleNewThread } = await setup(stack);
-    await using screen = await renderSidebar();
-    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    const { show } = await setup(stack);
+    await using _screen = await renderSidebar();
     await expect.element(page.getByText("Chief brief")).toBeInTheDocument();
-
-    show.mockResolvedValueOnce("fork-space-grid");
     contextMenu(row(chiefBrief)!);
-    await vi.waitFor(() => expect(tiles()).toEqual([threadKey(chiefBrief)]));
-    const items = show.mock.calls[0]![0] as Array<{ id: string; label: string }>;
-    expect(items.at(-1)).toMatchObject({ id: "fork-space-grid", label: "Pin to top grid" });
-    // The Space has no project filter to offer.
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    const items = show.mock.calls[0]![0] as Array<{ id: string }>;
     expect(items.some((item) => item.id === "filter-by-project")).toBe(false);
-    // Shown in the grid, the thread leaves the list; its only tile is named for its project.
-    await vi.waitFor(() => expect(row(chiefBrief)).toBeNull());
-    const tile = page.getByTestId(`space-grid-tile-${threadKey(chiefBrief)}`);
-    await vi.waitFor(() => expect(tileLabel(chiefBrief)).toBe("Chief"));
-
-    // Spaces replace saved views, so no filter bar takes height under the grid.
-    expect(document.querySelector('[data-testid="sidebar-filter-bar"]')).toBeNull();
-    expect(document.body.textContent).not.toMatch(/Needs me/);
-    const disc = tile.element().querySelector<HTMLElement>(".size-12.rounded-full")!;
-    expect(disc.getBoundingClientRect().width).toBe(48);
-
-    await userEvent.click(tile.getByRole("button"));
-    expect(navigate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ params: expect.objectContaining({ threadId: "Chief brief" }) }),
-    );
-
-    show.mockResolvedValueOnce("rename");
-    contextMenu(tile.getByRole("button").element());
-    const input = page.getByTestId("space-grid-rename");
-    await expect.element(input).toBeVisible();
-    await userEvent.fill(input, "Brief");
-    await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(tileLabel(chiefBrief)).toBe("Brief"));
-    expect(readForkSettings().spaces[0]!.gridLabels).toEqual({ [threadKey(chiefBrief)]: "Brief" });
-
-    show.mockResolvedValueOnce("new-thread");
-    contextMenu(tile.getByRole("button").element());
-    await vi.waitFor(() =>
-      expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(bots, chief.id)),
-    );
-
-    show.mockResolvedValueOnce("unpin");
-    contextMenu(tile.getByRole("button").element());
-    await vi.waitFor(() => expect(tiles()).toEqual([]));
-    await vi.waitFor(() => expect(row(chiefBrief)).not.toBeNull());
   });
 
   it("shows a change made in another window, and reads storage only then", async () => {
@@ -747,29 +696,6 @@ describe("Spaces sidebar", () => {
     window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
     await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
     expect(readForkSettings().boardUrl).toBe("https://board.test/");
-  });
-
-  it("marks grid tiles that need the user", async () => {
-    using stack = new DisposableStack();
-    await setup(stack, {
-      spaces: [HOME, EYE, { ...WORK, gridThreadKeys: [threadKey(repoAsk), threadKey(eagleLane)] }],
-      activeSpaceId: "work",
-    });
-    await using _screen = await renderSidebar();
-    await vi.waitFor(() => expect(tiles()).toEqual([threadKey(repoAsk), threadKey(eagleLane)]));
-    // Two tiles from one project are named by thread.
-    expect(tileLabel(repoAsk)).toBe("Repo asks");
-    expect(tileLabel(eagleLane)).toBe("Eagle lane in repo");
-    expect(
-      document
-        .querySelector(`[data-testid="space-grid-tile-${threadKey(repoAsk)}"]`)!
-        .getAttribute("data-status"),
-    ).toBe("needs");
-    expect(
-      document
-        .querySelector(`[data-testid="space-grid-tile-${threadKey(eagleLane)}"]`)!
-        .getAttribute("data-status"),
-    ).not.toBe("needs");
   });
 
   it("starts a new thread in the Space's only project", async () => {
@@ -827,11 +753,7 @@ describe("Spaces sidebar", () => {
 
   it("puts a deleted Space back as it was from the toast's Undo", async () => {
     using stack = new DisposableStack();
-    const eye = {
-      ...EYE,
-      gridThreadKeys: [threadKey(eagleMain)],
-      gridLabels: { [threadKey(eagleMain)]: "Main" },
-    };
+    const eye = { ...EYE, workflowTag: "eyes" };
     // The default and the shown Space, first of three.
     await setup(stack, { spaces: [eye, HOME, WORK] });
     stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
@@ -845,7 +767,7 @@ describe("Spaces sidebar", () => {
     localStorage.setItem(LAST_THREADS, JSON.stringify(remembered));
     await using _toasts = await render(<ToastProvider>{null}</ToastProvider>);
     await using _screen = await renderSidebar();
-    await vi.waitFor(() => expect(tileLabel(eagleMain)).toBe("Main"));
+    await vi.waitFor(() => expect(row(eagleMain)).not.toBeNull());
     const before = readForkSettings();
 
     const deleteShown = async () => {
@@ -862,7 +784,6 @@ describe("Spaces sidebar", () => {
       (page.getByRole("button", { name: "Undo" }).element() as HTMLElement).click();
       await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
       expect(readForkSettings()).toEqual(before);
-      expect(tileLabel(eagleMain)).toBe("Main");
     };
 
     await deleteShown();
@@ -877,54 +798,42 @@ describe("Spaces sidebar", () => {
     expect(lastThreads()).toEqual({ ...remembered, home: threadKey(pennyClose) });
   });
 
-  it("jumps with ⌘1–9 through the Pinned Grid tiles first, then the list below", async () => {
+  it("lists the threads an older version kept in its top grid, and ⌘1 is the first row", async () => {
     using stack = new DisposableStack();
-    await setup(stack, {
-      spaces: [{ ...HOME, gridThreadKeys: [threadKey(chiefBrief)] }, EYE, WORK],
-    });
+    await setup(stack);
+    const saved = JSON.parse(localStorage.getItem(FORK_SETTINGS_STORAGE_KEY)!) as {
+      spaces: object[];
+    };
+    const grid = [threadKey(pennyClose), threadKey(chiefBrief), "bots:gone"];
+    localStorage.setItem(
+      FORK_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...saved,
+        spaces: saved.spaces.map((entry, index) => ({
+          ...entry,
+          gridThreadKeys: index === 0 ? grid : [],
+          gridLabels: index === 0 ? { [threadKey(chiefBrief)]: "Brief" } : {},
+        })),
+      }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
     const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     stack.defer(() => platform.mockRestore());
     await using screen = await renderSidebar();
     const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
-    await vi.waitFor(() => expect(tiles()).toEqual([threadKey(chiefBrief)]));
-    await expect.element(page.getByText("Penny close")).toBeInTheDocument();
-    const openedThread = () =>
-      (navigate.mock.lastCall?.[0] as { params?: { threadId?: string } } | undefined)?.params
-        ?.threadId;
-    const hint = (selector: string) =>
-      document.querySelector(`${selector} [data-jump-hint]`)?.textContent ?? null;
-
-    // The one tile is number 1; the first list row below it is number 2.
-    await userEvent.keyboard("{Meta>}1{/Meta}");
-    await vi.waitFor(() => expect(openedThread()).toBe("Chief brief"));
-    await userEvent.keyboard("{Meta>}2{/Meta}");
-    await vi.waitFor(() => expect(openedThread()).toBe("Penny close"));
-
-    // Holding ⌘ numbers the tile and the row the same way.
-    await userEvent.keyboard("{Meta>}");
-    await vi.waitFor(() =>
-      expect(hint(`[data-testid="space-grid-tile-${threadKey(chiefBrief)}"]`)).toBe("⌘1"),
+    await vi.waitFor(() => expect(row(chiefBrief)).not.toBeNull());
+    const listed = [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")].map(
+      (element) => element.dataset.sidebarRow,
     );
-    expect(hint(`[data-sidebar-row="${threadKey(pennyClose)}"]`)).toBe("⌘2");
-    await userEvent.keyboard("{/Meta}");
-    await vi.waitFor(() => expect(document.querySelector("[data-jump-hint]")).toBeNull());
+    expect(listed.toSorted()).toEqual([threadKey(chiefBrief), threadKey(pennyClose)]);
 
-    // With both pinned, the tiles take 1 and 2 in grid order.
-    updateForkSettings({
-      spaces: [
-        { ...HOME, gridThreadKeys: [threadKey(pennyClose), threadKey(chiefBrief)] },
-        EYE,
-        WORK,
-      ],
-    });
-    await vi.waitFor(() => expect(tiles()).toEqual([threadKey(pennyClose), threadKey(chiefBrief)]));
     await userEvent.keyboard("{Meta>}1{/Meta}");
-    await vi.waitFor(() => expect(openedThread()).toBe("Penny close"));
-    await userEvent.keyboard("{Meta>}2{/Meta}");
-    await vi.waitFor(() => expect(openedThread()).toBe("Chief brief"));
-    navigate.mockClear();
-    await userEvent.keyboard("{Meta>}3{/Meta}");
-    expect(navigate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ threadId: listed[0]!.slice(`${bots}:`.length) }),
+      }),
+    );
   });
 
   it("hides the dots while there is one Space and adds more from ••• and Settings", async () => {

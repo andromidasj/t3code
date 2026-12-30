@@ -4,7 +4,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useGT, part, plural } from "gt-react";
-import { CheckIcon, ChevronDownIcon, PanelRightIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, PanelRightIcon } from "lucide-react";
 import {
   sideThreadOpenIntentOf,
   type SideThreadOpenIntent,
@@ -13,7 +13,6 @@ import {
   memo,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type PointerEvent,
   type ReactNode,
 } from "react";
 import { shallow } from "zustand/shallow";
@@ -461,94 +460,6 @@ const NestedChildRow = memo(function NestedChildRow(props: {
     </li>
   );
 });
-
-const BADGE_TONE: Record<ShownStatus, string> = {
-  approval: "bg-warning-surface text-warning-foreground ring-warning/40",
-  input: "bg-indigo-500/15 text-indigo-600 ring-indigo-500/35 dark:text-indigo-300",
-  failed: "bg-error-surface text-error-foreground ring-error/40",
-  working: cn("bg-sidebar-control-surface ring-foreground/10", RUNNING_TEXT_CLASS),
-  finished: "bg-sidebar-control-surface text-sidebar-muted-foreground ring-foreground/10",
-};
-
-/** The corner badge on a grid tile with background children; it opens their drawer under the grid. */
-export function TileChildrenBadge(props: {
-  readonly nested: NestedChildThreads<unknown>;
-  readonly open: boolean;
-  readonly tileLabel: string;
-  readonly onToggle: () => void;
-}) {
-  const gt = useGT();
-  const statusLabel = useStatusLabel();
-  const { nested } = props;
-  const shown = nested.status ?? "finished";
-  return (
-    <button
-      type="button"
-      data-testid={`space-grid-child-badge-${nested.parentKey}`}
-      data-status={shown}
-      aria-expanded={props.open}
-      aria-label={gt`${{ label: props.tileLabel }}: ${{ children: childCountLabel(gt, statusLabel, nested) }}`}
-      className={cn(
-        HIT_AREA_CLASS,
-        "absolute top-1 left-1 z-10 inline-flex h-4.5 min-w-4.5 cursor-pointer items-center justify-center gap-0.5 rounded-full px-1 text-2xs font-semibold tabular-nums ring-1 ring-inset outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
-        BADGE_TONE[shown],
-        props.open && "ring-2",
-      )}
-      onClick={(event) => {
-        event.stopPropagation();
-        props.onToggle();
-      }}
-      onPointerDown={(event: PointerEvent) => event.stopPropagation()}
-    >
-      <ChildStatusIcon status={shown} className="size-2.5" />
-      <span>{toggleCount(nested)}</span>
-    </button>
-  );
-}
-
-/** The one tile drawer under the grid: the open tile's children. */
-export function TileChildrenDrawer(
-  props: NestedChildListProps & {
-    readonly tileLabel: string;
-    readonly project: ProjectFaviconProject | null;
-    readonly onClose: () => void;
-  },
-) {
-  const gt = useGT();
-  const count = props.nested.threads.length;
-  return (
-    <section
-      data-testid="space-grid-children-drawer"
-      aria-label={gt`Background threads of ${{ title: props.tileLabel }}`}
-      className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50 pb-1"
-    >
-      {/* Clipped, or Close's 44px touch target would cover the tiles and the first row. */}
-      <div className="flex h-7 items-center gap-1.5 overflow-clip ps-2.5 pe-0.5 text-xs">
-        {props.project !== null ? (
-          <ProjectFavicon project={props.project} className="size-3.5 shrink-0" />
-        ) : null}
-        <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground">
-          {props.tileLabel}
-        </span>
-        {count > 0 ? (
-          <span className="shrink-0 tabular-nums text-sidebar-muted-foreground">
-            {gt({ context: "background threads running or waiting" })`${{ count }} active`}
-          </span>
-        ) : null}
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
-          data-testid="space-grid-children-close"
-          aria-label={gt`Close`}
-          onClick={props.onClose}
-        >
-          <XIcon aria-hidden />
-        </Button>
-      </div>
-      <NestedChildList {...props} label={props.tileLabel} />
-    </section>
-  );
-}
 
 /**
  * A parent the list does not show (settled, snoozed, out of scope or archived), dimmed, holding

@@ -10,7 +10,6 @@ import { threadState } from "./threadAskCache";
 import type { ThreadAsk } from "./threadAsks.logic";
 import {
   buildSpacesView,
-  conciseThreadLabel,
   filterSpaceThreads,
   resolveSpaceScope,
   type SpacesGroup,
@@ -92,8 +91,6 @@ function state(overrides: Partial<SidebarSpacesState> = {}): SidebarSpacesState 
         icon: "home",
         tint: "indigo",
         projectKeys: [],
-        gridThreadKeys: [],
-        gridLabels: {},
       },
       {
         id: "eye",
@@ -101,8 +98,6 @@ function state(overrides: Partial<SidebarSpacesState> = {}): SidebarSpacesState 
         icon: "eye",
         tint: "sky",
         projectKeys: ["key:eagle"],
-        gridThreadKeys: [],
-        gridLabels: {},
       },
       {
         id: "work",
@@ -110,8 +105,6 @@ function state(overrides: Partial<SidebarSpacesState> = {}): SidebarSpacesState 
         icon: "briefcase",
         tint: "emerald",
         projectKeys: ["key:max", "key:repo"],
-        gridThreadKeys: [],
-        gridLabels: {},
       },
     ],
     defaultSpaceId: "home",
@@ -142,16 +135,6 @@ function view(
     ...(input.asks ? { asks: input.asks } : {}),
   });
 }
-
-const withGrid = (spaceId: string, gridThreadKeys: string[], labels = {}) => {
-  const base = state();
-  return {
-    ...base,
-    spaces: base.spaces.map((entry) =>
-      entry.id === spaceId ? { ...entry, gridThreadKeys, gridLabels: labels } : entry,
-    ),
-  };
-};
 
 describe("Space membership", () => {
   it("lists a lane's ask in its own Space when its launcher's can't show it, and no side chat", () => {
@@ -387,61 +370,6 @@ describe("following the route", () => {
     const unknown = view([], { routeThreadKey: "bots:nope", routeChanged: true });
     expect(unknown.routeSpaceId).toBeNull();
     expect(unknown.routeOwnerKnown).toBe(false);
-  });
-});
-
-describe("the pinned grid", () => {
-  it("shows the shown Space's live pins in order, and leaves out the rest", () => {
-    const a = thread("a", "eagle");
-    const b = thread("b", "eagle", { archived: true });
-    const c = thread("c", "chief");
-    const result = view([a, b, c], {
-      state: { ...withGrid("eye", [key(c), key(b), key(a), "bots:missing"]), activeSpaceId: "eye" },
-    });
-    expect(result.tiles.map((tile) => tile.thread.id)).toEqual(["a"]);
-    expect([...result.gridThreadKeys]).toEqual([key(a)]);
-  });
-
-  it("labels a project's only tile by project, several by thread, and custom labels win", () => {
-    const solo = thread("solo", "chief", { title: "Morning brief" });
-    const one = thread("one", "eagle", { title: "👉 EER-412 fix the export" });
-    const two = thread("two", "eagle", { title: "Review queue" });
-    const home = view([solo], { state: withGrid("home", [key(solo)]) });
-    expect(home.tiles[0]!.label).toBe("chief");
-    const eye = view([one, two], {
-      state: {
-        ...withGrid("eye", [key(one), key(two)], { [key(two)]: "Queue" }),
-        activeSpaceId: "eye",
-      },
-    });
-    expect(eye.tiles.map((tile) => [tile.label, tile.defaultLabel])).toEqual([
-      ["EER-412", "EER-412"],
-      ["Queue", "Review queue"],
-    ]);
-    expect(conciseThreadLabel("  👉 Pick a flight")).toBe("Pick a flight");
-  });
-
-  it("rolls up its lanes' status, marks unread and the open thread, and filters by Needs me", () => {
-    const main = thread("eagle main", "eagle");
-    const lane = thread("lane", "repo", { delegatedFrom: "eagle main", approval: true });
-    const busy = thread("busy", "eagle", { run: "running" });
-    const quiet = thread("quiet", "eagle", { unread: true });
-    const gridState = {
-      ...withGrid("eye", [key(main), key(busy), key(quiet)]),
-      activeSpaceId: "eye",
-    };
-    const all = view([main, lane, busy, quiet], {
-      state: gridState,
-      routeThreadKey: key(busy),
-    });
-    expect(
-      all.tiles.map((tile) => [tile.thread.id, tile.status, tile.unread, tile.selected]),
-    ).toEqual([
-      ["eagle main", "needs", false, false],
-      ["busy", "working", false, true],
-      ["quiet", "idle", true, false],
-    ]);
-    expect(all.gridThreadKeys.size).toBe(3);
   });
 });
 

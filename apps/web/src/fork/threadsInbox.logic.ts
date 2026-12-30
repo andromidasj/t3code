@@ -1,9 +1,10 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 
 import { inboxThreadRequest } from "./inbox.logic";
-import { isThreadRunning } from "./sidebarHierarchy";
+import { isThreadRunning, sidebarThreadKey, type SidebarHierarchyThread } from "./sidebarHierarchy";
 import type { ThreadAsk } from "./threadAsks.logic";
 
 /** Why a thread needs the user, the most urgent first. */
@@ -84,79 +85,150 @@ export function threadNeed(input: {
 
 export type ThreadNeeds = ReadonlyMap<string, ThreadNeed>;
 
+/** Since when it waits, or its index among those that don't; null: wherever it belongs now. */
+type HeldPlace = { readonly since: number } | { readonly index: number } | null;
+
 /** Where the open thread's row was when it was opened, which it keeps while it stays open. */
 export interface HeldRow {
   readonly key: string;
-  readonly list: "needs" | "rest" | "working";
-  readonly index: number;
-  readonly since: number;
+  readonly list: "listed" | "working";
+  /** Its place in its group, and its group's in the list; a thread without a group is its own. */
+  readonly row: HeldPlace;
+  readonly block: HeldPlace;
+  /** Its group, and whether it is pinned: changing either moves the row at once. */
+  readonly filed: string;
 }
 
 export interface ThreadsInboxLists<T> {
-  /** What needs the user, the oldest wait first. */
-  readonly needs: readonly T[];
-  readonly rest: readonly T[];
+  /** Pinned threads and whole groups with a pinned member, in the order of the pins. */
+  readonly pinned: readonly T[];
+  readonly listed: readonly T[];
   readonly working: readonly T[];
+  readonly held: HeldRow | null;
+}
+
+type InboxThread = Pick<SidebarHierarchyThread, "environmentId" | "id" | "group">;
+
+/** What waits, the oldest first, so a new wait never moves those above it; then the rest as they came. */
+function byWait<T>(
+  items: readonly { readonly key: string; readonly item: T; readonly since: number | null }[],
+  held: { readonly key: string; readonly place: HeldPlace } | null,
+): T[] {
+  const place = held?.place ?? null;
+  const heldItem = place === null ? undefined : items.find((entry) => entry.key === held?.key);
+  const others = items.filter((entry) => entry !== heldItem);
+  const waiting = others.flatMap(({ since, ...entry }) =>
+    since === null ? [] : [{ ...entry, since }],
+  );
+  const quiet = others.filter((entry) => entry.since === null);
+  if (heldItem !== undefined && place !== null) {
+    if ("since" in place) waiting.push({ ...heldItem, since: place.since });
+    else quiet.splice(place.index, 0, heldItem);
+  }
+  waiting.sort((a, b) => a.since - b.since || (a.key < b.key ? -1 : 1));
+  return [...waiting, ...quiet].map((entry) => entry.item);
 }
 
 /**
- * A Space's one list: the threads that need the user, the oldest wait first, so a new one never
- * renumbers those above it, then the others in the order they came. The held row stays where it
- * was whatever its thread does meanwhile.
+ * A Space's one list: first the pins, each with its whole group, then the groups and the ungrouped
+ * threads together, the one with the oldest wait on top. Inside a group too, what waits leads. What
+ * works is under Working, a group's or a pinned thread's too. The open thread's row, and its group,
+ * stay where they were whatever its thread does meanwhile, unless the user pins or regroups it.
  */
-export function threadsInboxLists<T>(input: {
-  readonly listed: readonly T[];
+export function threadsInboxLists<T extends InboxThread>(input: {
+  /** In the order of the pins, those at work too. */
+  readonly pinned: readonly T[];
+  readonly active: readonly T[];
   readonly working: readonly T[];
   /** Threads the list leaves out unless they need the user. */
   readonly hidden: readonly T[];
   readonly needs: ThreadNeeds;
+  readonly openKey: string | null;
   readonly held: HeldRow | null;
-  readonly keyOf: (thread: T) => string;
 }): ThreadsInboxLists<T> {
-  const { needs, held, keyOf } = input;
+  const { needs, openKey } = input;
+  const blockOf = (thread: T) => thread.group?.id ?? sidebarThreadKey(thread);
   const byKey = new Map<string, T>();
-  for (const thread of [...input.listed, ...input.working]) byKey.set(keyOf(thread), thread);
-  for (const thread of input.hidden) {
-    const key = keyOf(thread);
-    if (needs.has(key) || key === held?.key) byKey.set(key, thread);
+  for (const thread of [...input.pinned, ...input.active, ...input.working]) {
+    byKey.set(sidebarThreadKey(thread), thread);
   }
-  const heldThread = held === null ? undefined : byKey.get(held.key);
-  const isHeld = (key: string) => heldThread !== undefined && key === held?.key;
-  const waiting = [...byKey]
-    .flatMap(([key, thread]) => {
-      const since = isHeld(key)
-        ? held?.list === "needs"
-          ? held.since
-          : undefined
-        : needs.get(key)?.since;
-      return since === undefined ? [] : [{ key, thread, since }];
-    })
-    .toSorted((a, b) => a.since - b.since || (a.key < b.key ? -1 : 1));
-  const others = (threads: readonly T[], list: HeldRow["list"]) => {
-    const rows = threads.filter((thread) => !needs.has(keyOf(thread)) && !isHeld(keyOf(thread)));
-    return heldThread === undefined || held?.list !== list
-      ? rows
-      : rows.toSpliced(Math.min(held.index, rows.length), 0, heldThread);
+  for (const thread of input.hidden) {
+    const key = sidebarThreadKey(thread);
+    if (needs.has(key) || (key === openKey && key === input.held?.key)) byKey.set(key, thread);
+  }
+  const pinnedBlocks = new Set(input.pinned.map(blockOf));
+  const open = openKey === null ? undefined : byKey.get(openKey);
+  const filed =
+    open === undefined ? "" : `${pinnedBlocks.has(blockOf(open)) ? "pinned" : ""}:${blockOf(open)}`;
+  let held = open !== undefined && input.held?.key === openKey ? input.held : null;
+  if (held !== null && held.filed !== filed) {
+    held = held.list === "working" ? null : { ...held, row: null, block: null, filed };
+  }
+
+  const workingKeys = new Set(input.working.map(sidebarThreadKey));
+  const blocks = new Map<string, T[]>();
+  for (const [key, thread] of byKey) {
+    const works = key === held?.key ? held.list === "working" : workingKeys.has(key);
+    if (works && (key === held?.key || !needs.has(key))) continue;
+    const block = blocks.get(blockOf(thread));
+    if (block) block.push(thread);
+    else blocks.set(blockOf(thread), [thread]);
+  }
+  const sinceOf = (thread: T) => needs.get(sidebarThreadKey(thread))?.since ?? null;
+  const blockSince = (threads: readonly T[]) => {
+    const since = threads.flatMap((thread) => sinceOf(thread) ?? []);
+    return since.length === 0 ? null : Math.min(...since);
+  };
+  const rowsOf = (threads: readonly T[]) =>
+    byWait(
+      threads.map((item) => ({ key: sidebarThreadKey(item), item, since: sinceOf(item) })),
+      held === null ? null : { key: held.key, place: held.row },
+    );
+  const loose = byWait(
+    [...blocks]
+      .filter(([key]) => !pinnedBlocks.has(key))
+      .map(([key, item]) => ({ key, item, since: blockSince(item) })),
+    held === null || open === undefined ? null : { key: blockOf(open), place: held.block },
+  );
+  const working = input.working.filter((thread) => {
+    const key = sidebarThreadKey(thread);
+    return key !== held?.key && !needs.has(key);
+  });
+  if (held?.list === "working" && open !== undefined) {
+    const at = held.row !== null && "index" in held.row ? held.row.index : working.length;
+    working.splice(at, 0, open);
+  }
+  const lists = {
+    pinned: [...pinnedBlocks].flatMap((key) => rowsOf(blocks.get(key) ?? [])),
+    listed: loose.flatMap(rowsOf),
+    working: adjacentGroupMembers(working),
+  };
+  if (open === undefined) return { ...lists, held: null };
+  if (held?.row != null) return { ...lists, held };
+
+  // The place it has now, to hold it there from here on.
+  const at = lists.working.indexOf(open);
+  if (at >= 0) {
+    const row = { index: at };
+    return { ...lists, held: { key: openKey!, list: "working", row, block: row, filed } };
+  }
+  const group = rowsOf(blocks.get(blockOf(open))!);
+  const placeIn = <I>(items: readonly I[], item: I, since: (item: I) => number | null) => {
+    const own = since(item);
+    return own !== null
+      ? { since: own }
+      : { index: Math.max(0, items.filter((entry) => since(entry) === null).indexOf(item)) };
   };
   return {
-    needs: waiting.map((row) => row.thread),
-    rest: others(input.listed, "rest"),
-    working: others(input.working, "working"),
+    ...lists,
+    held: {
+      key: openKey!,
+      list: "listed",
+      row: placeIn(group, open, sinceOf),
+      block: placeIn(loose, blocks.get(blockOf(open))!, blockSince),
+      filed,
+    },
   };
-}
-
-/** The place `key` has in the lists now, to hold it there; null when it isn't in them. */
-export function heldRow<T>(
-  lists: ThreadsInboxLists<T>,
-  needs: ThreadNeeds,
-  key: string,
-  keyOf: (thread: T) => string,
-): HeldRow | null {
-  for (const list of ["needs", "rest", "working"] as const) {
-    const index = lists[list].findIndex((thread) => keyOf(thread) === key);
-    if (index >= 0) return { key, list, index, since: needs.get(key)?.since ?? 0 };
-  }
-  return null;
 }
 
 /**
@@ -178,6 +250,22 @@ export function nextNeedingKey(input: {
         key !== current && input.needs.has(key) && !passesOver(key, input.needs, input.skipped),
     ) ?? null
   );
+}
+
+/**
+ * The questions in a folded group's threads, a pending request counted as one, to show on its
+ * heading; else a failed run in it, which reading doesn't clear.
+ */
+export function groupNeed(keys: readonly string[], needs: ThreadNeeds): number | "failed" | null {
+  let questions = 0;
+  let failed = false;
+  for (const key of keys) {
+    const need = needs.get(key);
+    if (need === undefined) continue;
+    questions += need.asks + (need.kind === "approval" || need.kind === "input" ? 1 : 0);
+    failed ||= need.kind === "failed";
+  }
+  return questions > 0 ? questions : failed ? "failed" : null;
 }
 
 /** Whether moving on passes the thread over: it waits only with asks the user skipped. */

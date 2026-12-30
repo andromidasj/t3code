@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
+import { forkNeedStatus, type ForkRowNeed } from "~/fork/threadsInboxRow";
 import { ThreadGroupIcon } from "../ProjectFavicon";
 import { projectIconTintClassName } from "../../projectIconColors";
 import {
@@ -245,6 +246,8 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
+  /** Fork: the questions in it, or its failed run, where threads are the inbox. */
+  forkNeed: ForkRowNeed;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -318,9 +321,12 @@ export function SidebarThreadGroup(props: {
   const headingStatus = localLastVisitedAtById
     ? resolveHeadingStatus(members, localLastVisitedAtById)
     : null;
-  const status = headingStatus
-    ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
-    : null;
+  const forkStatus = collapsed ? (forkNeedStatus(props.forkNeed, gt)?.topStatus ?? null) : null;
+  const status = forkStatus
+    ? forkStatus
+    : headingStatus
+      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
+      : null;
   const pullRequestCount = threadGroupPullRequestCount(members);
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -436,7 +442,7 @@ export function SidebarThreadGroup(props: {
         ) : null}
         <span
           className={cn(
-            "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
+            "flex min-w-3 items-center justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
             menuOpen && "not-any-pointer-coarse:opacity-0",
           )}
         >
@@ -446,6 +452,11 @@ export function SidebarThreadGroup(props: {
                 icon={status.icon}
                 className={status.icon === "waiting" ? "text-info-foreground" : status.className}
               />
+              {forkStatus !== null && typeof props.forkNeed === "number" ? (
+                <span aria-hidden className="ms-1 font-medium text-warning-foreground">
+                  {props.forkNeed}
+                </span>
+              ) : null}
               <span className="sr-only">{status.label}</span>
             </>
           ) : (

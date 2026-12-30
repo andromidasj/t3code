@@ -5,10 +5,11 @@ import { makeThreadFixture } from "~/test-fixtures";
 
 import type { ThreadAsk } from "./threadAsks.logic";
 import {
-  heldRow,
+  groupNeed,
   nextNeedingKey,
   threadNeed,
   threadsInboxLists,
+  type HeldRow,
   type ThreadNeed,
   type ThreadNeedKind,
 } from "./threadsInbox.logic";
@@ -104,48 +105,135 @@ describe("what needs the user", () => {
 describe("the one list", () => {
   const waits = (entries: Record<string, number>, kind: ThreadNeedKind = "ask") =>
     new Map<string, ThreadNeed>(
-      Object.entries(entries).map(([key, since]) => [
-        key,
+      Object.entries(entries).map(([id, since]) => [
+        `${env}:${id}`,
         { kind, since, asks: 1, onlyAsks: true },
       ]),
     );
-  const base = { listed: ["a", "b", "c", "d"], working: ["w"], hidden: ["lane"], held: null };
-  const keyOf = (key: string) => key;
+  /** `do/a` is thread a of group do. */
+  const row = (name: string) => {
+    const [id, group] = name.split("/").toReversed() as [string, string?];
+    const base = makeThreadFixture({ environmentId: env, id: ThreadId.make(id), title: id });
+    return group === undefined ? base : { ...base, group: { id: group, name: group } };
+  };
+  type Lists = Partial<Record<"pinned" | "active" | "working" | "hidden", string>>;
+  const order = (
+    lists: Lists,
+    needs = waits({}),
+    open: { key: string; held: HeldRow | null } | null = null,
+  ) => {
+    const of = (list: string | undefined) => (list ? list.split(" ").map(row) : []);
+    const found = threadsInboxLists({
+      pinned: of(lists.pinned),
+      active: of(lists.active),
+      working: of(lists.working),
+      hidden: of(lists.hidden),
+      needs,
+      openKey: open === null ? null : `${env}:${open.key}`,
+      held: open?.held ?? null,
+    });
+    const names = (threads: readonly { readonly id: string }[]) =>
+      threads.map((thread) => thread.id).join(" ");
+    return {
+      pinned: names(found.pinned),
+      listed: names(found.listed),
+      working: names(found.working),
+      held: found.held,
+    };
+  };
 
   it("leads with the oldest wait, a working thread or hidden lane included", () => {
-    const needs = waits({ c: 3, w: 1, lane: 2 });
-    expect(threadsInboxLists({ ...base, needs, keyOf })).toEqual({
-      needs: ["w", "lane", "c"],
-      rest: ["a", "b", "d"],
-      working: [],
+    const lists = { active: "a b c d", working: "w", hidden: "lane quiet" };
+    expect(order(lists, waits({ c: 3, w: 1, lane: 2 }))).toMatchObject({
+      listed: "w lane c a b d",
+      working: "",
     });
   });
 
-  it("holds the open row while its thread is read, asks or starts working", () => {
-    const before = waits({ c: 3, b: 1 }, "reply");
-    const lists = threadsInboxLists({ ...base, needs: before, keyOf });
-    const held = heldRow(lists, before, "b", keyOf);
-    expect(threadsInboxLists({ ...base, needs: waits({ c: 3 }), held, keyOf }).needs).toEqual([
-      "b",
-      "c",
-    ]);
-    const quiet = heldRow(lists, before, "d", keyOf);
-    const busy = { ...base, listed: ["a", "b", "c"], working: ["w", "d"] };
-    expect(threadsInboxLists({ ...busy, needs: before, held: quiet, keyOf })).toEqual({
-      needs: ["b", "c"],
-      rest: ["a", "d"],
-      working: ["w"],
+  it("puts groups and ungrouped threads in one order, by their longest wait", () => {
+    const lists = { active: "idle/i1 loose do/d1 late/l1 do/d2 idle/i2 quiet late/l2" };
+    expect(order(lists, waits({ l2: 5, d2: 1, loose: 3, d1: 9 })).listed).toBe(
+      "d2 d1 loose l2 l1 i1 i2 quiet",
+    );
+  });
+
+  it("puts pins on top in their order, each with its whole group, whatever waits below", () => {
+    const lists = { pinned: "p do/d1 do/d2", active: "a" };
+    expect(order(lists, waits({ a: 1, d2: 2 }))).toMatchObject({
+      pinned: "p d2 d1",
+      listed: "a",
     });
-    const asks = waits({ b: 1, c: 3, d: 0 });
-    expect(threadsInboxLists({ ...base, needs: asks, held: quiet, keyOf }).rest).toEqual([
-      "a",
-      "d",
+    // Its pin at work, the group stays; the pin is back in place once done.
+    expect(order({ ...lists, working: "d1 p" }, waits({ a: 1 }))).toMatchObject({
+      pinned: "d2",
+      listed: "a",
+      working: "d1 p",
+    });
+    // One that asks while it works is in its place, not under Working.
+    expect(order({ ...lists, working: "do/d1" }, waits({ d1: 1 }))).toMatchObject({
+      pinned: "p d1 d2",
+      working: "",
+    });
+    // A bot's own thread joins its group once it asks.
+    expect(order({ ...lists, hidden: "do/bot" }, waits({ bot: 4 })).pinned).toBe("p bot d1 d2");
+  });
+
+  it("holds the open row and its group while its thread is read, asks or works", () => {
+    const lists = { active: "do/d1 loose do/d2 late/l1 late/l2" };
+    const before = waits({ d2: 1, loose: 3 }, "reply");
+    const opened = order(lists, before, { key: "d2", held: null });
+    expect(opened.listed).toBe("d2 d1 loose l1 l2");
+    const read = { key: "d2", held: opened.held };
+    expect(order(lists, waits({ loose: 3 }), read).listed).toBe("d2 d1 loose l1 l2");
+    expect(order({ ...lists, working: "do/d2" }, waits({ loose: 3 }), read)).toMatchObject({
+      listed: "d2 d1 loose l1 l2",
+      working: "",
+    });
+    // Left again, it takes the place it has now.
+    expect(order({ ...lists, working: "do/d2" }, waits({ loose: 3 }))).toMatchObject({
+      listed: "loose d1 l1 l2",
+      working: "d2",
+    });
+
+    const quiet = order(lists, before, { key: "l2", held: null });
+    const asked = waits({ d2: 1, loose: 3, l1: 0, l2: 2 });
+    expect(order(lists, asked, { key: "l2", held: quiet.held }).listed).toBe("d2 d1 loose l1 l2");
+    expect(order(lists, asked).listed).toBe("l1 l2 d2 d1 loose");
+  });
+
+  it("moves the open row at once when the user pins it or changes its group", () => {
+    const lists = { active: "a b do/d1 do/d2" };
+    const opened = order(lists, waits({}), { key: "b", held: null });
+    const held = { key: "b", held: opened.held };
+    expect(order({ pinned: "b", active: "a do/d1 do/d2" }, waits({}), held)).toMatchObject({
+      pinned: "b",
+      listed: "a d1 d2",
+    });
+    expect(order({ active: "a do/b do/d1 do/d2" }, waits({}), held).listed).toBe("a b d1 d2");
+    // Answered here and pinned while the bot is at it: still in the list, now on top.
+    expect(order({ pinned: "b", active: "a do/d1", working: "b" }, waits({}), held)).toMatchObject({
+      pinned: "b",
+      working: "",
+    });
+  });
+
+  it("counts a folded group's questions, and shows a failed run only without any", () => {
+    const needs = new Map([
+      ...waits({ a: 1, b: 2 }),
+      ["r", { kind: "approval", since: 1, asks: 2, onlyAsks: false } as const],
+      ["f", { kind: "failed", since: 1, asks: 0, onlyAsks: false } as const],
+      ["u", { kind: "reply", since: 1, asks: 0, onlyAsks: false } as const],
     ]);
+    expect(groupNeed([`${env}:a`, `${env}:b`, "f", "r", "none"], needs)).toBe(5);
+    expect(groupNeed(["u", "f"], needs)).toBe("failed");
+    expect(groupNeed(["u", "none"], needs)).toBeNull();
   });
 
   it("goes on to the next one that needs the user, in the order shown, and past the end", () => {
     const order = ["b", "c", "a", "d"];
-    const needs = waits({ b: 1, c: 3 });
+    const needs = new Map(
+      [...waits({ b: 1, c: 3 })].map(([key, value]) => [key.split(":")[1]!, value]),
+    );
     const next = (current: string | null, skipped = new Set<string>()) =>
       nextNeedingKey({ order, current, needs, skipped });
     expect(next("b")).toBe("c");

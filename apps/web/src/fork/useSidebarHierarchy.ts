@@ -1,4 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  sortInboxThreadsByReturn,
+  sortWorkingThreadsBySend,
+} from "@t3tools/client-runtime/state/thread-inbox";
 import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -8,6 +12,7 @@ import { useForkSettings } from "./forkSettings";
 import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
 import { isInboxMode } from "./inboxView";
 import {
+  isInboxLane,
   sidebarThreadKey,
   type SidebarHierarchyThread,
   type SidebarHierarchyView,
@@ -19,12 +24,7 @@ import {
   type LineageThread,
 } from "./sidebarLineage";
 import type { SpaceThreadsInbox } from "./spacesView.logic";
-import {
-  heldRow,
-  threadsInboxLists,
-  type HeldRow,
-  type ThreadsInboxLists,
-} from "./threadsInbox.logic";
+import { threadsInboxLists, type HeldRow, type ThreadsInboxLists } from "./threadsInbox.logic";
 
 const NO_THREADS: readonly never[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -44,6 +44,35 @@ export interface ForkSidebarHierarchyInput<T> {
   readonly openThreadKey?: string | null;
 }
 
+/**
+ * Upstream's lists as a Space whose threads are its inbox takes them: what works is under Working,
+ * whatever its group or pin, and no group lists before the ungrouped threads. A pinned thread at
+ * work stays among the pins too, for its group's place.
+ */
+export function threadsInboxPartition<
+  T extends EnvironmentThreadShell,
+  P extends SidebarPartitionLists<T> & {
+    readonly visibleThreads: readonly T[];
+    readonly inboxReturnAt: (thread: T) => number | undefined;
+    readonly isWorking: (thread: T) => boolean;
+  },
+>(partition: P): P {
+  const { pinnedThreads, activeThreads, workingThreads, isWorking } = partition;
+  return {
+    ...partition,
+    activeThreads: sortInboxThreadsByReturn(
+      activeThreads.filter((thread) => !isWorking(thread)),
+      partition.inboxReturnAt,
+      partition.visibleThreads,
+    ),
+    workingThreads: sortWorkingThreadsBySend([
+      ...workingThreads,
+      ...pinnedThreads.filter(isWorking),
+      ...activeThreads.filter(isWorking),
+    ]),
+  };
+}
+
 /** The lists of a Space whose threads are its inbox, the open thread's row held where it was. */
 function useThreadsInboxLists<T extends SidebarHierarchyThread>(
   inbox: SpaceThreadsInbox | null,
@@ -57,24 +86,22 @@ function useThreadsInboxLists<T extends SidebarHierarchyThread>(
     return null;
   }
   const waits = (thread: T) => inbox.waitingKeys.has(sidebarThreadKey(thread));
-  const listed = [...lists.pinnedThreads, ...lists.activeThreads];
-  const arrange = (row: HeldRow | null) =>
-    threadsInboxLists({
-      listed: listed.filter((thread) => !waits(thread)),
-      working: [...lists.workingThreads, ...listed.filter(waits)],
-      hidden: lanes.filter((thread) => inbox.laneKeys.has(sidebarThreadKey(thread))),
-      needs: inbox.needs,
-      held: row,
-      keyOf: sidebarThreadKey,
-    });
-  const current = held?.key === openThreadKey ? held : null;
-  const arranged = arrange(current);
-  const place =
-    openThreadKey === null ? null : heldRow(arranged, inbox.needs, openThreadKey, sidebarThreadKey);
+  const arranged = threadsInboxLists({
+    pinned: lists.pinnedThreads,
+    active: lists.activeThreads,
+    working: [
+      ...new Set([
+        ...lists.workingThreads,
+        ...[...lists.pinnedThreads, ...lists.activeThreads].filter(waits),
+      ]),
+    ],
+    hidden: lanes.filter((thread) => inbox.laneKeys.has(sidebarThreadKey(thread))),
+    needs: inbox.needs,
+    openKey: openThreadKey,
+    held,
+  });
   // Settled, snoozed or not listed: it takes its place anew once it is back.
-  if (place === null) {
-    if (held !== null) setHeld(null);
-  } else if (current === null) setHeld(place);
+  if (arranged.held !== held) setHeld(arranged.held);
   return arranged;
 }
 
@@ -94,7 +121,7 @@ export function useForkSidebarHierarchy<
   const settings = useForkSettings();
   const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
   const inbox = input.inbox ?? null;
-  const shown = withoutThreadsShownAbove(
+  const partitioned = withoutThreadsShownAbove(
     applyHybridThreads<T, P>(partition, {
       enabled: sidebarHierarchyEnabled,
       inboxMode: isInboxMode(settings) || inbox !== null,
@@ -107,6 +134,16 @@ export function useForkSidebarHierarchy<
     }),
     shownAboveThreadKeys,
   );
+  // A pin lifts its whole group, whose bots' own threads stay out of the list all the same.
+  const shown =
+    inbox === null
+      ? partitioned
+      : {
+          ...partitioned,
+          pinnedThreads: partitioned.pinnedThreads.filter(
+            (thread) => !isInboxLane(thread, threadPlacementOverrides),
+          ),
+        };
   const lineageThreads = input.lineageThreads ?? NO_THREADS;
   const listed = new Set(
     [...shown.pinnedThreads, ...shown.activeThreads, ...shown.workingThreads].map(sidebarThreadKey),
@@ -123,8 +160,8 @@ export function useForkSidebarHierarchy<
   if (lists === null) return shown;
   return {
     ...shown,
-    pinnedThreads: [],
-    activeThreads: [...lists.needs, ...lists.rest],
+    pinnedThreads: lists.pinned,
+    activeThreads: lists.listed,
     workingThreads: lists.working,
   };
 }

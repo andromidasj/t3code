@@ -283,6 +283,7 @@ import { useForkSettings } from "~/fork/forkSettings";
 import { useInboxShown } from "~/fork/InboxItemScope";
 import { overlayOwnsKey } from "~/fork/inboxKeys";
 import { inboxDigitChordLabels } from "~/fork/inboxShortcuts.logic";
+import { groupNeed } from "~/fork/threadsInbox.logic";
 import { planThreadsInboxAdvance } from "~/fork/threadsInboxAdvance";
 import { ThreadsInboxNav } from "~/fork/ThreadsInboxNav";
 import { forkRowNeed } from "~/fork/threadsInboxRow";
@@ -293,6 +294,7 @@ import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logi
 import {
   forkRouteRowThreadKey,
   useForkLineageScope,
+  threadsInboxPartition,
   useForkSidebarHierarchy,
   useForkUnlistedChildren,
 } from "~/fork/useSidebarHierarchy";
@@ -665,7 +667,9 @@ function useSidebarThreads(input: {
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
-  const partition = useForkSidebarHierarchy(upstreamPartition, forkShownAboveThreadKeys, {
+  const listedPartition =
+    forkInbox === null ? upstreamPartition : threadsInboxPartition(upstreamPartition);
+  const partition = useForkSidebarHierarchy(listedPartition, forkShownAboveThreadKeys, {
     lineageThreads: threads,
     // The scope the partition used, so a child lists only where its parent can.
     unlistedChildren: forkUnlistedChildren.filter((thread) =>
@@ -921,6 +925,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     searchableThreads: partition.searchableThreads,
     snoozeNow: preciseNow,
     inboxReturnAt: inboxObservation.returnedAt,
+    isWorking: inboxObservation.isWorking,
   };
 }
 
@@ -1683,7 +1688,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     useSidebarOutlines({
       sections: [
         ["pinned", pinnedThreads],
-        ["active", projectFolders === null && forkInbox === null ? activeThreads : []],
+        ["active", projectFolders === null ? activeThreads : []],
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
         ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
         ["settled", settledShelfExpanded ? renderedSettledThreads : []],
@@ -2164,11 +2169,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
   // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
+  // Fork: folded groups' threads too, so none that waits is passed over.
   const readForkShown = useStableCallback(() =>
     forkInbox === null || forkInboxSpaceId === null
       ? null
-      : { spaceId: forkInboxSpaceId, order: orderedRowKeys, needs: forkInbox.needs },
+      : {
+          spaceId: forkInboxSpaceId,
+          order: [
+            ...forkGridTiles.map((tile) => tile.key),
+            ...draftIdByRowKey.keys(),
+            ...allOrderedThreadKeys,
+          ],
+          needs: forkInbox.needs,
+        },
   );
+  const openForkNext = useStableCallback((ref: ScopedThreadRef) => {
+    const outline = outlines.get(scopedThreadKey(ref));
+    if (outline?.collapsed) toggleGroup(outline.section, outline.group.id);
+    void navigateToThread(ref);
+  });
   const planNextThreadStable = useStableCallback((threadRef: ScopedThreadRef) =>
     forkInbox === null
       ? (planForwardNavigation(scopedThreadKey(threadRef), undefined, false) ?? (() => {}))
@@ -2176,7 +2195,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         planThreadsInboxAdvance({
           ref: threadRef,
           readShown: readForkShown,
-          open: (ref) => void navigateToThread(ref),
+          open: openForkNext,
         }),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's list order in the module-level advanceToNextThread registry
@@ -4531,6 +4550,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarThreadGroup
                               key={outline.id}
                               outline={outline}
+                              forkNeed={
+                                forkInbox === null
+                                  ? null
+                                  : groupNeed(outline.members.map(threadShellKey), forkInbox.needs)
+                              }
                               tint={
                                 groupTintEnabled ? groupIconColor(outline.group.icon) : undefined
                               }

@@ -2128,7 +2128,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} />
-                      {outline ? null : topStatus.label}
+                      {!outline
+                        ? topStatus.label
+                        : typeof props.forkNeed === "number" && props.forkNeed > 1
+                          ? props.forkNeed
+                          : null}
                     </span>
                   ) : outline ? null : (
                     <span className="text-xs">

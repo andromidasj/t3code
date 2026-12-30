@@ -15,6 +15,9 @@ const step = (
   ({
     kind,
     name,
+    status: ended === null ? "running" : "completed",
+    detail: null,
+    result: null,
     endedAt: at(ended),
     threadId: null,
     environmentId: null,
@@ -36,6 +39,9 @@ describe("a workflow question", () => {
     // Not known yet: still open, or read before it was asked again under the same name.
     expect(fate(step("ask", "ship", null))).toBeNull();
     expect(fate(answered(5, { choice: "Merge" }))).toBeNull();
+    // Read after the step ended and before its answer was written, unlike one that timed out.
+    expect(fate(answered(12, null))).toBeNull();
+    expect(fate(step("ask", "ship", 12, { detail: "timed out" }))).toEqual({ choice: null });
   });
 
   it("is asked about in the latest finished agent's thread, once the steps reach it", () => {

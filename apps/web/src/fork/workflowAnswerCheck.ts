@@ -20,7 +20,10 @@ export interface GivenAnswer {
 
 /** What ended a question: this answer, another one, or none; null while it hasn't ended. */
 export function workflowAnswerFate(
-  steps: readonly Pick<WorkflowStep, "kind" | "name" | "endedAt" | "result">[],
+  steps: readonly Pick<
+    WorkflowStep,
+    "kind" | "name" | "status" | "detail" | "endedAt" | "result"
+  >[],
   { name, askedAt }: Pick<WorkflowQuestion, "name" | "askedAt">,
   given: GivenAnswer,
 ): "used" | { readonly choice: string | null } | null {
@@ -33,6 +36,8 @@ export function workflowAnswerFate(
       Date.parse(each.endedAt) >= Date.parse(askedAt),
   );
   if (step === undefined) return null;
+  // The server ends the step just before it writes the answer; one closed without says so in `detail`.
+  if (step.status === "completed" && step.result === null && step.detail === null) return null;
   const answer = workflowAnswer(step.result);
   return answer?.choice === given.choice && (answer.reason?.trim() ?? "") === given.reason
     ? "used"

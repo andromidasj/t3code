@@ -16,9 +16,11 @@ import {
   isAgentLaunched,
   launcherLookupTargets,
   namesNoLauncher,
+  SENT_BY_SCRIPT,
   resolveLauncherEdges,
   senderFromFirstItem,
   workLookupTargets,
+  type LaneSender,
   type LaunchedLaneRef,
   type LauncherSenders,
 } from "./launchedLanes";
@@ -42,10 +44,10 @@ function readPersistedSenders(): LauncherSenders {
     if (!raw) return new Map();
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return new Map();
-    const senders = new Map<string, ThreadId>();
+    const senders = new Map<string, LaneSender>();
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof value === "string" && value !== "") {
-        senders.set(key, ThreadId.make(value));
+        senders.set(key, value === SENT_BY_SCRIPT ? value : ThreadId.make(value));
       }
     }
     return senders;
@@ -54,7 +56,7 @@ function readPersistedSenders(): LauncherSenders {
   }
 }
 
-function persistSender(key: string, sender: ThreadId | null): void {
+function persistSender(key: string, sender: LaneSender): void {
   if (sender === null) return;
   try {
     const storage = globalThis.localStorage;

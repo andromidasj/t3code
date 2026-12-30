@@ -148,6 +148,8 @@ export interface SpaceThreadsInbox {
   readonly laneKeys: ReadonlySet<string>;
   /** Threads that wait for work of theirs that goes on by itself (waitsForItsWork). */
   readonly waitingKeys: ReadonlySet<string>;
+  /** Bots' threads that list as the user's own: no other thread reads them (threadsReadByUser). */
+  readonly readByUser: ReadonlySet<string>;
 }
 
 /** What tells which threads wait for their work. */
@@ -241,6 +243,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly unresolvedLanes?: ReadonlySet<string>;
   /** The threads' open asks, for the Spaces whose threads are their inbox. */
   readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
+  readonly readByUser?: ReadonlySet<string>;
   readonly outsideWork?: OutsideWorkSources;
 }): SpacesView<G> {
   const resolved = resolveSpaces(input.state);
@@ -249,7 +252,9 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const inboxSpaceIds = new Set(
     resolved.spaces.filter((space) => space.threadsInbox === true).map((space) => space.id),
   );
+  const readByUser = input.readByUser ?? new Set<string>();
   const placements = threadsInboxPlacements(input.placementOverrides);
+  const listPlacements = threadsInboxPlacements(input.placementOverrides, readByUser);
   const spaceIdsByThreadKey = new Map<string, ReadonlyArray<string>>();
   const shownByWork = new Set<string>();
   for (const [key, thread] of lineage) {
@@ -299,12 +304,13 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     for (const [key, thread] of lineage) {
       // Its parent's row and panel show what a side chat waits for.
       if (thread.lineage.sideChat === true) continue;
-      const lane = !isForkListedLineage(thread) || isInboxLane(thread, placements);
+      const lane = !isForkListedLineage(thread) || isInboxLane(thread, listPlacements);
       const need = threadNeed({
         thread,
         asks: input.asks?.get(key) ?? NO_ASKS,
         lastVisitedAt: lastVisitedAt(key, thread),
         lane,
+        readByUser: readByUser.has(key),
         now: input.now,
       });
       const openLane = lane && key === input.routeThreadKey && isLiveThread(thread, input.now);
@@ -399,6 +405,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       ? {
           needs: inboxNeeds,
           laneKeys: inboxLaneKeys,
+          readByUser,
           waitingKeys:
             input.outsideWork === undefined
               ? new Set()

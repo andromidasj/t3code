@@ -37,8 +37,14 @@ export interface LaunchedLaneRef {
   readonly started?: boolean;
 }
 
-/** Each looked-up lane's launcher by the lane's key; null when its first message names none. */
-export type LauncherSenders = ReadonlyMap<string, ThreadId | null>;
+/** A script over MCP started it: an agent's first message, sent from no thread. */
+export const SENT_BY_SCRIPT = "script";
+
+/** Who a lane's first message says launched it; null when that can't be told. */
+export type LaneSender = ThreadId | typeof SENT_BY_SCRIPT | null;
+
+/** Each looked-up lane's sender by the lane's key. */
+export type LauncherSenders = ReadonlyMap<string, LaneSender>;
 
 /** A thread an agent launched over MCP in this environment with nothing naming its parent. */
 export function isAgentLaunched(thread: LaunchedLaneThread): boolean {
@@ -61,6 +67,14 @@ export function isLaunchedLane(thread: LaunchedLaneThread): boolean {
     thread.latestUserAuthoredMessageAt == null
   );
 }
+
+/**
+ * A thread a scheduled task opened. The server names the first message after the task and the time,
+ * so launchMessageItemId can't find it; only these threads get an id of the server's own, though,
+ * while whoever launches one over MCP names it.
+ */
+export const isScheduleOpened = (thread: LaunchedLaneThread): boolean =>
+  isAgentLaunched(thread) && thread.id.startsWith("thread:project:");
 
 const CREATED_THREAD = "thread:mcp:";
 
@@ -85,16 +99,18 @@ export const namesNoLauncher = (ref: LaunchedLaneRef): boolean => ref.started ==
 
 /**
  * The launcher a lane's first item names: an agent's message sent from a thread in the same
- * environment. A message from a linked environment, or one naming the lane itself, names none.
+ * environment, or a script that sent it from no thread. A message from a linked environment, or one
+ * naming the lane itself, names none.
  */
 export function senderFromFirstItem(
   threadId: ThreadId,
   item: OrchestrationV2TurnItem | null,
-): ThreadId | null {
+): LaneSender {
   if (item === null || item.type !== "user_message") return null;
   if (item.createdBy !== "agent" || item.linkedSender !== undefined) return null;
   const sender = item.senderThreadId;
-  return sender === undefined || sender === threadId ? null : sender;
+  if (sender !== undefined) return sender === threadId ? null : sender;
+  return item.scheduledTaskId === undefined ? SENT_BY_SCRIPT : null;
 }
 
 const refKey = (environmentId: EnvironmentId, threadId: ThreadId) =>
@@ -115,7 +131,7 @@ export function resolveLauncherEdges<T extends LaunchedLaneThread>(
   if (senders.size === 0) return edges;
   const byKey = new Map(threads.map((thread) => [sidebarThreadKey(thread), thread]));
   for (const [key, sender] of senders) {
-    if (sender === null) continue;
+    if (sender === null || sender === SENT_BY_SCRIPT) continue;
     const thread = byKey.get(key);
     if (thread === undefined || !qualifies(thread)) continue;
     const launcherKey = refKey(thread.environmentId, sender);
@@ -153,7 +169,7 @@ export function launcherLookupTargets<T extends LaunchedLaneThread>(
   for (const thread of waiting) {
     const root = lineageRootThread(thread, index, edges);
     const key = sidebarThreadKey(root);
-    if (isLaunchedLane(root) && !senders.has(key)) {
+    if (isLaunchedLane(root) && !isScheduleOpened(root) && !senders.has(key)) {
       targets.set(key, { environmentId: root.environmentId, threadId: root.id });
     }
   }
@@ -181,6 +197,7 @@ export const workLookupTargets = <T extends EnvironmentThreadShell>(
         isAgentLaunched(thread) &&
         mayWorkForLauncher(thread) &&
         !isLaunchedLane(thread) &&
+        !isScheduleOpened(thread) &&
         !senders.has(sidebarThreadKey(thread)),
     )
     .map((thread) => ({ environmentId: thread.environmentId, threadId: thread.id }));

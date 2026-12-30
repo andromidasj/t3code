@@ -123,7 +123,7 @@ export function useForkSidebarHierarchy<
   const placementOverrides =
     inbox === null
       ? settings.threadPlacementOverrides
-      : threadsInboxPlacements(settings.threadPlacementOverrides);
+      : threadsInboxPlacements(settings.threadPlacementOverrides, inbox.readByUser);
   const partitioned = applyHybridThreads<T, P>(partition, {
     enabled: sidebarHierarchyEnabled,
     inboxMode: isInboxMode(settings) || inbox !== null,

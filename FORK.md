@@ -672,9 +672,16 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      hold their place until you leave it, or pin or regroup it. Nothing is reordered by hand there. Board links and cards in messages keep working.
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
-     clears all. A bot's hidden lane lists only while it has an ask or a request, in its launcher's
+     clears all. A bot's thread hides by who reads it: one that another thread launched, delegated or runs
+     as a workflow step lists only while it has an ask or a request, in its launcher's
      Space if that is one whose threads are the inbox and its own isn't;
-     pin it or write in it to keep it. There is no hiding by hand: a settled thread comes back with its next message.
+     pin it or write in it to keep it. One no thread reads is yours once its run ends, unread or failed first, and
+     stays until settled (`threadsReadByUser.logic.ts`): a schedule opened it, or a script over MCP or a jobs thread
+     launched it (titled `<desk> · scheduled jobs` or `<desk> · automations (<area>)`, or opened by a schedule and never
+     written in) and it has no worktree of its own, which only builders get. Such reports don't settle with their jobs thread.
+     It stays hidden while its run goes on, after a scheduled run without a reply, with Delivery set to Silent, and until its first
+     message, or its machine's scheduled tasks, are read. A schedule's thread is told by its id (`thread:project:…`), as the server
+     names its first message after the task and the time. A one-time task is gone once it ran, so its Silent isn't known. There is no hiding by hand: a settled thread comes back with its next message.
      A read thread that only waits for its own work sits under Working, marked Waiting: a run tagged
      `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a thread it launched
      that works on its message, in any group, project or Space. It lists again once any of that asks, pauses or ends (a `helper`: stops) without a

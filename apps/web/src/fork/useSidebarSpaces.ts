@@ -53,6 +53,7 @@ import {
   type SidebarSpacesState,
 } from "./spaces.logic";
 import type { LauncherEdges } from "./sidebarLineage";
+import { threadsInboxSpaces } from "./threadsInboxMode";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
 import {
   sharedLauncherEdges,
@@ -69,6 +70,7 @@ import { type SidePanelMenuId, withSidePanelItem } from "./sidePanelLanes";
 import { useOpenAsks, useThreadReads } from "./threadAskStore";
 import { toastDeleted } from "./toastDeleted";
 import { useThreadRuns } from "./useSpaceWorkflows";
+import { useThreadsReadByUser } from "./useThreadsReadByUser";
 
 export type SpacesThread = EnvironmentThreadShell;
 export type SpacesGroup = SidebarProjectSnapshot;
@@ -228,6 +230,10 @@ export function useSidebarSpaces(input: {
     input.routeThreadRef !== null && keptRouteKeys.has(scopedThreadKey(input.routeThreadRef));
   const inboxMode = isInboxMode(settings);
   const asks = useOpenAsks();
+  const readByUser = useThreadsReadByUser(
+    threadsInboxSpaces(settings).length > 0 ? threads : NO_THREADS,
+    launcherSenders,
+  );
   const runs = useThreadRuns();
   const reads = useThreadReads();
   const connected = useConnectedEnvironmentIds();
@@ -252,6 +258,7 @@ export function useSidebarSpaces(input: {
         placementOverrides: settings.threadPlacementOverrides,
         inboxMode,
         asks,
+        readByUser,
         outsideWork: { runs, reads, connected },
       })
     : null;

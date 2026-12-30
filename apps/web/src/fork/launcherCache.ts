@@ -1,13 +1,13 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
-import type { LaunchedLaneRef, LauncherSenders } from "./launchedLanes";
+import type { LaneSender, LaunchedLaneRef, LauncherSenders } from "./launchedLanes";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 /**
- * Reads a lane's launcher: the thread id, null when its first message names none, or undefined
+ * Reads a lane's launcher: its sender, null when its first message names none, or undefined
  * when that message isn't there yet.
  */
-export type LauncherReader = (ref: LaunchedLaneRef) => Promise<ThreadId | null | undefined>;
+export type LauncherReader = (ref: LaunchedLaneRef) => Promise<LaneSender | undefined>;
 
 export interface LauncherCache {
   /** Every answer so far, by lane key. A new map only when an answer arrives. */
@@ -37,10 +37,10 @@ export function createLauncherCache(options: {
   readonly retryAfterMs: number;
   readonly now?: () => number;
   readonly initialSenders?: LauncherSenders;
-  readonly onAnswer?: (key: string, sender: ThreadId | null) => void;
+  readonly onAnswer?: (key: string, sender: LaneSender) => void;
 }): LauncherCache {
   const now = options.now ?? Date.now;
-  let senders: ReadonlyMap<string, ThreadId | null> = new Map(options.initialSenders);
+  let senders: LauncherSenders = new Map(options.initialSenders);
   let unanswered: ReadonlySet<string> = new Set();
   const queued: Array<{ key: string; ref: LaunchedLaneRef; read: LauncherReader }> = [];
   const pending = new Set<string>();
@@ -52,7 +52,7 @@ export function createLauncherCache(options: {
   const notify = () => {
     for (const listener of listeners) listener();
   };
-  const settle = (key: string, sender: ThreadId | null) => {
+  const settle = (key: string, sender: LaneSender) => {
     senders = new Map(senders).set(key, sender);
     if (unanswered.has(key)) unanswered = new Set([...unanswered].filter((lane) => lane !== key));
     options.onAnswer?.(key, sender);

@@ -14,6 +14,8 @@ import {
   lineageAncestorKeys,
   type LauncherEdges,
 } from "./sidebarLineage";
+import { threadsInboxSpaces } from "./threadsInboxMode";
+import { launchersThatRead } from "./threadsReadByUser.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 
 /**
@@ -73,12 +75,17 @@ export function backgroundDescendants<T extends EnvironmentThreadShell>(
 
 /** What settling `target` settles along with it; none while nesting is off. */
 export function readSettleCascade(target: ScopedThreadRef): readonly EnvironmentThreadShell[] {
-  const { sidebarHierarchyEnabled, threadPlacementOverrides } = readForkSettings();
+  const settings = readForkSettings();
+  const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
   if (!sidebarHierarchyEnabled) return [];
   const threads = readThreadShells();
+  const launcherEdges = readForkLauncherEdges(threads);
   return backgroundDescendants(scopedThreadKey(target), threads, {
     placementOverrides: threadPlacementOverrides,
-    launcherEdges: readForkLauncherEdges(threads),
+    launcherEdges:
+      threadsInboxSpaces(settings).length > 0
+        ? launchersThatRead(launcherEdges, threads)
+        : launcherEdges,
     now: new Date().toISOString(),
   });
 }

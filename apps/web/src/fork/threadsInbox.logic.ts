@@ -26,13 +26,16 @@ const known = (value: number, fallback: number) => (Number.isNaN(value) ? fallba
 /**
  * Whether a thread needs the user in a Space whose threads are the inbox: an open ask, a pending
  * request, a failed run they haven't written after, or an unread reply in a thread they started or
- * wrote in. Reading clears only the last. A bot's hidden `lane` needs them only for an ask or a request.
+ * wrote in, or that only they read. Reading clears only the last. A bot's hidden `lane` needs them
+ * only for an ask or a request.
  */
 export function threadNeed(input: {
   readonly thread: EnvironmentThreadShell;
   readonly asks: readonly ThreadAsk[];
   readonly lastVisitedAt: string | undefined;
   readonly lane: boolean;
+  /** A bot opened it and no other thread reads it (threadsReadByUser). */
+  readonly readByUser?: boolean;
   readonly now: string;
 }): ThreadNeed | null {
   const { thread, asks } = input;
@@ -58,8 +61,15 @@ export function threadNeed(input: {
       const wroteAfter = known(ms(thread.latestUserMessageAt), 0) > endedAt;
       if (!resumes && !wroteAfter) ended = "failed";
     } else if (
-      (thread.source.createdBy === "user" || thread.latestUserAuthoredMessageAt != null) &&
-      hasUnseenCompletion({ ...thread, lastVisitedAt: input.lastVisitedAt })
+      (input.readByUser === true ||
+        thread.source.createdBy === "user" ||
+        thread.latestUserAuthoredMessageAt != null) &&
+      hasUnseenCompletion({
+        ...thread,
+        // Nobody opened a bot's thread by starting it, so one never opened is unread.
+        lastVisitedAt:
+          input.lastVisitedAt ?? (input.readByUser === true ? thread.createdAt : undefined),
+      })
     ) {
       ended = "reply";
     }

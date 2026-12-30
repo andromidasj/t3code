@@ -133,14 +133,16 @@ export function isInboxLane(
 
 /**
  * The placements a Space whose threads are its inbox goes by. Nothing is hidden by hand there, so
- * a thread moved out of the list elsewhere stays in this one.
+ * a thread moved out of the list elsewhere stays in this one. So does one only the user will read.
  */
 export const threadsInboxPlacements = (
   overrides: ThreadPlacementOverrides | undefined,
+  readByUser: ReadonlySet<string> = new Set(),
 ): ThreadPlacementOverrides =>
-  Object.fromEntries(
-    Object.entries(overrides ?? {}).filter(([, placement]) => placement === "main"),
-  );
+  Object.fromEntries([
+    ...Object.entries(overrides ?? {}).filter(([, placement]) => placement === "main"),
+    ...[...readByUser].map((key) => [key, "main"] as const),
+  ]);
 
 /** Something waits on the user, the title points at them (👉) or the last run failed. */
 function needsAttention(thread: SidebarHierarchyThread): boolean {

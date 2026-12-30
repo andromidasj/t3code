@@ -1,0 +1,150 @@
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { describe, expect, it } from "vite-plus/test";
+
+import { makeThreadFixture } from "~/test-fixtures";
+
+import { SENT_BY_SCRIPT, type LaneSender } from "./launchedLanes";
+import { isInboxLane, sidebarThreadKey, threadsInboxPlacements } from "./sidebarHierarchy";
+import { threadNeed } from "./threadsInbox.logic";
+import {
+  launchersThatRead,
+  threadsReadByUser,
+  type ScheduledTasksByEnvironment,
+} from "./threadsReadByUser.logic";
+
+const env = EnvironmentId.make("env");
+const project = ProjectId.make("p");
+const STARTED = "2026-11-28T10:00:00.000Z";
+const ENDED = "2026-11-28T11:00:00.000Z";
+const NOW = "2026-11-28T12:00:00.000Z";
+const TOMORROW = "2026-11-29T00:00:00.000Z";
+
+type Run = "completed" | "failed" | "running";
+
+function botThread(
+  id: string,
+  fields: Partial<EnvironmentThreadShell> & { readonly run?: Run; readonly quiet?: boolean } = {},
+): EnvironmentThreadShell {
+  const { run = "completed", quiet, ...rest } = fields;
+  const base = makeThreadFixture({ environmentId: env, id: ThreadId.make(id), title: id });
+  return {
+    ...base,
+    projectId: project,
+    createdAt: STARTED,
+    source: {
+      ...base.source,
+      createdBy: "agent",
+      creationSource: "mcp",
+      ...(quiet === undefined ? {} : { latestRunQuiet: quiet }),
+    },
+    latestRun: {
+      runId: RunId.make("r"),
+      status: run,
+      requestedAt: STARTED,
+      startedAt: STARTED,
+      completedAt: run === "running" ? null : ENDED,
+      assistantMessageId: null,
+    },
+    ...rest,
+  };
+}
+
+const scheduled = (fields?: Parameters<typeof botThread>[1]) =>
+  botThread("thread:project:p:reminder", { title: "Reminder", ...fields });
+const lane = (fields?: Parameters<typeof botThread>[1]) => botThread("mcp:launch:lane", fields);
+
+const NO_TASKS: ScheduledTasksByEnvironment = new Map([[env, []]]);
+
+/** What the list makes of the first thread: hidden, a plain row, or a row that needs the user. */
+function shown(
+  threads: readonly [EnvironmentThreadShell, ...EnvironmentThreadShell[]],
+  options: {
+    readonly sender?: LaneSender;
+    readonly tasks?: ScheduledTasksByEnvironment;
+    readonly readAt?: string;
+  } = {},
+) {
+  const [thread] = threads;
+  const key = sidebarThreadKey(thread);
+  const senders = new Map(options.sender === undefined ? [] : [[key, options.sender]]);
+  const readByUser = threadsReadByUser(threads, senders, options.tasks ?? NO_TASKS);
+  const hidden = isInboxLane(thread, threadsInboxPlacements(undefined, readByUser));
+  const need = threadNeed({
+    thread,
+    asks: [],
+    lastVisitedAt: options.readAt,
+    lane: hidden,
+    readByUser: readByUser.has(key),
+    now: NOW,
+  });
+  return need?.kind ?? (hidden ? "hidden" : "listed");
+}
+
+describe("threadsReadByUser", () => {
+  it("lists what a schedule opened once its run ended, unread until read, and keeps it", () => {
+    expect(shown([scheduled()])).toBe("reply");
+    expect(shown([scheduled()], { readAt: NOW })).toBe("listed");
+    expect(shown([scheduled({ run: "failed" })], { readAt: NOW })).toBe("failed");
+    expect(shown([scheduled({ run: "running" })])).toBe("hidden");
+    expect(shown([scheduled({ quiet: true })])).toBe("hidden");
+  });
+
+  it("needs nobody for a scheduled thread that settled itself or is snoozed", () => {
+    expect(shown([scheduled({ settledOverride: "settled" })])).toBe("listed");
+    expect(shown([scheduled({ snoozedAt: ENDED, snoozedUntil: TOMORROW })])).toBe("listed");
+  });
+
+  it("hides a Silent task's threads, and any until the machine's tasks are known", () => {
+    const task = {
+      threadId: null,
+      threadMode: "new_thread" as const,
+      projectId: project,
+      title: "Reminder",
+      prompt: "Check.\n\n[t3-delivery: silent]",
+    };
+    const thread = scheduled();
+    const tasks = (fields: Partial<Omit<typeof task, "threadId">> & { threadId?: ThreadId }) =>
+      new Map([[env, [{ ...task, ...fields }]]]) as unknown as ScheduledTasksByEnvironment;
+    expect(shown([thread], { tasks: tasks({}) })).toBe("hidden");
+    expect(shown([thread], { tasks: tasks({ title: "Other", threadId: thread.id }) })).toBe(
+      "hidden",
+    );
+    expect(shown([thread], { tasks: tasks({ title: "Other" }) })).toBe("reply");
+    expect(shown([thread], { tasks: tasks({ prompt: "Check." }) })).toBe("reply");
+    expect(shown([thread], { tasks: new Map() })).toBe("hidden");
+  });
+
+  it("lists what a jobs thread launched, but not a builder's lane or an ordinary thread's", () => {
+    const jobs = botThread("mcp:launch:jobs", { title: "Desk · scheduled jobs" });
+    const area = botThread("mcp:launch:area", { title: "Desk · automations (mail)" });
+    const desk = botThread("mcp:launch:desk", { title: "Desk · main" });
+    const from = (launcher: EnvironmentThreadShell, fields?: Parameters<typeof lane>[0]) =>
+      shown([lane(fields), launcher], { sender: launcher.id });
+    expect(from(jobs)).toBe("reply");
+    expect(from(area)).toBe("reply");
+    expect(from(scheduled())).toBe("reply");
+    expect(from(jobs, { run: "running" })).toBe("hidden");
+    expect(from(jobs, { worktreePath: "/tmp/lane" })).toBe("hidden");
+    expect(from(desk)).toBe("hidden");
+    expect(from(desk, { run: "failed" })).toBe("hidden");
+    // The user works in it, so it reads its lanes.
+    expect(from(scheduled({ latestUserAuthoredMessageAt: ENDED }))).toBe("hidden");
+  });
+
+  it("leaves a jobs thread's reports in the list when it settles, not its builders' lanes", () => {
+    const jobs = botThread("mcp:launch:jobs", { title: "Desk · scheduled jobs" });
+    const builder = botThread("mcp:launch:builder", { worktreePath: "/tmp/lane" });
+    const keyOf = sidebarThreadKey;
+    const edges = new Map([lane(), builder].map((thread) => [keyOf(thread), keyOf(jobs)]));
+    expect([...launchersThatRead(edges, [jobs, lane(), builder]).keys()]).toEqual([keyOf(builder)]);
+  });
+
+  it("lists what a script started, never before its first message is read", () => {
+    expect(shown([lane()], { sender: SENT_BY_SCRIPT })).toBe("reply");
+    expect(shown([lane({ worktreePath: "/tmp/lane" })], { sender: SENT_BY_SCRIPT })).toBe("hidden");
+    expect(shown([lane()])).toBe("hidden");
+    // Its first message came from another machine, or it has none.
+    expect(shown([lane()], { sender: null })).toBe("hidden");
+  });
+});

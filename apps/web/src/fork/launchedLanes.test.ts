@@ -7,6 +7,7 @@ import {
   MessageId,
   ProjectId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -24,6 +25,7 @@ import {
   launcherLookupTargets,
   launchMessageItemId,
   resolveLauncherEdges,
+  SENT_BY_SCRIPT,
   senderFromFirstItem,
   workLookupTargets,
 } from "./launchedLanes";
@@ -133,10 +135,15 @@ describe("senderFromFirstItem", () => {
     ).toBe("bot");
   });
 
+  it("tells a script's message, sent from no thread, from a scheduled one", () => {
+    expect(senderFromFirstItem(lane, firstItem(lane))).toBe(SENT_BY_SCRIPT);
+    const scheduledTaskId = ScheduledTaskId.make("task");
+    expect(senderFromFirstItem(lane, firstItem(lane, { scheduledTaskId }))).toBeNull();
+  });
+
   it("names none for a user's message, a linked sender, the lane itself or another item", () => {
     const bot = ThreadId.make("bot");
     expect(senderFromFirstItem(lane, null)).toBeNull();
-    expect(senderFromFirstItem(lane, firstItem(lane))).toBeNull();
     expect(
       senderFromFirstItem(lane, firstItem(lane, { createdBy: "user", senderThreadId: bot })),
     ).toBeNull();

@@ -206,19 +206,6 @@ describe("buildRunningThreads", () => {
     );
     expect(background).toEqual({ mine: false, lane: true, report: false });
   });
-
-  it("honors a placement override for the background tag", () => {
-    const mine = thread(dev, "mine", { createdBy: "user" });
-    const model = buildRunningThreads({
-      threads: [mine],
-      labelByEnvironmentId: labels,
-      machineByEnvironmentId: machines,
-      primaryEnvironmentId: null,
-      fallbackLabel: "Remote",
-      placementOverrides: { "dev:mine": "background" },
-    });
-    expect(model.groups[0]!.threads[0]!.background).toBe(true);
-  });
 });
 
 describe("runningThreadsBreakdown", () => {

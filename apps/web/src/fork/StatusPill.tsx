@@ -2,7 +2,6 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, type FocusEvent, type ReactNode } from "react";
-import { flushSync } from "react-dom";
 
 import { ComposerBanner, type ComposerBannerVariant } from "~/components/chat/ComposerBanner";
 import {
@@ -47,7 +46,7 @@ export interface StatusPillFoldingItem extends StatusPillItemBase {
   readonly detail: string | null;
   readonly since: string | null;
   readonly startsOpen: boolean;
-  /** The provider's question: Space and Inbox keys leave its digits alone, folded too. */
+  /** The provider's question: Space keys leave its digits alone, folded too. */
   readonly question?: boolean;
   /** The user's answer to it failed, which it says when shown. */
   readonly failed?: boolean;
@@ -104,13 +103,11 @@ export function StatusPill(props: {
   readonly items: ReadonlyArray<StatusPillItem>;
   readonly shown: StatusPillItem | null;
   readonly announcements: ReadonlyArray<PillAnnouncement>;
-  /** Folded, it is a StatusPillChip on another banner. */
-  readonly foldsAway: boolean;
 }) {
   const { threadKey, items, announcements } = props;
   const voice = useStatusPillStore((state) => state.voice[threadKey] ?? null);
-  const open = usePillOpen(threadKey, props.shown);
-  const shown = open || !props.foldsAway ? props.shown : null;
+  const { shown } = props;
+  const open = usePillOpen(threadKey, shown);
 
   const frameRef = useRef<HTMLDivElement>(null);
   const { regionRef, announce } = useLiveRegion();
@@ -277,55 +274,6 @@ const errorWaitsBehind = (items: ReadonlyArray<StatusPillItem>, shown: StatusPil
     (item) =>
       item !== shown && item.kind === "folding" && (item.variant === "error" || item.failed),
   );
-
-/** The folded pill as a button on another banner, so an Inbox ask's own layers stay the only ones. */
-export function StatusPillChip(props: {
-  readonly threadKey: string;
-  readonly items: ReadonlyArray<StatusPillItem>;
-  readonly shown: StatusPillItem | null;
-}) {
-  const { threadKey, items, shown } = props;
-  const open = usePillOpen(threadKey, shown);
-  if (shown?.kind !== "folding" || open) return null;
-  return (
-    <Button
-      ref={letPressesPass}
-      size="xs"
-      variant="outline"
-      data-acts
-      data-pill-toggle
-      aria-expanded={false}
-      onClick={(event) => {
-        const place = event.currentTarget.closest(PLACE);
-        // Chosen too, so a request that comes later doesn't take its place.
-        flushSync(() => {
-          showPillItem(
-            threadKey,
-            shown.id,
-            items.map(({ id }) => id),
-          );
-          setPillOpen(threadKey, shown.id, true);
-        });
-        // The pill takes this button's place: a keyboard's focus goes to it, never to an answer.
-        if (event.detail === 0) {
-          place?.querySelector<HTMLElement>("[data-pill-toggle]")?.focus({ preventScroll: true });
-        }
-      }}
-    >
-      <span aria-hidden className={cn(shown.waits && "text-warning")}>
-        {shown.icon}
-      </span>
-      <span className="max-w-48 truncate">
-        {/* A folded error says what went wrong; a request's banner has no room for what it asks. */}
-        {shown.waits ? shown.label : (shown.detail ?? shown.label)}
-      </span>
-      {errorWaitsBehind(items, shown) ? <ErrorWaitsIcon /> : null}
-      {items.length > 1 ? (
-        <span className="tabular-nums">{`${items.indexOf(shown) + 1}/${items.length}`}</span>
-      ) : null}
-    </Button>
-  );
-}
 
 function ErrorWaitsIcon() {
   const gt = useGT();

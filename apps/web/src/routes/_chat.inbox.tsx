@@ -1,9 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { InboxPage } from "../fork/InboxPage";
-import { inboxPageSearchFromUrl } from "../fork/inboxView";
-
+// Fork: the page is gone, but an open window or its history can still name it.
 export const Route = createFileRoute("/_chat/inbox")({
-  validateSearch: inboxPageSearchFromUrl,
-  component: InboxPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/", replace: true });
+  },
 });

@@ -1,19 +1,19 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { LayersIcon } from "lucide-react";
-import type { ComponentProps } from "react";
+import { Children, cloneElement, isValidElement, type ComponentProps, type ReactNode } from "react";
 
 import { ContextChipShell } from "~/components/contextChipParts";
 
 import {
   artifactKey,
+  artifactLinks,
   formatArtifactLinkHref,
   parseArtifactLinkHref,
   type ArtifactLinkTarget,
 } from "./artifactLinks";
 import { findArtifact, useKnownArtifacts } from "./artifactsData";
 import { openArtifactLink } from "./artifactsView";
-import { useForkSettings } from "./forkSettings";
 
 /** An artifact link in a sentence: its label, or for a bare address the title and version it names. */
 export function ArtifactInlineLink(props: {
@@ -22,7 +22,6 @@ export function ArtifactInlineLink(props: {
 }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const { boardEnabled } = useForkSettings();
   const known = useKnownArtifacts();
   const { target } = props;
   const written = props.label?.trim() ?? "";
@@ -35,7 +34,6 @@ export function ArtifactInlineLink(props: {
         : gt({ context: "an artifact's title and version number" })`${{ title }} v${{
             version: target.version,
           }}`;
-  if (!boardEnabled) return <span>{label}</span>;
   return (
     <a
       href={formatArtifactLinkHref(target)}
@@ -47,6 +45,33 @@ export function ArtifactInlineLink(props: {
       {label}
     </a>
   );
+}
+
+function splitInlineText(text: string): ReactNode {
+  const links = artifactLinks.collectBare(text);
+  if (links.length === 0) return text;
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  for (const { target, href, start, end } of links) {
+    if (start > cursor) nodes.push(text.slice(cursor, start));
+    nodes.push(<ArtifactInlineLink key={`${start}:${href}`} target={target} label={null} />);
+    cursor = end;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
+}
+
+/** Turns bare `t3-artifact://` addresses in Markdown text children into links. */
+export function renderArtifactInlineChildren(children: ReactNode): ReactNode {
+  return Children.map(children, (child) => {
+    if (typeof child === "string") return splitInlineText(child);
+    if (!isValidElement<{ children?: ReactNode; node?: { tagName?: string } }>(child)) {
+      return child;
+    }
+    const tagName = typeof child.type === "string" ? child.type : child.props.node?.tagName;
+    if (tagName === "code" || tagName === "a" || !("children" in child.props)) return child;
+    return cloneElement(child, undefined, renderArtifactInlineChildren(child.props.children));
+  });
 }
 
 /** An artifact link in the composer, drawn as one chip with its label. */

@@ -1,12 +1,12 @@
 /**
- * Where an environment declares its Board: a file in the server account's home, read through
+ * Where an environment declares its bots' folders: a file in the server account's home, read through
  * the stock server's file read (which expands `~/`). bot-desk's board.py writes it on every
- * build, so a machine that builds a Board shows it to every client connected to it.
+ * build, so every client connected to that machine finds the artifacts there.
  */
 export const DESK_FOLDERS_PATH = "~/.t3/board.json";
 
 /**
- * The absolute Board folders a declaration names, in its order, each once; "unreadable" for
+ * The absolute folders a declaration names, in its order, each once; "unreadable" for
  * invalid JSON or a top level that isn't a declaration, a failed read rather than no Boards.
  */
 export function parseDeskFolders(text: string): string[] | "unreadable" {

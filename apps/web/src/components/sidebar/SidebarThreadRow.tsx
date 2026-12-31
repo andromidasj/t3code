@@ -968,12 +968,7 @@ type SidebarThreadRowProps = {
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
-  /**
-   * Fork: the toggle for this row's nested background lanes. It takes the subagents item's place
-   * in the row layout (on the title line in one-line rows), in place of the running-subagents badge.
-   */
-  forkChildPill?: ReactNode;
-  /** Fork: what the thread needs the user for where threads are the inbox, over its own status. */
+  /** Fork: what the thread needs the user for, over its own status. */
   forkNeed?: ForkRowNeed;
 };
 
@@ -1761,8 +1756,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
-        // Fork: a row with nested background lanes shows their toggle here instead.
-        return props.forkChildPill ?? subagentsBadge;
+        return subagentsBadge;
       case "pullRequest":
         return prBadge;
       case "issues":
@@ -2066,7 +2060,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
-            {multiline || !shows("subagents") ? null : props.forkChildPill}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">

@@ -60,8 +60,6 @@ interface PillThreadRequests {
 export function useStatusPill(input: {
   readonly threadKey: string;
   readonly threadRef: ScopedThreadRef;
-  /** An Inbox ask is over the thread: its own layers win, so all but its question starts folded. */
-  readonly overAsk: boolean;
   readonly projection: Pick<ThreadStructure, "runs" | "plans"> | null;
   /** Its request cards at least (selectPillRows). */
   readonly visibleTurnItems: ReadonlyArray<VisibleTurnItem>;
@@ -114,7 +112,7 @@ export function useStatusPill(input: {
 } {
   const gt = useGT();
   const labels = useRequestLabels();
-  const { threadKey, threadRef, projection, overAsk } = input;
+  const { threadKey, threadRef, projection } = input;
   const { environmentId } = threadRef;
   const choice = useStatusPillStore((state) => state.shown[threadKey]);
   const held = (requestId: string) => input.heldRequestIds.has(requestId);
@@ -132,7 +130,7 @@ export function useStatusPill(input: {
       icon: REQUEST_ICON.approval,
       label: labels.approval,
       detail: firstLine(approval.detail ?? approval.reason),
-      startsOpen: !overAsk && !held(approval.requestId),
+      startsOpen: !held(approval.requestId),
       body: (
         <PendingApprovalCard
           approval={approval}
@@ -201,7 +199,7 @@ export function useStatusPill(input: {
           label: labels[kind],
           detail: requestCardDetail(item),
           failed: moveFailed(item.id),
-          startsOpen: !overAsk,
+          startsOpen: true,
           body: <RequestCard environmentId={environmentId} item={item} visibility={visibility} />,
         },
       ];
@@ -231,7 +229,7 @@ export function useStatusPill(input: {
                   detail: firstLine(getThreadErrorBannerMessage(input.error.text)),
                 }),
             since: null,
-            startsOpen: !overAsk,
+            startsOpen: true,
             body: input.error.body,
           },
         ]),
@@ -241,8 +239,8 @@ export function useStatusPill(input: {
       waits: false,
       notice,
     })),
-    // An agent that waits on the user isn't working, and an ask's bar says what its bot does.
-    ...(input.working === null || requests.length > 0 || overAsk
+    // An agent that waits on the user isn't working.
+    ...(input.working === null || requests.length > 0
       ? []
       : [
           {
@@ -266,13 +264,7 @@ export function useStatusPill(input: {
         ]),
   ];
 
-  // Over an ask the thread's question comes first: the message box answers it before the ask.
-  const preferred =
-    choice ??
-    (overAsk && input.activeUserInput !== null
-      ? { id: input.activeUserInput.requestId, among: [] }
-      : undefined);
-  const shown = shownPillItem(items, preferred);
+  const shown = shownPillItem(items, choice);
   // Strings, so what the message box and the chat's rows take changes only with the requests.
   const place = usePillPlaces({
     threadKey,

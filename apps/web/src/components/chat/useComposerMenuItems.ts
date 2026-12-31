@@ -50,11 +50,7 @@ import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/sta
 import { rankPullRequestMatches } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { matchComposerModelItems } from "./composerModelMentions";
-import { omitProjectMentionDirectories } from "~/fork/composerProjectMentions";
 import { useForkSettings } from "~/fork/forkSettings";
-import { useComposerProjectMentionItems } from "~/fork/useComposerProjectMentions";
-import { useComposerBoardItemMentions } from "~/fork/useComposerBoardItemMentions";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
@@ -159,19 +155,8 @@ export function useComposerMenuItems({
   const environmentIdentities = useEnvironmentIdentities();
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
-  // Fork: projects lead the `@` menu, and workspace files can be left out (no search runs).
-  const projectMentionItems = useComposerProjectMentionItems(
-    isPathTrigger ? pathTriggerQuery : null,
-  );
-  // Fork: in a bot's thread, `$` lists its desk's open Board items in place of skills.
-  const boardItemMentions = useComposerBoardItemMentions(
-    composerTrigger?.kind === "skill" ? composerTrigger.query : null,
-    activeThreadId === null ? null : scopeThreadRef(environmentId, activeThreadId),
-  );
-  const forkSettings = useForkSettings();
-  const hideWorkspaceFiles = forkSettings.hideComposerWorkspaceFiles;
-  // Fork: project mentions already list this machine's projects, so its folder links would repeat them.
-  const offersProjectFolders = !forkSettings.composerProjectMentions;
+  // Fork: workspace files can be left out of the `@` menu (no search runs).
+  const hideWorkspaceFiles = useForkSettings().hideComposerWorkspaceFiles;
   const searchWorkspaceFiles = isPathTrigger && !hideWorkspaceFiles;
   const workspaceEntries = useComposerPathSearch(
     {
@@ -249,7 +234,6 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
-        ...projectMentionItems,
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,
@@ -279,23 +263,16 @@ export function useComposerMenuItems({
           modelOptionsByInstance: modelMentions.modelOptionsByInstance,
           query: pathTriggerQuery,
         }),
-        ...(offersProjectFolders
-          ? matchComposerProjectItems({
-              projects,
-              environmentId,
-              query: pathTriggerQuery,
-            }).map((item) => ({
-              ...item,
-              pathKind: "directory" as const,
-              searchTarget: { environmentId, cwd: gitCwd, query: pathTriggerQuery.trim() },
-            }))
-          : []),
-        ...omitProjectMentionDirectories({
-          entries: workspaceEntries.entries,
-          cwd: gitCwd,
+        ...matchComposerProjectItems({
+          projects,
           environmentId,
-          mentions: projectMentionItems,
-        }).map((entry) => ({
+          query: pathTriggerQuery,
+        }).map((item) => ({
+          ...item,
+          pathKind: "directory" as const,
+          searchTarget: { environmentId, cwd: gitCwd, query: pathTriggerQuery.trim() },
+        })),
+        ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,
           path: projectPanelPath(entry.path),
@@ -418,9 +395,6 @@ export function useComposerMenuItems({
       );
       return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
     }
-    if (composerTrigger.kind === "skill" && boardItemMentions !== null) {
-      return [...boardItemMentions];
-    }
     if (composerTrigger.kind === "skill") {
       return searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
         id: `skill:${selectedProvider}:${skill.name}`,
@@ -512,8 +486,7 @@ export function useComposerMenuItems({
   });
   const isLoading =
     (composerTriggerKind === "path" && workspaceEntries.isPending) ||
-    (((composerTriggerKind === "skill" && boardItemMentions === null) ||
-      composerTriggerKind === "slash-command") &&
+    ((composerTriggerKind === "skill" || composerTriggerKind === "slash-command") &&
       workspaceSkillsScanning) ||
     (composerTriggerKind === "pull-request" &&
       pullRequestProjectId !== null &&
@@ -523,9 +496,6 @@ export function useComposerMenuItems({
         pullRequestTriggerNumber !== debouncedPullRequestNumber ||
         exactPullRequestLookup.isPending));
   const emptyState = (() => {
-    if (composerTriggerKind === "skill" && boardItemMentions !== null) {
-      return gt`No open Board items match.`;
-    }
     if (composerTriggerKind === "skill") {
       return gt`No skills found. Try / to browse provider commands.`;
     }

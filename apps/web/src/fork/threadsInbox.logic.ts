@@ -24,7 +24,7 @@ const ms = (value: string | null | undefined): number => Date.parse(value ?? "")
 const known = (value: number, fallback: number) => (Number.isNaN(value) ? fallback : value);
 
 /** When its latest run failed, in epoch milliseconds, unless the user wrote after or it resumes. */
-export function failedAt(thread: EnvironmentThreadShell): number | null {
+function failedAt(thread: EnvironmentThreadShell): number | null {
   const run = thread.latestRun;
   if (run?.status !== "failed" || isThreadRunning(thread)) return null;
   // A usage limit that resumes by itself needs nobody.
@@ -34,7 +34,7 @@ export function failedAt(thread: EnvironmentThreadShell): number | null {
 }
 
 /**
- * Whether a thread needs the user in a Space whose threads are the inbox: an open ask, a pending
+ * Whether a thread needs the user: an open ask, a pending
  * request, a failed run they haven't written after, or an unread reply in a thread they started or
  * wrote in, or that only they read. Reading clears only the last. A bot's hidden `lane` needs them
  * only for an ask or a request.
@@ -101,6 +101,9 @@ export function threadNeed(input: {
 }
 
 export type ThreadNeeds = ReadonlyMap<string, ThreadNeed>;
+
+/** What needs the user orders the list, so nothing in it moves by hand. */
+export const LIST_SORTS_BY_NEED: boolean = true;
 
 /** Since when it waits, or its index among those that don't; null: wherever it belongs now. */
 type HeldPlace = { readonly since: number } | { readonly index: number } | null;

@@ -1,4 +1,4 @@
-// One machine that stops answering mustn't hold up every other machine's Board.
+// One machine that stops answering mustn't hold up every other machine.
 const READ_TIMEOUT_MS = 10_000;
 
 export function withTimeout<T>(

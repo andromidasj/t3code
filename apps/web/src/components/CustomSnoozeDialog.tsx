@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";
-import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
+import { finishCustomSnooze } from "./customSnoozeDialogStore";
 import {
   localSnoozeDate,
   localSnoozeTime,
@@ -47,8 +47,7 @@ export function CustomSnoozeDialog() {
   const locale = useFormattingLocale();
   const id = useId();
   const navigate = useNavigate();
-  const options = useCustomSnoozeRequest((state) => state.request?.options);
-  const [initial] = useState(() => options?.initial ?? new Date(Date.now() + 3_600_000));
+  const [initial] = useState(() => new Date(Date.now() + 3_600_000));
   const nowMinute = useNowMinute();
   // Follows the clock so a dialog left open past midnight stops offering yesterday.
   const today = startOfLocalDay(Date.parse(`${nowMinute}Z`));
@@ -96,7 +95,7 @@ export function CustomSnoozeDialog() {
               <T>Custom snooze</T>
             </DialogTitle>
             <DialogDescription>
-              {options?.description ?? <T>Choose when snoozed threads return to your inbox.</T>}
+              <T>Choose when snoozed threads return to your inbox.</T>
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>

@@ -1,4 +1,4 @@
-import { Navigate, useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -9,7 +9,6 @@ import { isElectron } from "~/env";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useEnvironments } from "~/state/environments";
 
-import { useActiveSpaceViewKey } from "./activeSpace";
 import { useArtifactSearch, useArtifactSearchKey } from "./artifactKeys";
 import { parseArtifactKey } from "./artifactLinks";
 import { ArtifactList } from "./artifactList";
@@ -25,25 +24,18 @@ import { findArtifact, readArtifacts, refreshArtifacts } from "./artifactsData";
 import { useArtifactBot, writeArtifactsSeen } from "./artifactsSeen";
 import { ARTIFACTS_PATH } from "./artifactsView";
 import { ArtifactGone, ArtifactView } from "./ArtifactView";
-import { updateForkSettings, useForkSettings } from "./forkSettings";
+import { updateForkSettings } from "./forkSettings";
+import { useShownSpace } from "./shownSpace";
 import { useArtifacts, useSpaceOfArtifact } from "./useArtifacts";
 
-/**
- * What the Space's bots made, newest change first, or the one the address names in its place. With
- * the Board off there is no way in.
- */
+/** What the Space's bots made, newest change first, or the one the address names in its place. */
 export function ArtifactsPage() {
-  const { boardEnabled } = useForkSettings();
-  return boardEnabled ? <ShownArtifactsPage /> : <Navigate to="/" replace />;
-}
-
-function ShownArtifactsPage() {
   const gt = useGT();
   const navigate = useNavigate();
   const { artifact: openKey, version } = useSearch({ from: "/_chat/artifacts" });
   const { folders, pending, failed, refreshing, seen, artifacts } = useArtifacts();
   const { environments } = useEnvironments();
-  const spaceKey = useActiveSpaceViewKey();
+  const spaceKey = useShownSpace().id;
   const [savedBot, pickBot] = useArtifactBot(spaceKey);
   const query = useArtifactSearch();
   const panelRef = useArtifactPanelRef();

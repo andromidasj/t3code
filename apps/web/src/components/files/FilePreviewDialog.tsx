@@ -157,8 +157,6 @@ useRightPanelStore.subscribe((state, previous) => {
 
 export function FilePreviewDialogHost(props: {
   readonly threadRef: ScopedThreadRef;
-  /** Fork: the panel that hosts `threadRef`'s, where its links open; its own when absent. */
-  readonly forkHostRef?: ScopedThreadRef | undefined;
   readonly workspaceRoot: string | undefined;
   readonly projectName: string | null;
   readonly projectId: ProjectId | undefined;
@@ -170,8 +168,7 @@ export function FilePreviewDialogHost(props: {
   readonly workspaceMutationId: string | null;
 }) {
   const { threadRef, workspaceRoot, projectName } = props;
-  const hostRef = props.forkHostRef ?? threadRef;
-  const threadKey = scopedThreadKey(hostRef);
+  const threadKey = scopedThreadKey(threadRef);
   const file = useThreadOverlay(filePreviewDialogAtom, threadKey);
   const open = file !== null && workspaceRoot !== undefined && projectName !== null;
   const doc = useOwnerWindow().document;
@@ -208,7 +205,7 @@ export function FilePreviewDialogHost(props: {
         if (eventDetails.reason === "escape-key" && eventDetails.event.defaultPrevented && inSearch)
           return eventDetails.cancel();
         // A link clicked in the dialog may still be looking up its file; it must not reopen this.
-        useRightPanelStore.getState().markUserAction(hostRef);
+        useRightPanelStore.getState().markUserAction(threadRef);
         closeThreadOverlay(filePreviewDialogAtom);
       }}
     >

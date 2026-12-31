@@ -5,7 +5,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { readThreadShells } from "~/state/entities";
 
-import { readForkSettings, type ForkSettings, type ThreadPlacementOverrides } from "./forkSettings";
 import { isBackgroundBotThread, sidebarThreadKey } from "./sidebarHierarchy";
 import {
   indexLineageThreads,
@@ -14,28 +13,24 @@ import {
   lineageAncestorKeys,
   type LauncherEdges,
 } from "./sidebarLineage";
-import { threadsInboxSpaces } from "./threadsInboxMode";
 import { launchersThatRead } from "./threadsReadByUser.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 
 /**
- * A lane that nests under its parent and follows it when the parent settles: a bot's lane or a
- * `delegate_task` task the user never wrote in, did not pin and did not move to the main list.
+ * A lane that follows its parent when the parent settles: a bot's lane or a `delegate_task` task
+ * the user never wrote in and did not pin.
  */
 function followsParent(
   thread: EnvironmentThreadShell,
-  placementOverrides: ThreadPlacementOverrides,
   launcherEdges: LauncherEdges | undefined,
 ): boolean {
   if (thread.group != null || thread.pinnedAt != null || thread.deletedAt !== null) return false;
   if (!isForkListedLineage(thread)) return false;
   if (thread.latestUserAuthoredMessageAt != null) return false;
-  if (isBackgroundBotThread(thread, placementOverrides, launcherEdges)) return true;
-  return isDelegatedTaskThread(thread) && placementOverrides[sidebarThreadKey(thread)] !== "main";
+  return isBackgroundBotThread(thread, launcherEdges) || isDelegatedTaskThread(thread);
 }
 
 interface FollowsParentOptions {
-  readonly placementOverrides: ThreadPlacementOverrides;
   readonly now: string;
   /** Same-environment launched lanes' launchers, which make a root-workspace lane a lane. */
   readonly launcherEdges?: LauncherEdges;
@@ -47,15 +42,14 @@ export function followsSettledParent(
   options: FollowsParentOptions,
 ): boolean {
   return (
-    !effectiveSnoozed(thread, { now: options.now }) &&
-    followsParent(thread, options.placementOverrides, options.launcherEdges)
+    !effectiveSnoozed(thread, { now: options.now }) && followsParent(thread, options.launcherEdges)
   );
 }
 
 /**
  * The background lanes under `rootKey`, at any depth, that are not settled or archived yet.
- * The walk passes only through background lanes, so a child the user kept (pinned, snoozed, wrote
- * in or moved to the main list) keeps its own lanes too.
+ * The walk passes only through background lanes, so a child the user kept (pinned, snoozed or wrote
+ * in) keeps its own lanes too.
  */
 export function backgroundDescendants<T extends EnvironmentThreadShell>(
   rootKey: string,
@@ -73,23 +67,11 @@ export function backgroundDescendants<T extends EnvironmentThreadShell>(
   });
 }
 
-/** The launchers whose settling takes their lanes along, as the user's Spaces work. */
-export const settlingLauncherEdges = (
-  edges: LauncherEdges,
-  threads: readonly EnvironmentThreadShell[],
-  settings: ForkSettings,
-): LauncherEdges =>
-  threadsInboxSpaces(settings).length > 0 ? launchersThatRead(edges, threads) : edges;
-
-/** What settling `target` settles along with it; none while nesting is off. */
+/** What settling `target` settles along with it. */
 export function readSettleCascade(target: ScopedThreadRef): readonly EnvironmentThreadShell[] {
-  const settings = readForkSettings();
-  const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
-  if (!sidebarHierarchyEnabled) return [];
   const threads = readThreadShells();
   return backgroundDescendants(scopedThreadKey(target), threads, {
-    placementOverrides: threadPlacementOverrides,
-    launcherEdges: settlingLauncherEdges(readForkLauncherEdges(threads), threads, settings),
+    launcherEdges: launchersThatRead(readForkLauncherEdges(threads), threads),
     now: new Date().toISOString(),
   });
 }

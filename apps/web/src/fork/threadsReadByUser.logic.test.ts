@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeThreadFixture } from "~/test-fixtures";
 
 import { SENT_BY_SCRIPT, type LaneSender } from "./launchedLanes";
-import { isInboxLane, sidebarThreadKey, threadsInboxPlacements } from "./sidebarHierarchy";
+import { isInboxLane, sidebarThreadKey } from "./sidebarHierarchy";
 import { threadNeed } from "./threadsInbox.logic";
 import {
   launchersThatRead,
@@ -78,7 +78,7 @@ function shown(
     options.tasks ?? NO_TASKS,
     options.launchers,
   );
-  const hidden = isInboxLane(thread, threadsInboxPlacements(undefined, readByUser));
+  const hidden = isInboxLane(thread, readByUser);
   const need = threadNeed({
     thread,
     asks: [],

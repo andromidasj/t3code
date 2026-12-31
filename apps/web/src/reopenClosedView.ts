@@ -175,11 +175,7 @@ function reopenPanelTab(
       panels.openLinkedThread(ref, surface);
       break;
     case "workflow-run":
-    case "inbox":
       return false;
-    case "board":
-      panels.openBoard(ref, { itemKey: surface.itemKey ?? null, scope: surface.scope ?? null });
-      break;
     default:
       panels.open(ref, surface.kind);
   }

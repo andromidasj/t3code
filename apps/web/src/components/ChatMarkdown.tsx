@@ -102,20 +102,10 @@ import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
 import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink, threadLinkOrigins } from "./chat/MarkdownThreadLink";
-import { ArtifactInlineLink } from "~/fork/ArtifactLink";
-import { parseArtifactLinkHref } from "~/fork/artifactLinks";
-import {
-  BoardItemCard,
-  BoardItemInlineLink,
-  renderBoardInlineMarkdownChildren,
-} from "~/fork/BoardItemLink";
-import {
-  BoardItemCardsAllowed,
-  hastTextHasBoardLink,
-  parseBoardLinkHref,
-  standaloneBoardLink,
-} from "~/fork/boardLinks";
+import { ArtifactInlineLink, renderArtifactInlineChildren } from "~/fork/ArtifactLink";
+import { hastTextHasArtifactLink, parseArtifactLinkHref } from "~/fork/artifactLinks";
 import { FileOwnerContext } from "~/fork/fileOwner";
+import { isOldBoardLink } from "~/fork/oldBoardLinks";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
   decodeMarkdownLinkEscapes,
@@ -314,15 +304,13 @@ interface ChatMarkdownProps {
   /** Fork: real thread used only for loading and previewing local media without opening files in its panel. */
   mediaThreadRef?: ScopedThreadRef | undefined;
   /**
-   * Fork: the machine that holds this text's files, such as a Board ask's desk. Everything done
+   * Fork: the machine that holds this text's files, such as a workflow's. Everything done
    * with a file happens there, or is hidden: never on `threadRef`'s machine or this computer.
    */
   filesEnvironmentId?: EnvironmentId | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
-  /** Fork: opens file links in a side panel, such as a Board item's; over `threadRef`'s own. */
+  /** Fork: opens file links in a side panel, such as a workflow run's; over `threadRef`'s own. */
   onOpenFileInPanel?: ((path: string, line: number | undefined) => void) | undefined;
-  /** Fork: a Board item link alone in its paragraph renders as the item's card. */
-  boardItemCards?: boolean | undefined;
   projectId?: ProjectId | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
@@ -790,7 +778,6 @@ function useChatMarkdownState(
     filesEnvironmentId: ownFilesEnvironmentId,
     pullRequestPanelRef,
     onOpenFileInPanel,
-    boardItemCards: boardItemCardsProp = true,
     projectId,
     environmentId: explicitEnvironmentId,
     onTaskListChange,
@@ -811,19 +798,17 @@ function useChatMarkdownState(
   streamingBlocks: MarkdownStreamBlocks | null | undefined,
 ) {
   const gt = useGT();
-  const boardItemCardsAllowed = use(BoardItemCardsAllowed);
-  const boardItemCards = boardItemCardsProp && boardItemCardsAllowed;
-  const inboxFile = use(FileOwnerContext);
-  const inboxFileOwner = inboxFile?.owner;
+  const ownedFile = use(FileOwnerContext);
+  const fileOwner = ownedFile?.owner;
   const filesEnvironmentId =
     ownFilesEnvironmentId ??
-    (inboxFileOwner === undefined ? undefined : EnvironmentId.make(inboxFileOwner.environmentId));
+    (fileOwner === undefined ? undefined : EnvironmentId.make(fileOwner.environmentId));
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
-  const mediaRef = [mediaThreadRef, inboxFile?.mediaThreadRef, threadRef].find(
+  const mediaRef = [mediaThreadRef, ownedFile?.mediaThreadRef, threadRef].find(
     (ref) =>
       ref !== undefined &&
       (filesEnvironmentId === undefined || ref.environmentId === filesEnvironmentId),
@@ -895,7 +880,7 @@ function useChatMarkdownState(
   const openMediaFile = onOpenFileInPanel
     ? (path: string) =>
         onOpenFileInPanel(cwd ? resolveWorkspaceFilePath(path, cwd) : path, undefined)
-    : threadRef && inboxFileOwner !== undefined
+    : threadRef && fileOwner !== undefined
       ? (path: string) =>
           useRightPanelStore
             .getState()
@@ -904,7 +889,7 @@ function useChatMarkdownState(
               cwd ? resolveWorkspaceFilePath(path, cwd) : path,
               undefined,
               "kept",
-              inboxFileOwner,
+              fileOwner,
             )
       : fileThreadRef
         ? (path: string) =>
@@ -1271,9 +1256,9 @@ function useChatMarkdownState(
     isDirectory: boolean,
   ) => {
     if (!threadRef) return;
-    // Fork: a file an Inbox file tab links opens on that tab's machine and folder.
+    // Fork: a file an artifact or an owned file tab links opens on that tab's machine and folder.
     const openAt = (path: string) =>
-      inboxFileOwner !== undefined
+      fileOwner !== undefined
         ? useRightPanelStore
             .getState()
             .openFile(
@@ -1281,11 +1266,11 @@ function useChatMarkdownState(
               cwd ? resolveWorkspaceFilePath(path, cwd) : path,
               fileLinkMeta.line,
               "kept",
-              inboxFileOwner,
+              fileOwner,
             )
         : openFileLink(threadRef, resolvePanelFilePath(threadRef, path, cwd), fileLinkMeta.line);
     if (isDirectory) {
-      if (inboxFileOwner !== undefined) return openAt(panelPath);
+      if (fileOwner !== undefined) return openAt(panelPath);
       useRightPanelStore
         .getState()
         .openFile(threadRef, resolvePanelFilePath(threadRef, panelPath, cwd));
@@ -1422,7 +1407,7 @@ function useChatMarkdownState(
         onOpenInPanel={
           onOpenFileInPanel
             ? (path) => onOpenFileInPanel(path, fileLinkMeta.line)
-            : fileThreadRef || inboxFileOwner !== undefined
+            : fileThreadRef || fileOwner !== undefined
               ? (path, isDirectory) => openFileInPanel(fileLinkMeta, path, isDirectory)
               : undefined
         }
@@ -1469,14 +1454,12 @@ function useChatMarkdownState(
   };
 
   const componentState = {
-    boardItemCards,
     agentDirectories,
     canOperateHost,
     canOperatePreview,
     cwd,
     diffThemeName,
     environmentId,
-    fileEnvironmentId,
     expandMedia,
     fileLinkChip,
     sourceControlContent,
@@ -1576,28 +1559,15 @@ function MarkdownCode({
 }: ComponentProps<"code"> & { node?: HastElement | undefined }) {
   const {
     cwd,
-    fileEnvironmentId,
     homeDirectory,
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
     fileLinkChip,
-    threadRef,
     sourceControlContent,
     windowsDrivePaths,
   } = use(ChatMarkdownRendererContext);
   if (!sourceControlContent && node?.properties?.dataInlineCode != null) {
     const codeText = nodeToPlainText(children);
-    const boardLink = parseBoardLinkHref(codeText.trim());
-    if (boardLink) {
-      return (
-        <BoardItemInlineLink
-          target={boardLink}
-          label={null}
-          threadRef={threadRef}
-          environmentId={fileEnvironmentId}
-        />
-      );
-    }
     const artifactLink = parseArtifactLinkHref(codeText.trim());
     if (artifactLink) return <ArtifactInlineLink target={artifactLink} label={null} />;
     const fileLinkMeta =
@@ -1641,26 +1611,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     return <div {...props}>{children}</div>;
   },
-  p: function MarkdownParagraph({ node, children, ...props }) {
-    const { skills, threadRef, environmentId, fileEnvironmentId, boardItemCards } = use(
-      ChatMarkdownRendererContext,
-    );
-    const boardLink = boardItemCards ? standaloneBoardLink(node) : null;
-    if (boardLink) {
-      return (
-        <BoardItemCard
-          target={boardLink}
-          label={boardLink.label}
-          markdown={`[${boardLink.label}](${boardLink.href})`}
-          threadRef={threadRef}
-          environmentId={fileEnvironmentId}
-        />
-      );
-    }
+  p: function MarkdownParagraph({ node: _node, children, ...props }) {
+    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
     return (
       <p {...props}>
         {renderSkillInlineMarkdownChildren(
-          renderBoardInlineMarkdownChildren(children, threadRef, fileEnvironmentId),
+          renderArtifactInlineChildren(children),
           skills,
           threadRef,
           environmentId,
@@ -1705,13 +1661,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   li: function MarkdownListItem({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId, fileEnvironmentId } = use(
-      ChatMarkdownRendererContext,
-    );
+    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
     return (
       <li {...props}>
         {renderSkillInlineMarkdownChildren(
-          renderBoardInlineMarkdownChildren(children, threadRef, fileEnvironmentId),
+          renderArtifactInlineChildren(children),
           skills,
           threadRef,
           environmentId,
@@ -1771,7 +1725,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
       canOperatePreview,
       cwd,
       environmentId,
-      fileEnvironmentId,
       homeDirectory,
       imageBaseDir,
       markdownFileLinkMetaByHref,
@@ -1811,17 +1764,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
       );
     }
-    const boardLink = href ? parseBoardLinkHref(href) : null;
-    if (boardLink) {
-      return (
-        <BoardItemInlineLink
-          target={boardLink}
-          label={hastPlainTextDeep(node) || boardLink.itemId}
-          threadRef={threadRef}
-          environmentId={fileEnvironmentId}
-        />
-      );
-    }
+    if (href && isOldBoardLink(href)) return children;
     const artifactLink = href ? parseArtifactLinkHref(href) : null;
     if (artifactLink) {
       return <ArtifactInlineLink target={artifactLink} label={hastPlainTextDeep(node)} />;
@@ -2642,7 +2585,6 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
   const cached = markdownIslandOptionsByState.get(state);
   if (cached) return cached;
   const {
-    boardItemCards,
     cwd,
     headingLevelOffset,
     homeDirectory,
@@ -2682,7 +2624,6 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           if (sourceControlContent || node.properties.dataInlineCode == null) return false;
           const codeText = hastPlainTextDeep(node);
           return (
-            parseBoardLinkHref(codeText.trim()) !== null ||
             parseArtifactLinkHref(codeText.trim()) !== null ||
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
               resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory)) !=
@@ -2690,13 +2631,8 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           );
         }
         case "p":
-          return (
-            (boardItemCards && standaloneBoardLink(node) !== null) ||
-            hastTextHasChip(node, skills) ||
-            hastTextHasBoardLink(node)
-          );
         case "li":
-          return hastTextHasChip(node, skills) || hastTextHasBoardLink(node);
+          return hastTextHasChip(node, skills) || hastTextHasArtifactLink(node);
         default:
           return false;
       }

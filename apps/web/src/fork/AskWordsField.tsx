@@ -42,8 +42,6 @@ export function AskWordsField(props: {
   const attached = useAnswerAttachments({
     itemKey: askFilesItem(props.panelKey, version),
     environmentId: props.environmentId,
-    shown: true,
-    accepting: true,
     onError: props.onProblem,
     onAttach: props.onAttach,
   });
@@ -59,7 +57,7 @@ export function AskWordsField(props: {
   const drop = attached.dropHandlers;
   return (
     <form
-      ref={attached.bindForm}
+      ref={attached.formRef}
       className={cn(
         "flex flex-col gap-1.5 rounded-lg",
         attached.dragActive && "ring-2 ring-primary/60 ring-inset",

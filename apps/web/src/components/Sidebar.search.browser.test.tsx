@@ -178,15 +178,13 @@ it("widens the header icon buttons' touch targets without covering each other", 
   await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
   const { app } = await openSearchApp();
   await using _app = app;
-  const projectsLocator = page.getByRole("combobox", { name: "Projects" });
-  await expect.element(projectsLocator).toBeVisible();
-  const projects = projectsLocator.element();
-  const newThread = page.getByRole("button", { name: "New thread" }).element();
+  const newThreadLocator = page.getByRole("button", { name: "New thread" });
+  await expect.element(newThreadLocator).toBeVisible();
+  const newThread = newThreadLocator.element();
   const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
   const box = newThread.getBoundingClientRect();
-  expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
-  const edge = projects.getBoundingClientRect();
-  expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
+  expect(hit(box.left + box.width / 2, box.top - 8)).toBe(newThread);
+  // Fork: a Space's edit button is the one right below, with a touch target of its own.
 });
 
 it("says what a waiting thread asks in the machine's place, all of it on hover, until answered", async () => {

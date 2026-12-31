@@ -4,8 +4,7 @@ import { useEffect } from "react";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
 
-import { useForkSettings } from "./forkSettings";
-import { followsSettledParent, settlingLauncherEdges } from "./settleCascade";
+import { followsSettledParent } from "./settleCascade";
 import {
   clearSettleWhenDoneFor,
   createSettleWhenDoneRunner,
@@ -16,6 +15,7 @@ import {
 } from "./settleWhenDone";
 import type { LauncherEdges } from "./sidebarLineage";
 import { readAskHold } from "./threadAskStore";
+import { launchersThatRead } from "./threadsReadByUser.logic";
 import { useForkLauncherEdges } from "./useLaunchedLanes";
 
 // Kept for the app session, so a remount never settles a lane twice at once.
@@ -31,13 +31,8 @@ export function SettleWhenDone() {
 
 function MarkedLanes({ marks }: { readonly marks: Readonly<Record<string, SettleWhenDoneMark>> }) {
   const { settleFinishedLane } = useThreadActions();
-  const settings = useForkSettings();
   // Marks an older build made can hold a jobs thread's report, which no longer goes along.
-  const launcherEdges = settlingLauncherEdges(
-    useForkLauncherEdges(),
-    useQuietThreadShells(),
-    settings,
-  );
+  const launcherEdges = launchersThatRead(useForkLauncherEdges(), useQuietThreadShells());
   return (
     <>
       {Object.entries(marks).map(([key, mark]) => (
@@ -65,16 +60,15 @@ function MarkOwner({
   readonly launcherEdges: LauncherEdges;
 }) {
   const thread = useQuietThreadShell(parseScopedThreadKey(ownerKey));
-  const { threadPlacementOverrides: placementOverrides } = useForkSettings();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the stored marks that depend on a lane once the user takes it over
   useEffect(() => {
     if (thread === null) return;
     const now = new Date().toISOString();
-    if (!followsSettledParent(thread, { placementOverrides, now, launcherEdges })) {
+    if (!followsSettledParent(thread, { now, launcherEdges })) {
       clearSettleWhenDoneFor(ownerKey);
     }
-  }, [thread, placementOverrides, ownerKey, launcherEdges]);
+  }, [thread, ownerKey, launcherEdges]);
 
   return null;
 }
@@ -92,7 +86,6 @@ function MarkedLane({
   readonly launcherEdges: LauncherEdges;
 }) {
   const thread = useQuietThreadShell(scopeThreadRef(mark.environmentId, mark.threadId));
-  const { threadPlacementOverrides: placementOverrides } = useForkSettings();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the marked lane on the server once its shell shows a clean finish, including a lane that finished while the app was closed
   useEffect(() => {
@@ -100,7 +93,7 @@ function MarkedLane({
       key: laneKey,
       mark,
       thread,
-      context: { placementOverrides, now: new Date().toISOString(), launcherEdges },
+      context: { now: new Date().toISOString(), launcherEdges },
       settle: async (ref, ownerKeys) => {
         const hold = thread === null ? null : await readAskHold(thread);
         if (hold === "asks") clearSettleWhenDoneFor(laneKey);
@@ -109,7 +102,7 @@ function MarkedLane({
         return hold === null && marked ? settle(ref, ownerKeys) : { _tag: "Held" };
       },
     });
-  }, [laneKey, mark, thread, placementOverrides, settle, launcherEdges]);
+  }, [laneKey, mark, thread, settle, launcherEdges]);
 
   return null;
 }

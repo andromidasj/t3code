@@ -34,8 +34,6 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
-  "board",
-  "inbox",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -79,7 +77,7 @@ export type RightPanelSurface =
       attachment?: ChatFileAttachment;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
-      /** Fork: an Inbox ask's file, read in its desk's folder on that machine, not the host's. */
+      /** Fork: an artifact's file, read in its desk's folder on that machine, not the host's. */
       owner?: FileSurfaceOwner;
     }
   | {
@@ -127,31 +125,13 @@ export type RightPanelSurface =
       environmentId: string;
       runId: string;
       title: string;
-    }
-  /** Fork: the bot Board beside a thread (apps/web/src/fork/BoardRightPanelTab). */
-  | BoardSurface
-  /** Fork: what the Inbox's Split layout has open, first in its own panel (fork/InboxSplitPanel). */
-  | InboxSurface;
+    };
 
 /** Fork: the machine and folder a file tab reads from (see OwnedFileTab). */
 export interface FileSurfaceOwner {
   readonly environmentId: string;
   readonly root: string;
 }
-
-export interface BoardSurfacePatch {
-  /** The drilled-in item's key (`<desk slug>/<item id>`); null shows the list. */
-  itemKey?: string | null;
-  /** The item shown is its desk's closed one (a link to its done file); unset with `itemKey`. */
-  itemDone?: boolean;
-  /** `"all"` or a desk slug; null follows the open thread's bot when it has one. */
-  scope?: string | null;
-}
-
-/** The tab's title is read from what it shows, never stored. */
-export type InboxSurface = { id: "inbox"; kind: "inbox"; title?: string };
-
-export type BoardSurface = { id: "board"; kind: "board" } & BoardSurfacePatch;
 
 export type ThreadSurface = {
   /** `thread:<thread>` for the panel's own environment, `thread-env:…` for another's. */
@@ -212,7 +192,8 @@ export function decodeThreadSurface(
 }
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
-const RIGHT_PANEL_STORAGE_VERSION = 17;
+// Fork: upstream's 17, raised once so saved Board tabs, which this build can't show, are dropped.
+const RIGHT_PANEL_STORAGE_VERSION = 1017;
 
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
   EnvironmentId.make("pull-requests-panel"),
@@ -225,6 +206,10 @@ export const ISSUES_PANEL_REF = scopeThreadRef(
   ThreadId.make("issues-panel"),
 );
 
+/** Fork: the artifacts page's own panel (fork/artifactPanel), the only one with another machine's files. */
+export const ARTIFACT_PANEL_THREAD_ID = ThreadId.make("fork-board:links");
+const OLD_INBOX_PANEL_PREFIX = "inbox-ask:";
+
 /**
  * The pull-request, issues and workflows pages' shared panels are session
  * state: reopening the app should show the list, not last session's tabs and detail fetches.
@@ -232,22 +217,7 @@ export const ISSUES_PANEL_REF = scopeThreadRef(
 const isPullRequestsPanelKey = (threadKey: string) =>
   threadKey.endsWith(":pull-requests-panel") ||
   threadKey.endsWith(":issues-panel") ||
-  threadKey.endsWith(":workflows-panel") ||
-  isInboxAskPanelKey(threadKey);
-
-const INBOX_ASK_PANEL_PREFIX = "inbox-ask:";
-const INBOX_ASK_PANEL_LIMIT = 30;
-
-/**
- * Fork: the panel of one ask, request, closed ask or job (`kind` and its key) open in the Inbox's
- * Split layout. Its own ref, so what it opens never touches its thread's panel.
- */
-export const inboxAskPanelRef = (environmentId: EnvironmentId, kind: string, key: string) =>
-  scopeThreadRef(environmentId, ThreadId.make(`${INBOX_ASK_PANEL_PREFIX}${kind}:${key}`));
-
-function isInboxAskPanelKey(threadKey: string): boolean {
-  return parseScopedThreadKey(threadKey)?.threadId.startsWith(INBOX_ASK_PANEL_PREFIX) === true;
-}
+  threadKey.endsWith(":workflows-panel");
 
 export interface ThreadRightPanelState {
   isOpen: boolean;
@@ -298,21 +268,9 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      | "file"
-      | "terminal"
-      | "pull-request"
-      | "issue"
-      | "thread"
-      | "linked-thread"
-      | "workflow-run"
-      | "inbox"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
     >,
   ) => void;
-  /**
-   * Fork: shows the own tab of an ask's panel (inboxAskPanelRef), first of its tabs, with the ones
-   * it opened before still behind it. The panels opened longest ago go beyond a limit.
-   */
-  openInboxAsk: (ref: ScopedThreadRef) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   /**
    * Opens `threadId` as a tab beside `ref`. `environmentId` (default `ref`'s) names the thread's
@@ -423,12 +381,7 @@ interface RightPanelStoreState {
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
   setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
-  /** Fork: `hidden` names the tabs the panel doesn't show here, as `inPopout` does. */
-  toggleVisibility: (
-    ref: ScopedThreadRef,
-    inPopout?: boolean,
-    hidden?: (surface: RightPanelSurface) => boolean,
-  ) => void;
+  toggleVisibility: (ref: ScopedThreadRef, inPopout?: boolean) => void;
   setThreadPanelOpen: (
     ref: ScopedThreadRef,
     presentation: ThreadPanelPresentation,
@@ -440,12 +393,6 @@ interface RightPanelStoreState {
     inlineOpenByDefault: boolean,
   ) => void;
   removeThread: (ref: ScopedThreadRef) => void;
-  /** Opens or focuses the Board tab, applying the fields `patch` sets. */
-  openBoard: (ref: ScopedThreadRef, patch?: BoardSurfacePatch) => void;
-  /** Closes the panel while it shows the Board, else opens the Board tab, like `toggle`. */
-  toggleBoard: (ref: ScopedThreadRef) => void;
-  /** Changes an open Board tab's item or scope in place. */
-  updateBoardSurface: (ref: ScopedThreadRef, patch: BoardSurfacePatch) => void;
 }
 
 interface PanelTerminalObservation {
@@ -472,7 +419,6 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "workflow-run"
-    | "inbox"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -486,37 +432,7 @@ const singletonSurface = (
       return { id: "subagents", kind };
     case "device":
       return { id: "device", kind };
-    case "board":
-      return { id: "board", kind };
   }
-};
-
-const patchBoardSurface = (
-  current: ThreadRightPanelState,
-  patch: BoardSurfacePatch,
-): ThreadRightPanelState => {
-  const { itemKey, scope } = patch;
-  const itemDone = itemKey === undefined ? undefined : patch.itemDone === true;
-  const changes = (surface: BoardSurface) =>
-    (itemKey !== undefined && itemKey !== (surface.itemKey ?? null)) ||
-    (itemDone !== undefined && itemDone !== (surface.itemDone === true)) ||
-    (scope !== undefined && scope !== (surface.scope ?? null));
-  if (!current.surfaces.some((surface) => surface.kind === "board" && changes(surface))) {
-    return current;
-  }
-  return {
-    ...current,
-    surfaces: current.surfaces.map((surface) => {
-      if (surface.kind !== "board") return surface;
-      const { itemDone: _itemDone, ...rest } = surface;
-      return {
-        ...(itemDone === undefined ? surface : rest),
-        ...(itemKey === undefined ? {} : { itemKey }),
-        ...(itemDone ? { itemDone } : {}),
-        ...(scope === undefined ? {} : { scope }),
-      };
-    }),
-  };
 };
 
 const browserSurface = (tabId: string | null): RightPanelSurface =>
@@ -1005,23 +921,6 @@ function normalizeRevealLine(line: number | undefined): number | null {
   return Math.max(1, Math.trunc(line));
 }
 
-const optionalString = (value: unknown) =>
-  typeof value === "string" || value === null ? { value } : null;
-
-/** A saved Board tab with only the fields it knows, each a string or null (itemDone a flag). */
-function decodeBoardSurface(surface: object): BoardSurface {
-  const { itemKey, itemDone, scope } = surface as Record<string, unknown>;
-  const item = optionalString(itemKey);
-  const chosen = optionalString(scope);
-  return {
-    id: "board",
-    kind: "board",
-    ...(item === null ? {} : { itemKey: item.value }),
-    ...(item?.value != null && itemDone === true ? { itemDone: true } : {}),
-    ...(chosen === null ? {} : { scope: chosen.value }),
-  };
-}
-
 export function migratePersistedRightPanelState(persistedState: unknown): {
   byThreadKey: Record<string, ThreadRightPanelState>;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
@@ -1036,6 +935,11 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
       ? Object.fromEntries(
           Object.entries(persistedState.byThreadKey as Record<string, ThreadRightPanelState>)
             .filter(([threadKey]) => !isPullRequestsPanelKey(threadKey))
+            .filter(
+              ([threadKey]) =>
+                parseScopedThreadKey(threadKey)?.threadId.startsWith(OLD_INBOX_PANEL_PREFIX) !==
+                true,
+            )
             .map(([threadKey, threadState]) => {
               const validThreadState =
                 threadState && typeof threadState === "object" ? threadState : null;
@@ -1061,7 +965,6 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
                     }
-                    if (surface.kind === "board") return [decodeBoardSurface(surface)];
                     if (
                       (surface.kind === "file" || surface.kind === "files") &&
                       "folderTrail" in surface &&
@@ -1083,6 +986,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           ? surface.revealRequestId
                           : 0;
                       const { tabMode, owner, ...rest } = surface;
+                      if (
+                        owner !== undefined &&
+                        parseScopedThreadKey(threadKey)?.threadId !== ARTIFACT_PANEL_THREAD_ID
+                      ) {
+                        return [];
+                      }
                       return [
                         {
                           ...rest,
@@ -1399,29 +1308,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface(current, singletonSurface(kind));
           }),
         ),
-      openInboxAsk: (ref) =>
-        set((state) => {
-          const threadKey = scopedThreadKey(ref);
-          const current = state.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
-          const own: InboxSurface = { id: "inbox", kind: "inbox" };
-          const { [threadKey]: _current, ...others } = state.byThreadKey;
-          const dropped = new Set(
-            Object.keys(others)
-              .filter(isInboxAskPanelKey)
-              .slice(0, -(INBOX_ASK_PANEL_LIMIT - 1)),
-          );
-          return {
-            byThreadKey: {
-              ...Object.fromEntries(Object.entries(others).filter(([key]) => !dropped.has(key))),
-              [threadKey]: {
-                ...current,
-                isOpen: true,
-                activeSurfaceId: own.id,
-                surfaces: [own, ...current.surfaces.filter((surface) => surface.id !== own.id)],
-              },
-            },
-          };
-        }),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
@@ -2013,16 +1899,14 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return maximized ? { ...rest, maximized: true } : rest;
           }),
         ),
-      toggleVisibility: (ref, inPopout, hidden) =>
+      toggleVisibility: (ref, inPopout) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
-            const isHidden = (surface: RightPanelSurface) =>
-              (inPopout === true && isConversationSurface(surface)) || hidden?.(surface) === true;
             // With only hidden tabs, explicitly opening the panel shows the launcher.
             if (
-              (inPopout === true || hidden !== undefined) &&
+              inPopout &&
               current.activeSurfaceId !== null &&
-              current.surfaces.every(isHidden)
+              current.surfaces.every(isConversationSurface)
             ) {
               const { maximized: _maximized, ...rest } = current;
               return { ...rest, isOpen: true, activeSurfaceId: null };
@@ -2083,26 +1967,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           };
         });
       },
-      openBoard: (ref, patch = {}) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) =>
-            patchBoardSurface(upsertSurface(current, singletonSurface("board")), patch),
-          ),
-        ),
-      toggleBoard: (ref) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
-            const active = current.surfaces.find(
-              (surface) => surface.id === current.activeSurfaceId,
-            );
-            if (current.isOpen && active?.kind === "board") return { ...current, isOpen: false };
-            return upsertSurface(current, singletonSurface("board"));
-          }),
-        ),
-      updateBoardSurface: (ref, patch) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => patchBoardSurface(current, patch)),
-        ),
     }),
     {
       name: RIGHT_PANEL_STORAGE_KEY,
@@ -2154,7 +2018,7 @@ useRightPanelStore.subscribe((next, previous) => {
   for (const [threadKey, revision] of Object.entries(next.closeRevisionByThreadKey)) {
     if (revision === previous.closeRevisionByThreadKey[threadKey]) continue;
     const threadRef = parseScopedThreadKey(threadKey);
-    if (!threadRef || isInboxAskPanelKey(threadKey)) continue;
+    if (!threadRef) continue;
     const before = previous.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
     const after = next.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
     const removed = before.surfaces.filter(
@@ -2253,44 +2117,32 @@ export function selectActiveRightPanelSurface(
   return selectSelectedRightPanelSurface(byThreadKey, ref);
 }
 
-/**
- * The open panel's tab `step` places from the active one, wrapping; null without another tab.
- * Fork: over the tabs `hidden` leaves, the first of them standing in for a hidden active one.
- */
+/** Fork: the open panel's tab `step` places from the active one, wrapping; null without another. */
 export function selectAdjacentRightPanelSurface(
   byThreadKey: Record<string, ThreadRightPanelState>,
   ref: ScopedThreadRef | null | undefined,
   step: 1 | -1,
-  hidden?: (surface: RightPanelSurface) => boolean,
 ): RightPanelSurface | null {
-  const surfaces = shownSurfaces(selectThreadRightPanelState(byThreadKey, ref), hidden);
-  const stored = selectActiveRightPanelSurface(byThreadKey, ref);
-  const active = stored !== null && hidden?.(stored) === true ? (surfaces[0] ?? null) : stored;
+  const { surfaces } = selectThreadRightPanelState(byThreadKey, ref);
+  const active = selectActiveRightPanelSurface(byThreadKey, ref);
   if (active === null || surfaces.length < 2) return null;
   const index = surfaces.indexOf(active);
   return surfaces[(index + step + surfaces.length) % surfaces.length] ?? null;
 }
 
 /**
- * The open panel's tab at 1-based `position`, with 9 meaning the last tab like browser tabs;
- * null when the panel is closed or has no such tab. Fork: counts only the tabs `hidden` leaves.
+ * Fork: the open panel's tab at 1-based `position`, with 9 meaning the last tab like browser tabs;
+ * null when the panel is closed or has no such tab.
  */
 export function selectRightPanelSurfaceAt(
   byThreadKey: Record<string, ThreadRightPanelState>,
   ref: ScopedThreadRef | null | undefined,
   position: number,
-  hidden?: (surface: RightPanelSurface) => boolean,
 ): RightPanelSurface | null {
-  const state = selectThreadRightPanelState(byThreadKey, ref);
-  if (!state.isOpen) return null;
-  const surfaces = shownSurfaces(state, hidden);
+  const { isOpen, surfaces } = selectThreadRightPanelState(byThreadKey, ref);
+  if (!isOpen) return null;
   return (position === 9 ? surfaces.at(-1) : surfaces[position - 1]) ?? null;
 }
-
-const shownSurfaces = (
-  state: ThreadRightPanelState,
-  hidden: ((surface: RightPanelSurface) => boolean) | undefined,
-) => (hidden === undefined ? state.surfaces : state.surfaces.filter((surface) => !hidden(surface)));
 
 export function selectSelectedRightPanelSurface(
   byThreadKey: Record<string, ThreadRightPanelState>,

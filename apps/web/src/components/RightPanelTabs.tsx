@@ -49,8 +49,6 @@ import {
   FileDiff,
   Files,
   Globe2,
-  Inbox,
-  LayoutGrid,
   MessagesSquare,
   Plus,
   TerminalSquare,
@@ -186,8 +184,6 @@ export interface RightPanelTabsProps {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
-  /** Fork: the bot Board tab; absent where it is not offered. */
-  onAddBoard?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -395,8 +391,6 @@ function RightPanelEmptyState(props: {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
-  /** Fork: the bot Board tab; absent where it is not offered. */
-  onAddBoard?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -483,18 +477,6 @@ function RightPanelEmptyState(props: {
             available: props.subagentsAvailable,
             disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.subagents),
             onClick: props.onAddSubagents,
-          },
-        ]
-      : []),
-    ...(props.onAddBoard
-      ? [
-          {
-            label: msg("Board"),
-            icon: LayoutGrid,
-            shortcut: "O",
-            available: true,
-            disabledReason: "",
-            onClick: props.onAddBoard,
           },
         ]
       : []),
@@ -725,12 +707,6 @@ function surfaceTitle(
       return resolve(msg("Thread"));
     case "workflow-run":
       return surface.title;
-    case "board":
-      return resolve(msg({ context: "right panel tab with the bot board" })`Board`);
-    case "inbox":
-      return (
-        surface.title ?? resolve(msg({ context: "right panel tab with one of a bot's asks" })`Ask`)
-      );
     case "linked-thread":
       return linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`));
     case "preview": {
@@ -851,10 +827,6 @@ function SurfaceIcon({
       return <MessagesSquare className="size-3 shrink-0" />;
     case "workflow-run":
       return <WorkflowIcon className="size-3 shrink-0" />;
-    case "board":
-      return <LayoutGrid className="size-3 shrink-0" />;
-    case "inbox":
-      return <Inbox className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
@@ -1515,18 +1487,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
-    ...(props.onAddBoard
-      ? [
-          {
-            label: msg("Board"),
-            icon: LayoutGrid,
-            shortcut: "O",
-            available: true,
-            disabledReason: "",
-            onClick: props.onAddBoard,
-          },
-        ]
-      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -2089,7 +2049,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
-            onAddBoard={props.onAddBoard}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

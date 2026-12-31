@@ -5,7 +5,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { hasSpentMark, unspentThreadTasks, withoutSpentUserActions } from "./spentUserActions";
+import { unspentThreadTasks, withoutSpentUserActions } from "./spentUserActions";
 
 const at = (minute: number) => `2026-12-07T10:${String(minute).padStart(2, "0")}:00.000Z`;
 
@@ -69,8 +69,6 @@ describe("a background task that waits on the user", () => {
     expect(unspentThreadTasks(shown, shell.pendingBackgroundTasks!)).toEqual([
       { taskId: "task-0", kind: "command" },
     ]);
-    expect(hasSpentMark(withoutSpentUserActions([shell])[0]!)).toBe(true);
-    expect(hasSpentMark(shell)).toBe(false);
     const waiting = [thread({ wrote: 5, run: 5, marks: [6] })];
     expect(withoutSpentUserActions(waiting)).toBe(waiting);
   });

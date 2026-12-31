@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 import { create } from "zustand";
 
-/** What the pill shows because it was asked to: a step, a chat line, the Inbox. */
+/** What the pill shows because it was asked to: a step or a chat line. */
 interface PillChoice {
   readonly id: string;
   /** What there was then. Something newer that comes first in order goes before a notice. */
@@ -66,7 +66,7 @@ interface Asked {
   readonly at: number;
 }
 
-/** The Inbox's order for a thread's requests: the oldest first, ties by id. */
+/** The order of a thread's requests: the oldest first, ties by id. */
 export const oldestFirst = (a: Asked, b: Asked): number =>
   a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 

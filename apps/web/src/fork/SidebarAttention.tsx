@@ -10,9 +10,6 @@ import { useQuietThreadShells } from "~/state/entities";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { useForkSettings } from "./forkSettings";
-import { useInboxRequestThreadRef } from "./inboxRequests";
-import { isInboxMode } from "./inboxView";
 import {
   countSidebarAttention,
   sidebarAttentionKind,
@@ -22,7 +19,6 @@ import {
 } from "./sidebarAttention.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { useOpenAsks } from "./threadAskStore";
-import { sharedLauncherEdges, useForkLauncherSenders } from "./useLaunchedLanes";
 import { useThreadsReadByUser } from "./useThreadsReadByUser";
 
 // The sidebar row's status colors; the badge fills with them.
@@ -37,17 +33,13 @@ const KIND_CLASS: Record<SidebarAttentionKind, string> = {
 // These subscribe to every thread: mount them only while the sidebar is closed.
 function useSidebarAttention(): SidebarAttention {
   const threads = useQuietThreadShells();
-  const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
-  const routeThreadKey = useParams({
+  const openThreadKey = useParams({
     strict: false,
     select: (params) => {
       const ref = resolveThreadRouteRef(params);
       return ref === null ? null : scopedThreadKey(ref);
     },
   });
-  // The Inbox's Split layout shows a request's thread under the list's own route.
-  const inboxRef = useInboxRequestThreadRef();
-  const openThreadKey = inboxRef === null ? routeThreadKey : scopedThreadKey(inboxRef);
   // Only older servers leave visits to this client, and the open thread's move while it streams.
   const localLastVisitedAt = useUiStateStore(
     useShallow((store) =>
@@ -61,21 +53,12 @@ function useSidebarAttention(): SidebarAttention {
       ),
     ),
   );
-  const settings = useForkSettings();
-  // Read only: the sidebar schedules lookups, and another scheduler would retry failed reads.
-  const launcherEdges = sharedLauncherEdges(threads, useForkLauncherSenders());
   const nowMinute = useNowMinute();
   return countSidebarAttention({
-    threads:
-      excludedIds.length === 0
-        ? threads
-        : threads.filter((thread) => !excludedIds.includes(thread.environmentId)),
+    threads,
     openThreadKey,
     now: `${nowMinute}:00.000Z`,
     localLastVisitedAt,
-    placementOverrides: settings.threadPlacementOverrides,
-    launcherEdges,
-    inboxMode: isInboxMode(settings),
     asks: useOpenAsks(),
     readByUser: useThreadsReadByUser(threads),
   });

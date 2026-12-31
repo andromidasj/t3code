@@ -21,7 +21,7 @@ export function useFocusComposerOnThreadOpen(
         // Keep focus on a sidebar rename input or the draft project picker trigger.
         const active = root.ownerDocument.activeElement;
         if (active?.matches("[data-sidebar-row] input, [data-draft-project-trigger]")) return;
-        // Fork: and on the request the Inbox opened in the status pill.
+        // Fork: and on the request open in the status pill.
         if (active?.closest("[data-status-pill]")) return;
         // Fork: an open ask takes bare digits, which the composer would type; letters go there still.
         if (!sideChatId && root.querySelector('[data-fork-ask-panel="open"]') !== null) return;

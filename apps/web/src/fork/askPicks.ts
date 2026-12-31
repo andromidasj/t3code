@@ -19,7 +19,6 @@ import { releaseAnswer, reserveAnswer, sendableAttachments } from "./answerSend"
 import { answerFilesDraftId } from "./answerFiles";
 import { readAsksToAnswer } from "./threadAskStore";
 import { askAnswerMessage, askVersion } from "./threadAsks.logic";
-import { readThreadsInboxSpace } from "./threadsInboxMode";
 
 const BLOCKED = {
   changed: msg("The question changed or was answered elsewhere, so nothing was sent."),
@@ -57,7 +56,7 @@ export interface AskPicksSend {
 
 const readAnswers = (ref: ScopedThreadRef) => {
   const key = askPanelKey(ref);
-  return readThreadsInboxSpace() === null ? [] : readAskPanel(key, readAsksToAnswer(key)).answers;
+  return readAskPanel(key, readAsksToAnswer(key)).answers;
 };
 
 /** Whether the thread holds an answer to send, which then goes before what the message box holds. */

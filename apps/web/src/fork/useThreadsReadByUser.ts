@@ -10,11 +10,9 @@ import { orchestrationEnvironment } from "~/state/orchestration";
 import { serverEnvironment } from "~/state/server";
 import { threadFamilies } from "~/state/threads";
 
-import { useForkSettings } from "./forkSettings";
 import { isScheduledThreadId, isScheduleOpened, type LauncherSenders } from "./launchedLanes";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { sharedResult } from "./sharedResult";
-import { threadsInboxSpaces } from "./threadsInboxMode";
 import {
   threadsReadByUser,
   unlistedLaunchers,
@@ -23,8 +21,6 @@ import {
   type ScheduledTasksByEnvironment,
 } from "./threadsReadByUser.logic";
 import { useForkLauncherSenders } from "./useLaunchedLanes";
-
-const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 
 const scheduledTasksAtom = environmentAtomList("fork-threads-inbox-tasks", (environmentId) =>
   serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -77,10 +73,10 @@ const rememberLaunchers = sharedResult(
     (seenLaunchers = withListedLaunchers(seenLaunchers, threads, senders)),
 );
 
-/** threadsReadByUser over what the machines that hold such threads say; none while no Space needs it. */
-export function useThreadsReadByUser(all: readonly EnvironmentThreadShell[]): ReadonlySet<string> {
-  const on = threadsInboxSpaces(useForkSettings()).length > 0;
-  const threads = on ? all : NO_THREADS;
+/** threadsReadByUser over what the machines that hold such threads say. */
+export function useThreadsReadByUser(
+  threads: readonly EnvironmentThreadShell[],
+): ReadonlySet<string> {
   const senders = useForkLauncherSenders();
   const machines: EnvironmentId[] = [
     ...new Set(

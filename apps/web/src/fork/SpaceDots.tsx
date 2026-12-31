@@ -2,62 +2,24 @@ import { useGT } from "gt-react";
 import { memo, useState } from "react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform } from "~/lib/utils";
-import { useProjects } from "~/state/entities";
 
-import { boardForSpace } from "./board.logic";
-import { useAnsweredBoardData } from "./boardSentAnswers";
-import { buildInbox } from "./inbox.logic";
-import { useInboxMoveRecords } from "./inboxMoves";
-import { useInboxMode } from "./inboxView";
-import { spaceProjectKeys } from "./spacesView.logic";
 import type { ForkSidebarSpaces, ForkSpacesView } from "./useSidebarSpaces";
 import { useWorkflowWaits } from "./useSpaceWorkflows";
 
 const FLASH_MS = 1100;
-const NO_VISITS: Readonly<Record<string, string>> = {};
 
-/**
- * Each Space's asks waiting on the user: threads waiting on them there and, in Inbox mode, the
- * asks its Inbox lists under Needs you before any picks, this Mac's moves and the clock included.
- * Once some Space's threads are its inbox, workflow runs that wait on them count too.
- */
-function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
-  const inboxMode = useInboxMode();
-  const board = useAnsweredBoardData(inboxMode && view !== null);
-  const projects = useProjects();
-  const moves = useInboxMoveRecords();
+/** The Spaces where a thread or a workflow run needs the user. */
+function useSpacesWaiting({ resolved, stats }: ForkSpacesView): ReadonlySet<string> {
   const workflows = useWorkflowWaits();
-  const now = `${useNowMinute()}:00.000Z`;
-  const waiting = new Set<string>();
-  if (view === null) return waiting;
-  const { resolved, stats, projects: spaceProjects } = view;
-  for (const space of resolved.spaces) {
-    if (
-      (stats.get(space.id)?.needsCount ?? 0) > 0 ||
-      (workflows.bySpace.get(space.id)?.count ?? 0) > 0
-    ) {
-      waiting.add(space.id);
-      continue;
-    }
-    if (!inboxMode || space.threadsInbox === true) continue;
-    const scope = {
-      projectKeys: spaceProjectKeys(spaceProjects, space.id),
-      isDefault: space.id === resolved.defaultSpace.id,
-    };
-    const inbox = buildInbox({
-      data: boardForSpace(board.data, projects, scope),
-      reads: board,
-      sent: board.sent,
-      moves: moves.shown,
-      threads: [],
-      rules: { now, localLastVisitedAt: NO_VISITS },
-    });
-    if (inbox.needs.length > 0) waiting.add(space.id);
-  }
-  return waiting;
+  return new Set(
+    resolved.spaces
+      .map((space) => space.id)
+      .filter(
+        (id) => (stats.get(id)?.needsCount ?? 0) > 0 || (workflows.bySpace.get(id)?.count ?? 0) > 0,
+      ),
+  );
 }
 
 /**
@@ -69,12 +31,11 @@ function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
 export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
   const gt = useGT();
   const { spaces } = props;
-  const view = spaces.view;
-  // A lone Space shows no dots, so it reads no Board for them.
-  const dotsView = view !== null && view.resolved.spaces.length > 1 ? view : null;
-  const waiting = useSpacesWaiting(dotsView);
+  const { view } = spaces;
+  const { resolved } = view;
+  const waiting = useSpacesWaiting(view);
   // Where the sidebar rests: a swipe under way hasn't switched yet.
-  const shownId = spaces.restingId ?? view?.shownSpace.id ?? null;
+  const shownId = spaces.restingId ?? view.shownSpace.id;
   // The Space last shown, so a change (from anywhere: dots, keys, swipe, a route) flashes its name.
   const [seenId, setSeenId] = useState(shownId);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -100,9 +61,8 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
     return () => animation.cancel();
   });
   const switchTo = useStableCallback((id: string) => spaces.switchTo(id));
-  if (dotsView === null) return null;
-  const { resolved } = dotsView;
-  const shownSpace = resolved.spaces.find((space) => space.id === shownId) ?? dotsView.shownSpace;
+  if (resolved.spaces.length < 2) return null;
+  const shownSpace = resolved.spaces.find((space) => space.id === shownId) ?? view.shownSpace;
   const showShortcuts = isMacPlatform(navigator.platform);
   return (
     <div
@@ -128,11 +88,8 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
               id={space.id}
               name={space.name}
               on={space.id === shownSpace.id}
-              // The shown Space's own list says it, where that is the inbox.
-              asks={
-                waiting.has(space.id) &&
-                !(space.id === shownSpace.id && space.threadsInbox === true)
-              }
+              // The shown Space's own list says it.
+              asks={space.id !== shownSpace.id && waiting.has(space.id)}
               shortcutDigit={showShortcuts && index < 9 ? index + 1 : null}
               onSwitch={switchTo}
             />

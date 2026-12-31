@@ -1,5 +1,3 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-
 import { useProjects } from "~/state/entities";
 
 import {
@@ -13,13 +11,10 @@ import { useArtifactFolders } from "./artifactsData";
 import { useArtifactsSeen } from "./artifactsSeen";
 import { useSpaceListing, useSpaceScope } from "./useSpaceScope";
 
-// A Space lists artifacts by its projects, so threads don't matter.
-const NO_THREADS: readonly EnvironmentThreadShell[] = [];
-
 /** The shown Space's artifacts, newest change first, as their page and its sidebar row follow them. */
 export function useArtifacts() {
   const projects = useProjects();
-  const space = useSpaceScope(NO_THREADS);
+  const space = useSpaceScope();
   const read = useArtifactFolders();
   const folders = read.folders.map((folder) => ({
     ...folder,

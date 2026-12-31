@@ -91,8 +91,7 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
-  // Fork: a workflow step the user wrote in is a thread like any other, and with threads as the
-  // inbox a "waits on you" mark ends once the user has written past it.
+  // Fork: a workflow step the user wrote in is a thread like any other, and a "waits on you" mark ends once the user has written past it.
   snapshotAtom: unspentUserActionSnapshots(writtenStepSnapshots(threadEnvironment.snapshotAtom)),
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,

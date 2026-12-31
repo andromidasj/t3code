@@ -246,7 +246,7 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
-  /** Fork: the questions in it, or its failed run, where threads are the inbox. */
+  /** Fork: the questions in it, or its failed run. */
   forkNeed: ForkRowNeed;
   canEdit: boolean;
   canSettle: boolean;

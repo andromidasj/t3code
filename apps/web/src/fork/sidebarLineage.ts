@@ -161,14 +161,13 @@ export function lineageAncestorKeys<T extends LineageThread>(
 
 /**
  * The thread keys a project scope lists: threads in a scoped project, and threads delegated or
- * spawned from one (a coding lane on another environment, its subagents). Null for no scope.
+ * spawned from one (a coding lane on another environment, its subagents).
  */
 export function resolveLineageScopedThreadKeys<T extends LineageThread>(
   threads: readonly T[],
-  scopedProjectKeys: ReadonlySet<string> | null,
+  scopedProjectKeys: ReadonlySet<string>,
   launchers: LauncherEdges = NO_EDGES,
-): ReadonlySet<string> | null {
-  if (scopedProjectKeys === null) return null;
+): ReadonlySet<string> {
   const index = indexLineageThreads(threads);
   const inScope = new Set<string>();
   for (const thread of threads) {

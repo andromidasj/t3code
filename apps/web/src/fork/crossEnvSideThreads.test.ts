@@ -20,14 +20,7 @@ import {
   useRightPanelStore,
 } from "~/rightPanelStore";
 
-import {
-  forkSidePanelOpenTarget,
-  hostSideThreadPanel,
-  isSidePanelMenuId,
-  openLaneInSidePanel,
-  sidePanelLaneHost,
-  withSidePanelItem,
-} from "./sidePanelLanes";
+import { forkSidePanelOpenTarget, hostSideThreadPanel } from "./sidePanelLanes";
 
 const routing = vi.hoisted(() => ({ navigate: vi.fn(), connected: [] as string[] }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -308,37 +301,7 @@ describe("canOpenThreadInPanel", () => {
   });
 });
 
-describe("side panel lanes", () => {
-  const parent = coordinator;
-  const other = scopeThreadRef(bots, ThreadId.make("other"));
-
-  it("opens beside the open thread, else beside its parent, which then opens", () => {
-    expect(sidePanelLaneHost({ laneRef: devLane, routeRef: other, parentRef: parent })).toEqual({
-      hostRef: other,
-      opensParent: false,
-    });
-    // The lane itself is open: beside its parent.
-    expect(sidePanelLaneHost({ laneRef: devLane, routeRef: devLane, parentRef: parent })).toEqual({
-      hostRef: parent,
-      opensParent: true,
-    });
-    expect(sidePanelLaneHost({ laneRef: devLane, routeRef: null, parentRef: parent })).toEqual({
-      hostRef: parent,
-      opensParent: true,
-    });
-    expect(sidePanelLaneHost({ laneRef: macLane, routeRef: other, parentRef: parent })).toBeNull();
-
-    const navigate = vi.fn();
-    expect(
-      openLaneInSidePanel({ laneRef: devLane, routeRef: null, parentRef: parent, navigate }),
-    ).toBe(true);
-    expect(ids(parent)).toEqual(["thread-env:dev:lane"]);
-    expect(navigate).toHaveBeenCalledWith(parent);
-    expect(
-      openLaneInSidePanel({ laneRef: macLane, routeRef: other, parentRef: parent, navigate }),
-    ).toBe(false);
-  });
-
+describe("another machine's thread link", () => {
   it("opens on a plain click where the Labs setting says, and the other place with ⌘/Ctrl", () => {
     const target = (
       openInSidePanelOnClick: boolean,
@@ -361,18 +324,5 @@ describe("side panel lanes", () => {
       expect(target(true, intent, false)).toBe("main");
       expect(target(false, intent, false)).toBe("main");
     }
-  });
-
-  it("puts Open in side panel first in the thread menu when offered", () => {
-    const items = [
-      { id: "rename", label: "Rename" },
-      { id: "settle", label: "Settle" },
-    ] as const;
-    expect(withSidePanelItem(items, false, "Open in side panel")).toBe(items);
-    const offered = withSidePanelItem(items, true, "Open in side panel");
-    expect(offered.map((item) => item.id)).toEqual(["fork-open-in-side-panel", "rename", "settle"]);
-    expect(offered[1]).toMatchObject({ separatorBefore: true });
-    expect(isSidePanelMenuId(offered[0]!.id)).toBe(true);
-    expect(isSidePanelMenuId("rename")).toBe(false);
   });
 });

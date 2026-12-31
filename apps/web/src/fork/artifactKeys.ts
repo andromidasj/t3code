@@ -18,9 +18,9 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 
-import { readActiveSpaceViewKey, useActiveSpaceViewKey } from "./activeSpace";
 import { MENUS, overlayHasKeyboard } from "./overlays";
 import { ariaKeyShortcut, shortcutGlyphLabel } from "./shortcutLabel";
+import { readActiveSpaceId, useShownSpace } from "./shownSpace";
 
 const shortcut = (value: string) => parseKeybindingShortcut(value)!;
 
@@ -79,11 +79,10 @@ const rowsOf = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>(ROW
 // The row the keys left each Space's list on, and how far down it was scrolled, for the session.
 const rowsLeft = new Map<string, { readonly key: string; readonly index: number }>();
 const scrollsLeft = new Map<string, number>();
-const spacePlace = () => readActiveSpaceViewKey() ?? "";
 
 function selectedRow(list: HTMLElement): HTMLElement | undefined {
   const rows = rowsOf(list);
-  const left = rowsLeft.get(spacePlace());
+  const left = rowsLeft.get(readActiveSpaceId());
   if (left === undefined) return rows[0];
   return (
     rows.find((row) => row.dataset.artifactRow === left.key) ??
@@ -110,7 +109,7 @@ export function focusArtifactList(
 /** focusArtifactList as a list opens, from where it was last scrolled. */
 export function returnToArtifactList(list: HTMLElement | null): void {
   if (list === null) return;
-  list.scrollTop = scrollsLeft.get(spacePlace()) ?? 0;
+  list.scrollTop = scrollsLeft.get(readActiveSpaceId()) ?? 0;
   focusArtifactList(list);
 }
 
@@ -118,11 +117,11 @@ const useSearches = create<Readonly<Record<string, string>>>(() => ({}));
 
 /** The shown Space's search of its artifacts, for the session; empty while none. */
 export const useArtifactSearch = (): string => {
-  const space = useActiveSpaceViewKey() ?? "";
-  return useSearches((searches) => searches[space] ?? "");
+  const { id } = useShownSpace();
+  return useSearches((searches) => searches[id] ?? "");
 };
 export const setArtifactSearch = (query: string): void =>
-  useSearches.setState({ [spacePlace()]: query });
+  useSearches.setState({ [readActiveSpaceId()]: query });
 
 let focusOnMount = false;
 /** Focuses the list's search field in place, or as the list the caller opens next mounts it. */
@@ -216,13 +215,21 @@ export function useArtifactListProps(props: {
     onFocus: (event: FocusEvent<HTMLDivElement>) => {
       const key = event.target instanceof HTMLElement ? event.target.dataset.artifactRow : null;
       if (key == null) return;
-      rowsLeft.set(spacePlace(), { key, index: rowsOf(event.currentTarget).indexOf(event.target) });
+      rowsLeft.set(readActiveSpaceId(), {
+        key,
+        index: rowsOf(event.currentTarget).indexOf(event.target),
+      });
     },
     onScroll: (event: UIEvent<HTMLDivElement>) => {
-      scrollsLeft.set(spacePlace(), event.currentTarget.scrollTop);
+      scrollsLeft.set(readActiveSpaceId(), event.currentTarget.scrollTop);
     },
   };
 }
+
+let takesStep: ((event: globalThis.KeyboardEvent) => boolean) | null = null;
+/** An open artifact steps through its list with this key, which goes through threads elsewhere. */
+export const openArtifactTakes = (event: globalThis.KeyboardEvent): boolean =>
+  takesStep?.(event) ?? false;
 
 /**
  * An open artifact's place in its list (`sequence`) and its keys: ↑ ↓ and Previous/Next step
@@ -241,7 +248,7 @@ export function useArtifactSequence<T extends { readonly key: string }>(props: {
   const step = (by: 1 | -1): T | null => sequence[index + by] ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the open artifact as the row its list returns to
   useEffect(() => {
-    if (openKey !== null && index >= 0) rowsLeft.set(spacePlace(), { key: openKey, index });
+    if (openKey !== null && index >= 0) rowsLeft.set(readActiveSpaceId(), { key: openKey, index });
   }, [openKey, index]);
   const onKeyDown = useStableCallback((event: globalThis.KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
@@ -267,10 +274,18 @@ export function useArtifactSequence<T extends { readonly key: string }>(props: {
     const next = step(key === "up" || key === "previous" ? -1 : 1);
     if (next !== null) props.open(next);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the open artifact's document keys
+  const steps = useStableCallback(
+    (event: globalThis.KeyboardEvent) =>
+      openKey !== null && pressed(event, ["previous", "next"], router, ref.current) !== null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the open artifact's document keys, and has the sidebar leave them to it
   useEffect(() => {
+    takesStep = steps;
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onKeyDown]);
+    return () => {
+      if (takesStep === steps) takesStep = null;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onKeyDown, steps]);
   return { index, step };
 }

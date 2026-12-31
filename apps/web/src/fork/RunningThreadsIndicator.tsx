@@ -21,7 +21,6 @@ import {
 } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import { useForkSettings } from "./forkSettings";
 import { RUNNING_TEXT_CLASS } from "./runningLook";
 import {
   buildRunningThreads,
@@ -30,19 +29,8 @@ import {
   type RunningThreadRow,
 } from "./runningThreads.logic";
 
-/**
- * The count of threads working right now, across every connected machine, at the right end of the
- * sidebar's title row, and the popover that lists them by machine. Nothing while none run, and
- * nothing with the sidebar hierarchy off. `onBackdrop` when the row has a picture behind it.
- */
-export function RunningThreadsIndicator(props: { readonly onBackdrop?: boolean }) {
-  const { sidebarHierarchyEnabled } = useForkSettings();
-  return sidebarHierarchyEnabled ? <RunningThreadsPill {...props} /> : null;
-}
-
 function useRunningThreads() {
   const gt = useGT();
-  const { threadPlacementOverrides } = useForkSettings();
   const threads = useQuietThreadShells();
   const environments = useEnvironmentIdentities();
   const machines = useEnvironmentMachines();
@@ -55,11 +43,15 @@ function useRunningThreads() {
     machineByEnvironmentId: machines,
     primaryEnvironmentId,
     fallbackLabel: gt({ context: "machine location" })`Remote`,
-    placementOverrides: threadPlacementOverrides,
   });
 }
 
-function RunningThreadsPill(props: { readonly onBackdrop?: boolean }) {
+/**
+ * The count of threads working right now, across every connected machine, at the right end of the
+ * sidebar's title row, and the popover that lists them by machine. Nothing while none run.
+ * `onBackdrop` when the row has a picture behind it.
+ */
+export function RunningThreadsIndicator(props: { readonly onBackdrop?: boolean }) {
   const gt = useGT();
   const model = useRunningThreads();
   if (model.totalCount === 0) return null;

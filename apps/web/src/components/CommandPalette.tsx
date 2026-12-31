@@ -1,7 +1,3 @@
-import { useBoardDestination } from "~/fork/boardNavigation";
-import { useForkSettings } from "~/fork/forkSettings";
-import { isBoardPagesMode } from "~/fork/inboxView";
-import { HouseIcon } from "lucide-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -491,10 +487,6 @@ function OpenCommandPaletteDialog(props: {
   readonly initialContext: CommandPaletteReturnContext | undefined;
   readonly submenuEscapeRef: RefObject<(() => boolean) | null>;
 }) {
-  const forkSettings = useForkSettings();
-  // Fork: Inbox mode has no Home.
-  const forkHomeShown = isBoardPagesMode(forkSettings);
-  const openBoardDestination = useBoardDestination();
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
@@ -2173,19 +2165,6 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: direction === 1 ? "workspace.focusNext" : "workspace.focusPrevious",
       run: async () => {
         queueWorkspaceFocusFromPalette(direction);
-      },
-    });
-  }
-
-  if (forkHomeShown) {
-    actionItems.push({
-      kind: "action",
-      value: "action:board:home",
-      searchTerms: ["board", "home"],
-      title: gt`Open Home`,
-      icon: <HouseIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await openBoardDestination("home");
       },
     });
   }

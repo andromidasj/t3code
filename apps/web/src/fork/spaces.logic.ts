@@ -30,8 +30,6 @@ export interface SidebarSpace {
   readonly icon: SpaceIconId;
   readonly tint: SpaceTintId;
   readonly projectKeys: ReadonlyArray<string>;
-  /** Its threads are the inbox: no Inbox or Board places, and what needs the user leads the list. */
-  readonly threadsInbox?: boolean;
   /** The tag its workflow runs carry after `space:`, when it isn't the slug of its name. */
   readonly workflowTag?: string;
 }
@@ -80,7 +78,6 @@ export function normalizeSidebarSpaces(raw: unknown): ReadonlyArray<SidebarSpace
       icon: isSpaceIconId(record.icon) ? record.icon : "folder",
       tint: isSpaceTintId(record.tint) ? record.tint : "none",
       projectKeys,
-      ...(record.threadsInbox === true ? { threadsInbox: true } : {}),
       ...(typeof record.workflowTag === "string" && record.workflowTag.trim() !== ""
         ? { workflowTag: record.workflowTag.trim() }
         : {}),
@@ -185,7 +182,7 @@ export function nextSpaceLook(
 export function updateSpace(
   state: SidebarSpacesState,
   id: string,
-  patch: Partial<Pick<SidebarSpace, "name" | "icon" | "tint" | "threadsInbox" | "workflowTag">>,
+  patch: Partial<Pick<SidebarSpace, "name" | "icon" | "tint" | "workflowTag">>,
 ): SidebarSpacesState {
   return mapSpace(state, id, (space) => ({ ...space, ...patch }));
 }
@@ -208,7 +205,7 @@ export function deleteSpace(state: SidebarSpacesState, id: string): SidebarSpace
 
 /**
  * Undoes `deleteSpace(before, id)`, keeping what changed since: the Space returns to its place
- * with its look, projects and grid, and is again the default or the shown one if it was.
+ * with its look and projects, and is again the default or the shown one if it was.
  */
 export function restoreSpace(
   state: SidebarSpacesState,
@@ -357,8 +354,8 @@ export function pruneSpaceLastThreads(
 
 /**
  * The thread a switch to a Space opens: the one last open there, while it is live and still in
- * that Space. Null leaves the open chat as it is: a first visit, or a thread since settled,
- * archived, deleted or moved, or the thread already open.
+ * that Space. Null leaves the open chat as it is: a first visit, or a thread since archived,
+ * deleted or moved, or the thread already open.
  */
 export function resolveSpaceReturnThread(input: {
   readonly last: SpaceLastThreads;

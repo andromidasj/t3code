@@ -8,27 +8,14 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
 
-import { readForkSettings, subscribeForkSettings } from "./forkSettings";
-import { resolveSpaces } from "./spaces.logic";
-
 type Shell = OrchestrationV2ThreadShell;
 type Task = OrchestrationV2PendingBackgroundTask;
-
-/** The marked task behind each plain one, for a Space that still counts it. */
-const marked = new WeakMap<Task, Task>();
 
 /** Left running like a dev server: it neither asks for the user nor holds the thread at Working. */
 function asPlainWork(task: Task): Task {
   const { needsUserAction: _, needsUserActionAt: _at, awaited: _awaited, ...rest } = task;
-  const plain: Task = rest.kind === "background_task" ? { ...rest, kind: "command" } : rest;
-  marked.set(plain, task);
-  return plain;
+  return rest.kind === "background_task" ? { ...rest, kind: "command" } : rest;
 }
-
-/** Whether the thread holds a spent mark, which still asks for the user where threads aren't the inbox. */
-export const hasSpentMark = (thread: {
-  readonly pendingBackgroundTasks?: readonly Task[] | undefined;
-}): boolean => thread.pendingBackgroundTasks?.some((task) => marked.has(task)) === true;
 
 /**
  * The tasks without the "waits on you" marks that are spent: the user wrote after the mark and the
@@ -90,25 +77,16 @@ export function withoutSpentUserActions(threads: readonly Shell[]): readonly She
   return result;
 }
 
-const threadsAreInbox = () => {
-  const settings = readForkSettings();
-  return settings.spacesEnabled && resolveSpaces(settings).activeSpace.threadsInbox === true;
-};
-const threadsAreInboxAtom = Atom.make((get) => {
-  get.addFinalizer(subscribeForkSettings(() => get.setSelf(threadsAreInbox())));
-  return threadsAreInbox();
-}).pipe(Atom.withLabel("fork-threads-are-inbox"));
-
 type SnapshotAtom = Atom.Atom<OrchestrationV2ShellSnapshot | null>;
 
-/** Snapshots without spent marks while the active Space's threads are its inbox. */
+/** Snapshots without spent marks. */
 export const unspentUserActionSnapshots = (
   snapshotAtom: (environmentId: EnvironmentId) => SnapshotAtom,
 ): ((environmentId: EnvironmentId) => SnapshotAtom) =>
   Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const snapshot = get(snapshotAtom(environmentId));
-      if (snapshot === null || !get(threadsAreInboxAtom)) return snapshot;
+      if (snapshot === null) return null;
       const threads = withoutSpentUserActions(snapshot.threads);
       return threads === snapshot.threads ? snapshot : { ...snapshot, threads };
     }).pipe(Atom.withLabel(`fork-unspent-user-action-snapshot:${environmentId}`)),

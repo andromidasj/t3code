@@ -6,9 +6,7 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderSessionId,
   RunId,
-  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -34,7 +32,7 @@ import {
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
@@ -249,21 +247,8 @@ export interface FakeThread {
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
-  /** Holds its detail's snapshot until this settles, as a cold remote thread's comes late. */
-  readonly detailHeld?: Promise<void>;
-  /** Makes its latest run finish after the last visit, so its reply reads as unseen. */
-  readonly unseenReply?: true;
   /** Makes its latest run still open: generating, or waiting on another thread. */
   readonly working?: "running" | "waiting";
-  /**
-   * Makes this a lane a bot launched over MCP from that thread in this environment: no parent in
-   * its lineage, only a first message (`turn-item:message:<id>`) whose sender names the launcher.
-   */
-  readonly launchedBy?: ThreadId;
-  /** When it last moved (an ISO time), instead of the fixtures' shared time. */
-  readonly activeAt?: string;
-  /** Makes this a lane an agent delegated from that thread with `delegate_task`. */
-  readonly delegatedTaskOf?: ThreadId;
   /** Makes this a thread settled at that ISO time, still in the shell. */
   readonly settledAt?: string;
   readonly id: ThreadId;
@@ -284,120 +269,9 @@ export interface FakeThread {
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** The request its shell says it waits on, as the sidebar's Input and Approval badges read it. */
   readonly pendingRuntimeRequest?: OrchestrationV2ThreadShell["pendingRuntimeRequest"];
-  /** Its shell as an official server sends it: no ordered `pendingRequests`. */
-  readonly officialShell?: boolean;
-  /** Plan mode, whose active proposed plan (in `plans`) waits on the user's review. */
   readonly interactionMode?: OrchestrationV2ThreadShell["interactionMode"];
-  readonly plans?: OrchestrationV2ThreadProjection["plans"];
-  /** The last error its provider session reports. */
-  readonly sessionError?: string;
   /** Fields its shell carries instead of the ones above give it. */
   readonly shell?: Partial<OrchestrationV2ThreadShell>;
-}
-
-/**
- * A lane `launcher` launched over MCP: its first item is the launch message naming the launcher,
- * at the id the server gives message `messageId` (`t3_thread_launch`'s is the thread's own), then
- * its history.
- */
-export function launchedLaneWithHistory(
-  name: string,
-  launcher: ThreadId,
-  messageId: string = name,
-): FakeThread {
-  const thread = threadWithHistory(name, 1);
-  const launch = {
-    ...base(
-      thread.id,
-      thread.runs[0]!.id,
-      `turn-item:message:${encodeURIComponent(messageId)}`,
-      -1,
-    ),
-    type: "user_message",
-    messageId: MessageId.make(messageId),
-    text: "Brief",
-    attachments: [],
-    inputIntent: "turn_start",
-    createdBy: "agent",
-    creationSource: "mcp",
-    senderThreadId: launcher,
-  } satisfies OrchestrationV2TurnItem;
-  return { ...thread, launchedBy: launcher, items: [launch, ...thread.items] };
-}
-
-/**
- * A long job's run as a desk's Board publishes it in `desks[i].runs` (bot-desk RUNS.md), owned by
- * `owner` here: a build halfway through its steps, logging events as it goes.
- */
-export function fakeBoardRun(
-  id: string,
-  owner: ThreadId,
-  overrides: Readonly<Record<string, unknown>> = {},
-): Record<string, unknown> {
-  const at = (minute: number) => `2026-03-17T19:${String(minute).padStart(2, "0")}:00.000Z`;
-  return {
-    id,
-    title: "Nightly build",
-    desk: "studio",
-    space: null,
-    domain: null,
-    goal: "Ship a signed build to the beta channel.",
-    host: "build-mac",
-    status: "running",
-    steps: [
-      { name: "Fetch", status: "done", startedAt: at(0), endedAt: at(2), summary: "Pulled main" },
-      { name: "Compile", status: "running", startedAt: at(2), endedAt: null, summary: null },
-      { name: "Sign", status: "pending", startedAt: null, endedAt: null, summary: null },
-    ],
-    current: 1,
-    events: [1, 2, 3, 4, 5, 6].map((n) => ({
-      at: at(2 + n),
-      text: `Compiled ${n * 10}%`,
-      step: "Compile",
-    })),
-    lastEvent: { at: at(8), text: "Compiled 60%" },
-    heartbeatAt: at(8),
-    startedAt: at(0),
-    slowAfterMin: 45,
-    stallAfterMin: 5,
-    updatedAt: at(8),
-    environmentId: ENVIRONMENT_ID,
-    threadId: owner,
-    thread: `t3-thread://v2/${ENVIRONMENT_ID}/${owner}`,
-    state: "running",
-    stateSince: at(0),
-    idleSince: null,
-    nudgedAt: null,
-    askId: null,
-    note: null,
-    checkedAt: at(8),
-    ...overrides,
-  };
-}
-
-/** A project as a desk's Board publishes it in `desks[i].projects` (bot-desk BOARD.md). */
-export function fakeBoardProject(
-  name: string,
-  overrides: Readonly<Record<string, unknown>> = {},
-): Record<string, unknown> {
-  return {
-    name,
-    thread: "",
-    priority: "2",
-    due: "",
-    next: "Draft the next step",
-    verified: null,
-    chunks: [
-      { title: "Outline", state: "done", note: "" },
-      { title: "Draft", state: "active", note: "" },
-      { title: "Review", state: "todo", note: "" },
-    ],
-    waiting: null,
-    pinned: false,
-    linear: null,
-    updatedAt: "2026-03-17T12:00:00-05:00",
-    ...overrides,
-  };
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -427,44 +301,11 @@ export function threadWithHistory(
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
 }
 
-const parentOf = (thread: FakeThread) =>
-  thread.sideChatOf ?? thread.providerSubagentOf ?? thread.delegatedTaskOf;
+const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
 
-/**
- * The shell's pending set, as the server builds it: waiting secret and link cards and pending
- * runtime requests (a fixture's runtime record of a card counts once), oldest first.
- */
-function pendingRequestsOf(
-  thread: FakeThread,
-): Pick<OrchestrationV2ThreadShell, "pendingRequests"> {
-  const cards = thread.items.flatMap((item) =>
-    (item.type === "secret_request" || item.type === "link_request") && item.status === "waiting"
-      ? [
-          {
-            id: RuntimeRequestId.make(item.id),
-            kind: item.type === "secret_request" ? ("secret" as const) : ("link" as const),
-            at: DateTime.formatIso(item.startedAt ?? item.updatedAt),
-          },
-        ]
-      : [],
-  );
-  const cardIds = new Set<string>(cards.map((card) => card.id));
-  const entries = [
-    ...cards,
-    ...(thread.runtimeRequests ?? []).flatMap((request) =>
-      request.status === "pending" && !cardIds.has(request.id)
-        ? [{ id: request.id, kind: request.kind, at: DateTime.formatIso(request.createdAt) }]
-        : [],
-    ),
-  ].toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : 1));
-  return entries.length === 0 ? {} : { pendingRequests: entries };
-}
-
-export function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
-  const activeAt = thread.activeAt === undefined ? AT : DateTime.makeUnsafe(thread.activeAt);
-  const agentLane = thread.providerSubagentOf !== undefined || thread.delegatedTaskOf !== undefined;
   return {
     id: thread.id,
     projectId: thread.projectId ?? PROJECT_ID,
@@ -483,32 +324,25 @@ export function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
       parentThreadId: parentOf(thread) ?? null,
-      relationshipToParent: agentLane ? "subagent" : null,
+      relationshipToParent: thread.providerSubagentOf ? "subagent" : null,
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
-    createdBy: agentLane || thread.launchedBy !== undefined ? "agent" : "user",
-    creationSource: thread.providerSubagentOf
-      ? "provider"
-      : thread.delegatedTaskOf || thread.launchedBy !== undefined
-        ? "mcp"
-        : "web",
+    createdBy: thread.providerSubagentOf ? "agent" : "user",
+    creationSource: thread.providerSubagentOf ? "provider" : "web",
     latestRunId: latest?.id ?? null,
     activeRunId: thread.working && latest ? latest.id : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: thread.working ?? (latest ? "completed" : "idle"),
-    ...(thread.working ? { latestRunStartedAt: activeAt, latestRunCompletedAt: null } : {}),
+    ...(thread.working ? { latestRunStartedAt: AT, latestRunCompletedAt: null } : {}),
     pendingRuntimeRequest: thread.pendingRuntimeRequest ?? null,
-    ...(thread.officialShell ? {} : pendingRequestsOf(thread)),
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
-    hasActionableProposedPlan: (thread.plans ?? []).some(
-      (plan) => plan.kind === "proposed_plan" && plan.status === "active",
-    ),
+    hasActionableProposedPlan: false,
     itemCount: thread.items.length,
     visibleItemCount: thread.items.length,
     createdAt: AT,
-    updatedAt: activeAt,
+    updatedAt: AT,
     archivedAt: null,
     settledOverride: thread.olderSettled || thread.settledAt ? "settled" : null,
     settledAt: thread.settledAt
@@ -519,13 +353,11 @@ export function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
-    ...(thread.unseenReply ? { latestRunCompletedAt: WOKE_AT } : {}),
     ...thread.shell,
   };
 }
 
-/** The projection the fake environment serves for `thread`. */
-export function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
+function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
   const shell = shellOf(thread);
   const visibleTurnItems: OrchestrationV2ProjectedTurnItem[] = thread.items.map(
     (item, position) => ({
@@ -566,30 +398,12 @@ export function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjectio
     attempts: [],
     nodes: [],
     subagents: [],
-    providerSessions:
-      thread.sessionError === undefined
-        ? []
-        : [
-            {
-              id: ProviderSessionId.make(`${thread.id}-session`),
-              driver: ProviderDriverKind.make("codex"),
-              providerInstanceId: shell.providerInstanceId,
-              status: "error",
-              cwd: "/workspace",
-              model: null,
-              capabilities:
-                {} as OrchestrationV2ThreadProjection["providerSessions"][number]["capabilities"],
-              extensionStatuses: [],
-              createdAt: AT,
-              updatedAt: AT,
-              lastError: thread.sessionError,
-            },
-          ],
+    providerSessions: [],
     providerThreads: [...(thread.providerThreads ?? [])],
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
-    plans: [...(thread.plans ?? [])],
+    plans: [],
     turnItems: [...thread.items],
     checkpointScopes: [],
     checkpoints: [],
@@ -614,10 +428,7 @@ let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
   readonly command: OrchestrationV2Command;
-  readonly reply: Deferred.Deferred<
-    { readonly sequence: number },
-    OrchestrationV2DispatchCommandError
-  >;
+  readonly reply: Deferred.Deferred<never, OrchestrationV2DispatchCommandError>;
 }> = [];
 let sequence = 1;
 const configSnapshot = () => ({
@@ -693,10 +504,7 @@ const handlers: Record<string, RpcHandler> = {
           thread: shellOf(fork),
         }).pipe(Effect.as({ sequence }));
       }
-      const reply = Deferred.makeUnsafe<
-        { readonly sequence: number },
-        OrchestrationV2DispatchCommandError
-      >();
+      const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();
       pendingDispatches.push({ command, reply });
       return Deferred.await(reply);
     }),
@@ -722,7 +530,7 @@ const handlers: Record<string, RpcHandler> = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
     const thread = threads.find((candidate) => candidate.id === input.threadId);
     if (!thread) return Stream.never;
-    const detail = subscribe<OrchestrationV2ThreadStreamItem>(
+    return subscribe<OrchestrationV2ThreadStreamItem>(
       [
         { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
         { kind: "synchronized" },
@@ -736,10 +544,6 @@ const handlers: Record<string, RpcHandler> = {
         };
       },
     );
-    const held = thread.detailHeld;
-    return held === undefined
-      ? detail
-      : Stream.unwrap(Effect.promise(() => held).pipe(Effect.as(detail)));
   },
   [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input: {
     readonly threadId: ThreadId;
@@ -751,7 +555,7 @@ const handlers: Record<string, RpcHandler> = {
           .find((candidate) => candidate.id === input.threadId)
           ?.items.find((item) => item.id === input.itemId) ?? null,
     }),
-  // Record slices only, as the Inbox reads them; a whole projection stays unanswered as before.
+  // Record slices only, as the ask panel reads them; a whole projection stays unanswered as before.
   [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input: {
     readonly threadId: ThreadId;
     readonly fields?: ReadonlyArray<string>;
@@ -862,13 +666,11 @@ export function installFakeEnvironment(
       Pick<OrchestrationProjectShell, "id" | "title"> &
         Partial<Pick<OrchestrationProjectShell, "repositoryIdentity" | "updatedAt">>
     >;
-    /** Commands left unanswered even when accepting, until `rejectPendingCommand` or `acceptPendingCommand`. */
+    /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
-    /** Advertises Find in thread, as a server that serves it does. */
-    readonly threadFind?: boolean;
     /** Advertises links to other machines, which a thread can move to. */
     readonly peerLinks?: boolean;
     /** Groups the project with its copy on another machine. */
@@ -894,7 +696,6 @@ export function installFakeEnvironment(
         }
       : {}),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
-    ...(options?.threadFind === true ? { threadFind: true } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
@@ -963,14 +764,6 @@ export async function rejectPendingCommand(message: string): Promise<void> {
       }),
     ),
   );
-}
-
-/** Answers the oldest unanswered command as the server accepting it. */
-export async function acceptPendingCommand(): Promise<void> {
-  const pending = pendingDispatches.shift();
-  if (!pending) throw new Error("No pending command");
-  sequence += 1;
-  await Effect.runPromise(Deferred.succeed(pending.reply, { sequence }));
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

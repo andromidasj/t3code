@@ -65,18 +65,12 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "pull-requests":
     case "subagents":
       return surface.id === surface.kind;
-    case "board":
-      return (
-        surface.id === surface.kind &&
-        [surface.itemKey, surface.scope].every(
-          (field) => field === undefined || field === null || typeof field === "string",
-        )
-      );
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
     case "file":
       return (
         typeof surface.relativePath === "string" &&
+        surface.owner === undefined &&
         (surface.revealLine === null || Number.isSafeInteger(surface.revealLine)) &&
         Number.isSafeInteger(surface.revealRequestId) &&
         (surface.attachment === undefined || isAttachment(surface.attachment))

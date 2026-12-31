@@ -23,21 +23,20 @@ export function SpaceFrame(props: { readonly spaces: ForkSidebarSpaces }) {
   const view = spaces.view;
   const onShortcut = useStableCallback((event: KeyboardEvent) => {
     const index = spaceShortcutIndex(event);
-    const space = index === null ? undefined : view?.resolved.spaces[index];
+    const space = index === null ? undefined : view.resolved.spaces[index];
     if (space === undefined) return;
     // Last, since these search the page and every key typed lands here.
     if (event.defaultPrevented || questionTakesKey(event) || overlayOwnsKey(event)) return;
     event.preventDefault();
     spaces.switchTo(space.id);
   });
-  const shortcutsOn = view !== null && isMacPlatform(navigator.platform);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the window's Ctrl+1 to Ctrl+9 Space shortcuts registered while Spaces are on; elsewhere Ctrl+digit is the thread jump
+  const shortcutsOn = isMacPlatform(navigator.platform);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the window's Ctrl+1 to Ctrl+9 Space shortcuts registered; elsewhere Ctrl+digit is the thread jump
   useEffect(() => {
     if (!shortcutsOn) return;
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, [onShortcut, shortcutsOn]);
-  if (view === null) return null;
   return (
     <span
       aria-hidden

@@ -8,12 +8,7 @@ import type { SidebarSpacesState } from "./spaces.logic";
 import type { ThreadRuns } from "./spaceWorkflows.logic";
 import { threadState } from "./threadAskCache";
 import type { ThreadAsk } from "./threadAsks.logic";
-import {
-  buildSpacesView,
-  filterSpaceThreads,
-  resolveSpaceScope,
-  type SpacesGroup,
-} from "./spacesView.logic";
+import { buildSpacesView, resolveSpaceScope, type SpacesGroup } from "./spacesView.logic";
 
 const bots = EnvironmentId.make("bots");
 const dev = EnvironmentId.make("dev");
@@ -76,11 +71,11 @@ type Thread = ReturnType<typeof thread>;
 const key = (entry: Thread) => sidebarThreadKey(entry);
 
 const chief = group("chief");
-const eagle = group("eagle");
+const harbour = group("harbour");
 const repo = group("repo");
 const max = group("max");
 const old = group("old", true);
-const groups = [chief, eagle, repo, max, old];
+const groups = [chief, harbour, repo, max, old];
 
 function state(overrides: Partial<SidebarSpacesState> = {}): SidebarSpacesState {
   return {
@@ -94,10 +89,10 @@ function state(overrides: Partial<SidebarSpacesState> = {}): SidebarSpacesState 
       },
       {
         id: "eye",
-        name: "Eagle Eye",
+        name: "Harbour",
         icon: "eye",
         tint: "sky",
-        projectKeys: ["key:eagle"],
+        projectKeys: ["key:harbour"],
       },
       {
         id: "work",
@@ -137,41 +132,32 @@ function view(
 }
 
 describe("Space membership", () => {
-  it("lists a lane's ask in its own Space when its launcher's can't show it, and no side chat", () => {
-    const parent = thread("parent", "chief");
+  const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
+
+  it("lists a lane's ask in its launcher's Space, in its own when that has none, and no side chat", () => {
     const lane = thread("lane", "repo", { delegatedFrom: "parent", bot: true });
-    const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
     const asks = new Map([[key(lane), [ask]]]);
-    const base = state({ activeSpaceId: "work" });
-    const inboxIn = (ids: readonly string[]) => ({
-      ...base,
-      spaces: base.spaces.map((space) => ({ ...space, threadsInbox: ids.includes(space.id) })),
-    });
-    const needing = (ids: readonly string[], root = parent, waits = lane) => {
-      const { stats, inbox } = view([root, waits], { state: inboxIn(ids), asks });
-      return [stats.get("home")?.needsCount, stats.get("work")?.needsCount, inbox?.laneKeys.size];
+    const needing = (root: Thread, waits: Thread) => {
+      const { stats, inbox } = view([root, waits], {
+        state: state({ activeSpaceId: "work" }),
+        asks,
+      });
+      return [stats.get("home")?.needsCount, stats.get("work")?.needsCount, inbox.laneKeys.size];
     };
-    expect(needing(["work"])).toEqual([0, 1, 1]);
-    expect(needing(["home", "work"])).toEqual([1, 0, 0]);
+    const parent = thread("parent", "chief");
+    expect(needing(parent, lane)).toEqual([1, 0, 0]);
     // The launcher's project is archived.
-    expect(needing(["home", "work"], thread("parent", "old"))).toEqual([0, 1, 1]);
+    expect(needing(thread("parent", "old"), lane)).toEqual([0, 1, 1]);
     const side = thread("side", "repo", { approval: true });
     const chat = { ...side, lineage: { ...side.lineage, sideChat: true } };
-    expect(needing(["home", "work"], parent, chat)).toEqual([0, 0, 0]);
+    expect(needing(parent, chat)).toEqual([0, 0, 0]);
   });
 
-  it("shows a grouped lane's ask in its launcher's Space when its own can't, and opens it there", () => {
+  it("shows a grouped lane's ask in its launcher's Space when its own project has none", () => {
     const parent = thread("parent", "chief");
-    const grouped = { ...thread("lane", "repo", { bot: true }), group: { id: "g", name: "G" } };
-    const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
-    const shown = (ids: readonly string[], lane: Thread = grouped) => {
+    const shown = (lane: Thread) => {
       const { shownSpace, stats, inbox } = buildSpacesView({
-        state: state({
-          spaces: state().spaces.map((entry) => ({
-            ...entry,
-            threadsInbox: ids.includes(entry.id),
-          })),
-        }),
+        state: state(),
         groups,
         threads: [parent, lane],
         routeThreadKey: key(lane),
@@ -182,43 +168,20 @@ describe("Space membership", () => {
         asks: new Map([[key(lane), [ask]]]),
         workLaunchers: new Map([[key(lane), key(parent)]]),
       });
-      return [shownSpace.id, stats.get("home")?.needsCount, inbox?.laneKeys.has(key(lane))];
+      return [shownSpace.id, stats.get("home")?.needsCount, inbox.laneKeys.has(key(lane))];
     };
-    expect(shown(["home"])).toEqual(["home", 1, true]);
-    expect(shown(["home", "work"])).toEqual(["work", 0, true]);
-    expect(shown([])).toEqual(["work", 0, undefined]);
+    const group = { id: "g", name: "G" };
+    const grouped = { ...thread("lane", "old", { bot: true }), group };
+    expect(shown(grouped)).toEqual(["home", 1, true]);
+    expect(shown({ ...thread("lane", "repo", { bot: true }), group })).toEqual(["work", 0, true]);
     // One of two questions answered, or pinned.
-    expect(shown(["home"], { ...grouped, latestUserAuthoredMessageAt: NOW })).toEqual([
-      "home",
-      1,
-      true,
-    ]);
-    expect(shown(["home"], { ...grouped, pinnedAt: NOW })).toEqual(["home", 1, true]);
-  });
-
-  it("keeps a thread hidden by hand elsewhere in the list where threads are the inbox", () => {
-    const failed = thread("failed", "chief", { run: "failed" });
-    const { inbox } = buildSpacesView({
-      state: state({ spaces: state().spaces.map((space) => ({ ...space, threadsInbox: true })) }),
-      groups,
-      threads: [failed],
-      routeThreadKey: null,
-      routeChanged: false,
-      routeDraftProject: null,
-      now: NOW,
-      localLastVisitedAt: {},
-      placementOverrides: { [key(failed)]: "background" },
-    });
-    expect(inbox?.needs.get(key(failed))?.kind).toBe("failed");
-    expect(inbox?.laneKeys.size).toBe(0);
+    expect(shown({ ...grouped, latestUserAuthoredMessageAt: NOW })).toEqual(["home", 1, true]);
+    expect(shown({ ...grouped, pinnedAt: NOW })).toEqual(["home", 1, true]);
   });
 
   describe("a thread that waits for its work", () => {
     const REPLIED = "2026-11-25T10:00:00.000Z";
     const LATER = "2026-11-25T11:00:00.000Z";
-    const inboxes = state({
-      spaces: state().spaces.map((space) => ({ ...space, threadsInbox: true })),
-    });
     const ran = (entry: Thread, over: Partial<NonNullable<Thread["latestRun"]>> = {}): Thread => ({
       ...entry,
       lastVisitedAt: REPLIED,
@@ -255,7 +218,7 @@ describe("Space membership", () => {
     ) => {
       const threads = [entry, ...(input.others ?? [])];
       const { inbox } = buildSpacesView({
-        state: inboxes,
+        state: state(),
         groups,
         threads,
         routeThreadKey: null,
@@ -282,7 +245,7 @@ describe("Space membership", () => {
           ),
         },
       });
-      return inbox?.waitingKeys.has(key(entry));
+      return inbox.waitingKeys.has(key(entry));
     };
 
     it("leaves the list while its workflow goes on by itself, and is back whenever that can't be told", () => {
@@ -308,7 +271,6 @@ describe("Space membership", () => {
       expect(waits({ ...parent, pendingGuestMessageCount: 1 }, { runs })).toBe(false);
       expect(waits({ ...parent, pendingSubagentRequest: "approval" }, { runs })).toBe(false);
       expect(waits({ ...parent, snoozedAt: REPLIED, snoozedUntil: LATER }, { runs })).toBe(false);
-      const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
       expect(waits(parent, { runs, asks: new Map([[key(parent), [ask]]]) })).toBe(false);
     });
 
@@ -359,14 +321,14 @@ describe("Space membership", () => {
     const names = (id: string) =>
       result.projects.groupsBySpace.get(id)?.map((entry) => entry.displayName);
     expect(names("home")).toEqual(["chief"]);
-    expect(names("eye")).toEqual(["eagle"]);
+    expect(names("eye")).toEqual(["harbour"]);
     expect(names("work")).toEqual(["repo", "max"]);
     expect(result.stats.get("work")?.projectCount).toBe(2);
   });
 
   it("lists a delegated lane in its own project's Space and its bot's", () => {
-    const main = thread("eagle main", "eagle");
-    const lane = thread("lane", "repo", { delegatedFrom: "eagle main" });
+    const main = thread("harbour main", "harbour");
+    const lane = thread("lane", "repo", { delegatedFrom: "harbour main" });
     const result = view([main, lane]);
     expect(result.spaceIdsByThreadKey.get(key(lane))).toEqual(["work", "eye"]);
     expect(result.spaceIdsByThreadKey.get(key(main))).toEqual(["eye"]);
@@ -374,8 +336,8 @@ describe("Space membership", () => {
 });
 
 describe("following the route", () => {
-  const main = thread("eagle main", "eagle");
-  const lane = thread("lane", "repo", { delegatedFrom: "eagle main" });
+  const main = thread("harbour main", "harbour");
+  const lane = thread("lane", "repo", { delegatedFrom: "harbour main" });
 
   it("opens the Space of a thread the shown Space does not list, only on a route change", () => {
     const opened = view([main], { routeThreadKey: key(main), routeChanged: true });
@@ -412,36 +374,27 @@ describe("following the route", () => {
 });
 
 describe("cross-Space badges", () => {
-  it("counts threads that need the user and unread threads the user is in, per Space", () => {
-    const ask = thread("ask", "max", { approval: true });
-    const reply = thread("reply", "eagle", { unread: true });
-    const botReply = thread("bot reply", "chief", {
-      unread: true,
-      bot: true,
-      title: "Chief · scheduled jobs",
-    });
+  it("counts what needs the user, a lane's failure and a bot's report no more than its work", () => {
+    const waiting = thread("ask", "max", { approval: true });
+    const reply = thread("reply", "harbour", { unread: true });
+    const read = thread("read", "harbour");
     const lane = thread("lane", "repo", { delegatedFrom: "reply", run: "failed", bot: true });
-    const result = view([ask, reply, botReply, lane]);
-    expect(result.stats.get("work")).toMatchObject({ needsCount: 2, unreadCount: 0 });
-    expect(result.stats.get("eye")).toMatchObject({ needsCount: 1, unreadCount: 1 });
-    expect(result.stats.get("home")).toMatchObject({ needsCount: 0, unreadCount: 0 });
-    // A report a bot opened on its own waits on the user until they answer it.
-    const digest = thread("digest", "chief", {
-      unread: true,
-      bot: true,
-      title: "Chief · inbox digest · Nov 26",
-    });
-    expect(view([botReply, digest]).stats.get("home")).toMatchObject({
-      needsCount: 1,
-      unreadCount: 1,
-    });
+    const report = thread("report", "chief", { unread: true, bot: true });
+    const { stats } = view([waiting, reply, read, lane, report]);
+    expect(stats.get("work")?.needsCount).toBe(1);
+    expect(stats.get("eye")?.needsCount).toBe(1);
+    expect(stats.get("home")?.needsCount).toBe(0);
   });
 
   it("places threads across environments through delegatedFrom", () => {
-    const main = thread("eagle main", "eagle");
+    const main = thread("harbour main", "harbour");
     const remote = {
       ...thread("remote lane", "elsewhere", { environmentId: dev }),
-      delegatedFrom: { environmentId: bots, threadId: ThreadId.make("eagle main"), title: "main" },
+      delegatedFrom: {
+        environmentId: bots,
+        threadId: ThreadId.make("harbour main"),
+        title: "main",
+      },
     };
     const result = view([main, remote]);
     expect(result.spaceIdsByThreadKey.get(key(remote))).toEqual(["eye"]);
@@ -449,44 +402,19 @@ describe("cross-Space badges", () => {
 });
 
 describe("resolveSpaceScope", () => {
-  const bot = thread("bot", "eagle", { bot: true });
-  const lane = thread("lane", "repo", { delegatedFrom: "bot", bot: true });
-  const repoOwn = thread("repo-own", "repo");
-  const desk = thread("desk", "chief");
-  const misc = thread("misc", "misc");
-  const all = [bot, lane, repoOwn, desk, misc];
-  const scope = (activeSpaceId: string) =>
-    resolveSpaceScope({ state: state({ activeSpaceId }), groups, threads: all });
+  const scope = (activeSpaceId: string) => resolveSpaceScope(state({ activeSpaceId }), groups);
 
-  it("holds the Space's own threads and the lanes delegated from them", () => {
+  it("holds the Space's projects, and in the default one those no Space lists", () => {
     const eye = scope("eye");
-    expect(eye?.space.id).toBe("eye");
-    expect(eye?.isDefault).toBe(false);
-    expect([...(eye?.threadKeys ?? [])].toSorted()).toEqual([key(bot), key(lane)].toSorted());
-    expect([...(eye?.projectKeys ?? [])]).toEqual(["bots:eagle"]);
-  });
-
-  it("lists a repo thread in the Space that holds its project, even with no bot parent", () => {
-    const work = scope("work");
-    expect(work?.threadKeys.has(key(repoOwn))).toBe(true);
-    expect(work?.threadKeys.has(key(lane))).toBe(true);
-    expect(filterSpaceThreads(work, all).map((entry) => entry.id)).toEqual(["lane", "repo-own"]);
-  });
-
-  it("gives the default Space every project no Space lists", () => {
+    expect(eye).toMatchObject({ space: { id: "eye" }, isDefault: false });
+    expect([...eye!.projectKeys]).toEqual(["bots:harbour"]);
     const home = scope("home");
     expect(home?.isDefault).toBe(true);
-    expect(filterSpaceThreads(home, all).map((entry) => entry.id)).toEqual(["desk"]);
     expect(home?.projectKeys.has("bots:chief")).toBe(true);
   });
 
   it("narrows nothing with a single Space", () => {
-    const single = resolveSpaceScope({
-      state: { spaces: [], defaultSpaceId: null, activeSpaceId: null },
-      groups,
-      threads: all,
-    });
-    expect(single).toBeNull();
-    expect(filterSpaceThreads(single, all)).toBe(all);
+    const none = { spaces: [], defaultSpaceId: null, activeSpaceId: null };
+    expect(resolveSpaceScope(none, groups)).toBeNull();
   });
 });

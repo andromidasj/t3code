@@ -1,9 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
-import type { ThreadPlacementOverrides } from "./forkSettings";
 import {
   isBackgroundBotThread,
   isThreadRunning,
@@ -23,7 +21,7 @@ export type RunningThreadInput = SidebarHierarchyThread &
 export interface RunningThreadRow<T extends RunningThreadInput = RunningThreadInput> {
   readonly thread: T;
   readonly key: string;
-  /** A bot's lane that nests under the thread that spawned it. */
+  /** A bot's lane the user never wrote in. */
   readonly background: boolean;
   /** When the current run began, falling back to the thread's last update. */
   readonly since: string;
@@ -61,8 +59,7 @@ function runningSince(thread: RunningThreadInput): string {
 /**
  * The threads working right now across every connected environment, grouped by machine. Counts
  * what the sidebar would list (live and not archived; no provider-native subagent, side chat or
- * workflow step, while `delegate_task` lanes count), so the total agrees with the Bot /
- * Background header's running count plus the Working shelf.
+ * workflow step, while `delegate_task` lanes count).
  */
 export function buildRunningThreads<T extends RunningThreadInput>(input: {
   readonly threads: ReadonlyArray<T>;
@@ -70,7 +67,6 @@ export function buildRunningThreads<T extends RunningThreadInput>(input: {
   readonly machineByEnvironmentId: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly fallbackLabel: string;
-  readonly placementOverrides?: ThreadPlacementOverrides;
 }): RunningThreadsModel<T> {
   const rowsByEnvironment = new Map<EnvironmentId, RunningThreadRow<T>[]>();
   for (const thread of input.threads) {
@@ -86,7 +82,7 @@ export function buildRunningThreads<T extends RunningThreadInput>(input: {
     rows.push({
       thread,
       key: sidebarThreadKey(thread),
-      background: isBackgroundBotThread(thread, input.placementOverrides),
+      background: isBackgroundBotThread(thread),
       since: runningSince(thread),
     });
     rowsByEnvironment.set(thread.environmentId, rows);
@@ -115,10 +111,3 @@ export function buildRunningThreads<T extends RunningThreadInput>(input: {
 export function runningThreadsBreakdown(model: RunningThreadsModel): string {
   return model.groups.map((group) => `${group.label}: ${group.threads.length}`).join(", ");
 }
-
-/** The sidebar's running rule for the Board, so its Running now agrees with the sidebar's count. */
-export const sidebarBoardRules = {
-  listed: (thread: EnvironmentThreadShell) => isForkListedLineage(thread),
-  running: (thread: EnvironmentThreadShell) =>
-    threadRuntimeIsActive(thread.runtime) || isThreadRunning(thread),
-};

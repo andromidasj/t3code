@@ -56,8 +56,7 @@ const sendsOnEnter = (target: EventTarget | null) =>
     target.closest('[data-ask-choice][aria-pressed="true"]:not([aria-expanded])') !== null);
 
 /**
- * The open asks of a thread whose Space's threads are the inbox, and the only place that answers
- * them. A lone ask sends as a choice is picked; several, or one while the message box is in use,
+ * The open asks of a thread, and the only place that answers them. A lone ask sends as a choice is picked; several, or one while the message box is in use,
  * wait for the box's Send, which takes the answers first, and with its next press the message.
  */
 export function ThreadAskPanel(props: {

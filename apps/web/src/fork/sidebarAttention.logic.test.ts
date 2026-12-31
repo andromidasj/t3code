@@ -62,9 +62,6 @@ it("counts what a closed sidebar hides", () => {
       openThreadKey: sidebarThreadKey(open),
       now: NOW,
       localLastVisitedAt: {},
-      placementOverrides: {},
-      launcherEdges: new Map(),
-      inboxMode: false,
       asks: new Map([["env-1:x", []]]),
       readByUser: new Set(),
     }),
@@ -80,9 +77,6 @@ it("counts a bot's report the user never opened, though its thread is a lane", (
       openThreadKey: null,
       now: NOW,
       localLastVisitedAt: {},
-      placementOverrides: {},
-      launcherEdges: new Map(),
-      inboxMode: true,
       asks: new Map(),
       readByUser,
     });
@@ -93,4 +87,18 @@ it("counts a bot's report the user never opened, though its thread is a lane", (
   const failed = { ...report, latestRun: { ...report.latestRun, status: "failed" as const } };
   expect(count({ ...report, lastVisitedAt: NOW }, reported)).toMatchObject({ failed: 0, done: 0 });
   expect(count({ ...failed, lastVisitedAt: NOW }, reported)).toMatchObject({ failed: 1, done: 0 });
+});
+
+it("still counts the user's own failed thread once they read it, as its Space does", () => {
+  const thread = shell("mine", { seen: true });
+  const failed = { ...thread, latestRun: { ...thread.latestRun, status: "failed" as const } };
+  const count = countSidebarAttention({
+    threads: [failed],
+    openThreadKey: null,
+    now: NOW,
+    localLastVisitedAt: {},
+    asks: new Map(),
+    readByUser: new Set(),
+  });
+  expect(count).toMatchObject({ failed: 1, done: 0 });
 });

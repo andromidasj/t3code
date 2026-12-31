@@ -11,7 +11,6 @@ import { useConnectedEnvironmentIds } from "~/state/environments";
 import { environmentThreadShells } from "~/state/threads";
 
 import { isLiveThread } from "./liveThreads.logic";
-import { useForkSettings } from "./forkSettings";
 import { threadRequest } from "./threadRequest.logic";
 import {
   isAgentLaunched,
@@ -31,12 +30,9 @@ import { readFirstTurnItem } from "./launcherLookup";
 import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
-import { threadsInboxSpaces } from "./threadsInboxMode";
 
 const LOOKUP_CONCURRENCY = 2;
 const RETRY_AFTER_MS = 5 * 60_000;
-const NO_REFS: readonly LaunchedLaneRef[] = [];
-const NO_EDGES: LauncherEdges = new Map();
 const PERSISTED_SENDERS_KEY = "t3code:fork:launched-lane-senders";
 const MAX_PERSISTED_SENDERS = 1_000;
 
@@ -102,9 +98,8 @@ export function reloadLauncherCache(): void {
 }
 
 /**
- * The launchers to look up: those the live threads, and any with a request Needs you lists, need
- * to reach their root. The user's sidebar placements don't matter, as a root's Space owns the
- * requests under it wherever a lane shows.
+ * The launchers to look up: those the live threads, and any with a request, need to reach their
+ * root, whose Space owns the requests under it.
  */
 function unansweredLaunchers(
   threads: readonly EnvironmentThreadShell[],
@@ -149,8 +144,8 @@ const sharedSnoozedUnanswered = sharedResult(
       })),
 );
 
-/** resolveLauncherEdges over the loaded threads, worked out once for everything that nests by it. */
-export const sharedLauncherEdges = sharedResult(
+/** resolveLauncherEdges over the loaded threads, worked out once for everything that goes by it. */
+const sharedLauncherEdges = sharedResult(
   (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders): LauncherEdges =>
     resolveLauncherEdges(threads, senders),
 );
@@ -163,14 +158,12 @@ export const sharedWorkLaunchers = sharedResult(
 
 /**
  * The launcher edges of same-environment launched lanes. Looks up each lane's launcher
- * (unansweredLaunchers) once (a lane
- * whose first message isn't there yet again as its thread moves). The edges are none while the
- * hierarchy is off. Until a lane's answer arrives it keeps no edge, so it stays where it lands.
+ * (unansweredLaunchers) once (a lane whose first message isn't there yet again as its thread
+ * moves). Until a lane's answer arrives it has no edge.
  */
 export function useForkLauncherEdges(): LauncherEdges {
   const threads: readonly EnvironmentThreadShell[] = useQuietThreadShells();
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
-  const settings = useForkSettings();
   const registry = useContext(RegistryContext);
   const nowMinute = useNowMinute();
   const current = cache;
@@ -178,16 +171,11 @@ export function useForkLauncherEdges(): LauncherEdges {
   const previousConnectedRef = useRef<ReadonlySet<EnvironmentId>>(new Set());
   const connectedSet = new Set(connectedEnvironmentIds);
   const now = `${nowMinute}:00.000Z`;
-  const inboxTargets =
-    threadsInboxSpaces(settings).length > 0
-      ? [
-          ...sharedWorkUnanswered(threads, senders, now),
-          ...sharedSnoozedUnanswered(threads, senders, now),
-        ]
-      : NO_REFS;
-  const targets = [...sharedUnanswered(threads, senders, now), ...inboxTargets].filter((ref) =>
-    connectedSet.has(ref.environmentId),
-  );
+  const targets = [
+    ...sharedUnanswered(threads, senders, now),
+    ...sharedWorkUnanswered(threads, senders, now),
+    ...sharedSnoozedUnanswered(threads, senders, now),
+  ].filter((ref) => connectedSet.has(ref.environmentId));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queues connected environments' unanswered lanes in the session's launcher cache, again as a lane's live shell moves (its first message may land late), and clears failure cooldowns when an environment reconnects
   useEffect(() => {
@@ -218,7 +206,6 @@ export function useForkLauncherEdges(): LauncherEdges {
     };
   }, [connectedEnvironmentIds, registry, targets]);
 
-  if (!settings.sidebarHierarchyEnabled) return NO_EDGES;
   return sharedLauncherEdges(threads, senders);
 }
 

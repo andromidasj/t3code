@@ -1,3 +1,6 @@
+import type { Element as HastElement } from "hast";
+import { setComposerInlineTokenExtension } from "@t3tools/client-runtime/composer-editor/mentions";
+
 import { encodeLinkSegment, linkScheme } from "./linkScheme";
 
 /**
@@ -71,3 +74,27 @@ export function parseArtifactLinkSource(source: string) {
   const link = artifactLinks.parseSource(source);
   return link === null ? null : { ...link, label: link.label || link.target.slug };
 }
+
+/** True when a HAST block holds a bare artifact address outside links and code spans. */
+export function hastTextHasArtifactLink(node: HastElement): boolean {
+  return node.children.some((child) =>
+    child.type === "text"
+      ? artifactLinks.collectBare(child.value).length > 0
+      : child.type === "element" &&
+        child.tagName !== "code" &&
+        child.tagName !== "a" &&
+        hastTextHasArtifactLink(child),
+  );
+}
+
+// The composer's inline tokens with artifact links added; a link replaces anything it overlaps.
+setComposerInlineTokenExtension((text, tokens) => {
+  const links = artifactLinks.collectTokens(text);
+  if (links.length === 0) return tokens;
+  return [
+    ...tokens.filter((token) =>
+      links.every((link) => token.end <= link.start || token.start >= link.end),
+    ),
+    ...links,
+  ].sort((left, right) => left.start - right.start);
+});

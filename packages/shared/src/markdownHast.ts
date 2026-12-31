@@ -255,9 +255,9 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "sandbox",
       "t3-citation",
       "t3-context",
-      // Fork: Board item links (`t3-board://<desk>/<id>`), checked by the renderer's URL transform.
+      // Fork: old Board item links, which the renderer shows as their label.
       "t3-board",
-      // Fork: artifact links (`t3-artifact://<environment>/<desk>/<slug>/<n>`), checked there too.
+      // Fork: artifact links (`t3-artifact://<environment>/<desk>/<slug>/<n>`), checked by the URL transform.
       "t3-artifact",
       THREAD_LINK_PROTOCOL,
       // Scheme only: the renderer's URL transform checks the rest of the link shape.

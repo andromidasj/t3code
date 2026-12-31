@@ -13,19 +13,24 @@ import {
   parseArtifactLinkHref,
   type ArtifactLinkTarget,
 } from "./artifactLinks";
-import { openArtifactLink } from "./artifactsView";
+import { ARTIFACTS_PATH, artifactLinkSearch, openArtifactLink } from "./artifactsView";
 
 /**
  * A quote from an artifact is an ordinary citation of the artifact's own thread, whose message id
- * is the version's link instead (as askCitationMessageId's names an ask), so every client can open
- * it.
+ * is the version's link instead, so every client can open it.
  */
 export const artifactCitationMessageId = (target: ArtifactLinkTarget) =>
   MessageId.make(formatArtifactLinkHref(target));
 
 /** The version a citation quotes, or null for a quote of anything else. */
-export const citedArtifact = (citation: Pick<AssistantCitation, "messageId">) =>
+const citedArtifact = (citation: Pick<AssistantCitation, "messageId">) =>
   parseArtifactLinkHref(citation.messageId);
+
+/** Where a quote of an artifact links, or null for a quote of anything else. */
+export function citedArtifactPlace(citation: Pick<AssistantCitation, "messageId">) {
+  const target = citedArtifact(citation);
+  return target === null ? null : { to: ARTIFACTS_PATH, search: artifactLinkSearch(target) };
+}
 
 // The quote a click opens its version for, until the version's text shows it.
 let quoteToShow: AssistantCitation | null = null;
@@ -45,11 +50,7 @@ export function openCitedArtifact(
 const CITED_TEXT_SHOWN_MS = 2_000;
 
 /** Brings a quote into view in what it is from, and marks it a while. */
-export function showCitedRange(
-  source: HTMLElement,
-  range: Range,
-  citation: AssistantCitation,
-): void {
+function showCitedRange(source: HTMLElement, range: Range, citation: AssistantCitation): void {
   range.startContainer.parentElement?.scrollIntoView({ block: "center" });
   const stop = observeAssistantCitationCommentSource({
     anchor: { source, range, viewport: source },

@@ -6,7 +6,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
 import { cn } from "~/lib/utils";
 
-import { threadRequestKey, useThreadRequestCard } from "./inboxRequests";
+import { threadRequestKey, useThreadRequestCard } from "./requestCards";
 
 /** Whether the row's place text gives way to what the thread waits for. */
 export const isThreadWaiting = (thread: EnvironmentThreadShell) =>

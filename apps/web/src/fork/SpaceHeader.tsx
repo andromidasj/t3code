@@ -3,16 +3,14 @@ import { SpaceBadge } from "./spaceLook";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
 /**
- * The shown Space's icon, name and editor, under the sidebar's search and above the pages that
- * follow it (Home, Project map, Board). Nothing when Spaces are off.
+ * The shown Space's icon, name and editor, under the sidebar's search and above the places that
+ * follow it (Workflows, Artifacts).
  */
 export function SpaceHeader(props: {
   readonly spaces: ForkSidebarSpaces;
   readonly showEnvironments: boolean;
 }) {
-  const view = props.spaces.view;
-  if (view === null) return null;
-  const space = view.shownSpace;
+  const space = props.spaces.view.shownSpace;
   return (
     <div data-fork-space-slide data-testid="space-section" className="mt-1 flex flex-col">
       <div data-testid="space-header" className="flex h-8 items-center gap-2 ps-2 pe-1">

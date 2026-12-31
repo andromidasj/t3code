@@ -45,16 +45,14 @@ export interface ThreadsInboxShown {
  */
 export function planThreadsInboxAdvance(input: {
   readonly ref: ScopedThreadRef;
-  /** Null while the shown Space's threads aren't its inbox. */
-  readonly readShown: () => ThreadsInboxShown | null;
+  readonly readShown: () => ThreadsInboxShown;
   readonly open: (ref: ScopedThreadRef) => void;
 }): () => void {
-  const from = input.readShown()?.spaceId;
+  const from = input.readShown().spaceId;
   return () => {
     const key = scopedThreadKey(input.ref);
     const shown = input.readShown();
     if (
-      shown === null ||
       shown.spaceId !== from ||
       readAskPanel(key, readAsksToAnswer(key)).rows.some((row) => row.state !== "skipped")
     ) {

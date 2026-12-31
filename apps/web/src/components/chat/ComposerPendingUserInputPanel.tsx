@@ -25,7 +25,6 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isChatsKey, numberPicks } from "~/fork/chatKeys";
-import { inAnotherInboxRow } from "~/fork/inboxRow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -305,13 +304,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       }}
     >
       {inPill ? (
-        // Fork: the status pill's own line folds the question; this row takes focus from the Inbox.
-        <ComposerBanner.Row
-          tabIndex={-1}
-          data-pending-user-input-toggle="expanded"
-          data-request-id={prompt.requestId}
-          className="px-4 py-1.5 outline-none"
-        >
+        // Fork: the status pill's own line folds the question.
+        <ComposerBanner.Row data-pending-user-input-toggle="expanded" className="px-4 py-1.5">
           {header}
         </ComposerBanner.Row>
       ) : (
@@ -323,8 +317,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               : gt`Hide the question and its options`
           }
           data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
-          // Fork: the Inbox puts this request's question in front by its id.
-          data-request-id={prompt.requestId}
           className="px-4 py-1.5"
         >
           {header}
@@ -468,8 +460,7 @@ export function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
 /** The option (1–9) a key press picks in a pending question, or null. */
 export function pendingQuestionShortcutDigit(event: globalThis.KeyboardEvent): number | null {
   const target = event.target;
-  // Fork: beside the Inbox list, another row's digits aren't for this question.
-  if (isInSideChatPane(target) || inAnotherInboxRow(target)) return null;
+  if (isInSideChatPane(target)) return null;
   // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
   let digit: number;
   if (isComposerEditorElement(target)) {

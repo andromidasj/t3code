@@ -163,7 +163,7 @@ function PendingSecretRequestForm(props: {
   // A reference answers one value, so a card with fields is always typed.
   const configuredSources = useSecretRequestSources(props.environmentId);
   const sources = multiple ? NO_SOURCES : configuredSources;
-  // Fork: what is typed is kept while the Inbox's Split layout has another tab in front.
+  // Fork: what is typed is kept while the status pill folds or shows another request.
   const [sourceId, setSourceId] = useKeptField<SecretProviderId | null>(`${item.id}:source`, null);
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
   const [values, setValues] = useKeptField<Readonly<Record<string, string>>>(
@@ -273,7 +273,6 @@ function PendingSecretRequestForm(props: {
     <form
       ref={formRef}
       data-v2-item-type={item.type}
-      // Fork: the Inbox puts this request's card in front by its id, the card's own.
       data-request-id={item.id}
       className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1"
       onSubmit={onSubmit}

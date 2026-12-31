@@ -68,7 +68,6 @@ import {
 import { restoreVersion, useVersionContent } from "./artifactsData";
 import { writeArtifactsSeen } from "./artifactsSeen";
 import { ARTIFACTS_PATH } from "./artifactsView";
-import { BoardItemCardsAllowed } from "./boardLinks";
 import { FileOwnerContext } from "./fileOwner";
 import {
   artifactAriaKey,
@@ -841,21 +840,19 @@ function ArtifactMarkdown(props: ContentProps & { readonly text: string }) {
       )}
       <Suspense fallback={<FileSurfaceLoading />}>
         <div ref={(node) => (node === null ? undefined : showOpenedQuote(node))} {...source}>
-          <BoardItemCardsAllowed value={false}>
-            <FileOwnerContext
-              value={{
-                owner: { environmentId: artifact.environmentId, root: artifact.root },
-                mediaThreadRef,
-              }}
-            >
-              <WholeFileMarkdown
-                cwd={artifact.root}
-                relativePath={version.path}
-                text={props.text}
-                threadRef={panelRef}
-              />
-            </FileOwnerContext>
-          </BoardItemCardsAllowed>
+          <FileOwnerContext
+            value={{
+              owner: { environmentId: artifact.environmentId, root: artifact.root },
+              mediaThreadRef,
+            }}
+          >
+            <WholeFileMarkdown
+              cwd={artifact.root}
+              relativePath={version.path}
+              text={props.text}
+              threadRef={panelRef}
+            />
+          </FileOwnerContext>
         </div>
       </Suspense>
     </div>

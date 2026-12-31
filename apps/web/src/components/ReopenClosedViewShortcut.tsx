@@ -7,7 +7,6 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import type { OrchestrationV2ThreadFamily } from "@t3tools/contracts/orchestrationV2";
 import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
@@ -436,13 +435,6 @@ export function ReopenClosedViewShortcut() {
     const commands = [
       ...(hasHistory ? (["view.reopenClosed"] as const) : []),
       ...PREVIEW_FORWARDED_COMMANDS,
-      ...(window.t3ForkBridge
-        ? ([
-            "rightPanel.nextTab",
-            "rightPanel.previousTab",
-            ...RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
-          ] as const)
-        : []),
     ];
     void preview
       .setForwardedShortcuts(

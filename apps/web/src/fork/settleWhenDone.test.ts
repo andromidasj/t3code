@@ -69,7 +69,7 @@ function shell(
   });
 }
 
-const context = { placementOverrides: {}, now: NOW };
+const context = { now: NOW };
 const verdict = (thread: EnvironmentThreadShell | null, extra: Partial<typeof context> = {}) =>
   settleWhenDoneVerdict(thread, { ...context, ...extra });
 const PARENT_KEY = sidebarThreadKey({ environmentId: env, id: ThreadId.make("parent") });
@@ -101,10 +101,8 @@ describe("settleWhenDoneVerdict", () => {
   });
 
   it("drops the mark once the user takes the lane over or it settled some other way", () => {
-    const key = sidebarThreadKey(shell("lane"));
     expect(verdict(shell("lane", { latestUserAuthoredMessageAt: AT }))).toBe("clear");
     expect(verdict(shell("lane", { pinnedAt: AT }))).toBe("clear");
-    expect(verdict(shell("lane"), { placementOverrides: { [key]: "main" } })).toBe("clear");
     expect(
       verdict(shell("lane", { snoozedUntil: DateTime.makeUnsafe("2026-12-03T15:00:00.000Z") })),
     ).toBe("clear");

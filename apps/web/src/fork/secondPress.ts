@@ -29,7 +29,7 @@ if (typeof window !== "undefined") {
 }
 
 /**
- * Called as the Inbox opens the next row: for a moment, the same key pressed again reaches
+ * Called as the status pill shows the next request: for a moment, the same key pressed again reaches
  * nothing. It was meant for the row just answered, and would answer the next one or send its saved
  * draft. Any other key is meant for the new row, and ends the moment. Clicks: see pressOnce.
  */

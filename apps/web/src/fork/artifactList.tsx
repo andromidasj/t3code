@@ -61,10 +61,9 @@ import {
   type ArtifactKind,
   type ArtifactsSeen,
 } from "./artifacts.logic";
-import { useForkSettings } from "./forkSettings";
 import { IconAction } from "./panelTabs";
+import { useShownSpace } from "./shownSpace";
 import { spaceTintColor } from "./spaceLook";
-import { resolveSpaces } from "./spaces.logic";
 
 const KIND_GLYPHS: Readonly<Record<ArtifactKind, LucideIcon>> = {
   html: PanelsTopLeftIcon,
@@ -361,18 +360,6 @@ function NothingListed(props: {
   );
 }
 
-/** Where a row's artifact belongs: the shown Space, or with Spaces off its bot. */
-function useSourceOf(): (artifact: Artifact) => {
-  readonly name: string;
-  readonly color: string | null;
-} {
-  const settings = useForkSettings();
-  if (!settings.spacesEnabled) return (artifact) => ({ name: artifact.deskName, color: null });
-  const { activeSpace } = resolveSpaces(settings);
-  const source = { name: activeSpace.name, color: spaceTintColor(activeSpace.tint) };
-  return () => source;
-}
-
 /** The Space's artifacts under their search, filter and refresh, in the pull request list's style. */
 export function ArtifactList(props: {
   readonly label: string;
@@ -390,7 +377,8 @@ export function ArtifactList(props: {
 }) {
   const gt = useGT();
   const { artifacts, query, seen, filter, failure, refreshing, onRefresh } = props;
-  const sourceOf = useSourceOf();
+  const space = useShownSpace();
+  const source = { name: space.name, color: spaceTintColor(space.tint) };
   const ref = useRef<HTMLDivElement>(null);
   const searching = query.trim() !== "";
   const leaveSearch = () => {
@@ -441,7 +429,7 @@ export function ArtifactList(props: {
                 artifact={artifact}
                 query={query}
                 news={artifactNews(artifact, seen)}
-                source={sourceOf(artifact)}
+                source={source}
                 onOpen={props.onOpen}
               />
             ))}

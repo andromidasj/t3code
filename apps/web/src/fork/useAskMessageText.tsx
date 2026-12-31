@@ -10,7 +10,6 @@ import { mayHoldAsk, shrinkAsks } from "./askChat.logic";
 import { panelFolded } from "./askPanel.logic";
 import { askPanelKey, useAskPanelStore } from "./askPanelStore";
 import { useAskOutcomes } from "./threadAskStore";
-import { useThreadsInboxSpace } from "./threadsInboxMode";
 
 /**
  * A bot's message, without repeating what the ask panel over the composer shows: an open ask is
@@ -30,7 +29,6 @@ export function useAskMessageText(input: {
   // An ordinary message watches no thread's asks.
   const threadRef = mayHoldAsk(text) ? input.threadRef : null;
   const outcomes = useAskOutcomes(threadRef);
-  const inMode = useThreadsInboxSpace() !== null;
   const background = use(BackgroundThreadContext);
   const folded = useAskPanelStore(
     (all) => threadRef !== null && panelFolded(all[askPanelKey(threadRef)], outcomes),
@@ -44,7 +42,7 @@ export function useAskMessageText(input: {
     setExpanded(true);
   }
   const shrunk =
-    threadRef !== null && inMode && !background && !input.findActive
+    threadRef !== null && !background && !input.findActive
       ? shrinkAsks({ text, messageId, outcomes, panelOpen: !folded })
       : null;
   if (shrunk === null) return { text, whole: true, toggle: null };

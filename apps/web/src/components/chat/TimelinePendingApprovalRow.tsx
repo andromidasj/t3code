@@ -85,8 +85,6 @@ export function PendingApprovalCard({
       role="group"
       aria-label={m(label)}
       data-v2-item-type="approval_request"
-      // Fork: the Inbox puts this request's card in front by its id, focusing the card itself,
-      // never one of its answers.
       data-request-id={approval.requestId}
       tabIndex={-1}
       className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs outline-none"

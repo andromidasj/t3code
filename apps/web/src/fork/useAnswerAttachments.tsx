@@ -1,5 +1,5 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatFileAttachment,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -38,14 +38,12 @@ import {
   readComposerImageBytes,
   shouldHandleComposerAttachmentPaste,
 } from "~/components/chat/composerAttachmentFiles";
-import { shouldPasteToFocusComposer } from "~/components/chat/composerFocusRedirect";
 import { copySnapshot } from "~/components/chat/copySnapshot";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import {
   buildAttachmentVideoPreview,
   type ExpandedImagePreview,
 } from "~/components/chat/ExpandedImagePreview";
-import { notifyIfDraftWorkPending } from "~/components/chat/pendingDraftWork";
 import { usePreparingComposerImages } from "~/components/chat/preparingComposerImages";
 import { useComposerAttachmentIntake } from "~/components/chat/useComposerAttachmentIntake";
 import {
@@ -62,7 +60,6 @@ import {
 } from "~/composerDraftStore";
 import { readResizeImageAttachments } from "~/hooks/useResizeImageAttachments";
 import { useClientSettings } from "~/hooks/useSettings";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
 import {
   readAttachmentUpload,
@@ -81,17 +78,7 @@ import { answerFilesDraftId, hasWords, saveAnswerImages } from "./answerFiles";
 import { answerSending } from "./answerSend";
 
 /** The intake reports its errors by thread; the field's have only its own error line. */
-const FIELD_THREAD_ID = ThreadId.make("board-reply");
-/** Stands in while the answer has nowhere to go, so what is attached still shows. */
-const NO_ENVIRONMENT = EnvironmentId.make("none");
-/** Another ask's card inside an ask's details (BoardItemLink). */
-const LINKED_CARD = "[data-fork-board-card]";
-const DRAG_HANDLERS = {
-  dragenter: "onDragEnter",
-  dragover: "onDragOver",
-  dragleave: "onDragLeave",
-  drop: "onDrop",
-} as const;
+const FIELD_THREAD_ID = ThreadId.make("ask-answer");
 /** No SnapShot flies into this draft. */
 const NO_SNAPSHOTS: [] = [];
 
@@ -102,19 +89,15 @@ const NO_SNAPSHOTS: [] = [];
  */
 export function useAnswerAttachments(input: {
   readonly itemKey: string;
-  /** The machine the answer goes to, which takes the uploads; null while it has none. */
-  readonly environmentId: EnvironmentId | null;
-  /** The reply field shows. */
-  readonly shown: boolean;
-  /** The field takes files now. */
-  readonly accepting: boolean;
+  /** The machine the answer goes to, which takes the uploads. */
+  readonly environmentId: EnvironmentId;
   readonly onError: (error: string | null) => void;
   /** Files are being added. */
-  readonly onAttach?: (() => void) | undefined;
+  readonly onAttach: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { itemKey, environmentId, shown, accepting, onError } = input;
+  const { itemKey, environmentId, onError } = input;
   const draftId = answerFilesDraftId(itemKey);
   const draftKey = composerTargetKey(draftId);
   const { images, files, nonPersistedImageIds } = useComposerThreadDraft(draftId);
@@ -150,7 +133,7 @@ export function useAnswerAttachments(input: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- uploads what the draft holds to the machine its answer goes to, as that changes
   useEffect(() => {
-    if (!shown || environmentId === null || !supportsAttachmentUploads || !canOperate) return;
+    if (!supportsAttachmentUploads || !canOperate) return;
     // An answer going out uploads for itself; a bot that moves its ask meanwhile sends no file on.
     if (answerSending(itemKey)) return;
     for (const attachment of [...images, ...files]) {
@@ -171,7 +154,6 @@ export function useAnswerAttachments(input: {
     images,
     itemKey,
     maxFileAttachmentBytes,
-    shown,
     supportsAttachmentUploads,
   ]);
 
@@ -182,8 +164,6 @@ export function useAnswerAttachments(input: {
     toastManager.add({ type: "info", title: gt`This answer is still sending.` });
     return true;
   };
-  /** Says why the reply can't go out or move yet: it is sending, or still taking in a file. */
-  const busy = () => sending() || notifyIfDraftWorkPending(draftKey, m);
   const addImages = (added: ComposerImageAttachment[], addition?: AttachmentAddition) => {
     const taken = store().addImages(draftId, added, addition ? { addition } : undefined);
     void saveAnswerImages(draftId);
@@ -232,7 +212,6 @@ export function useAnswerAttachments(input: {
     insertAttachmentReferences: () => false,
   });
 
-  const linkedCard = () => formRef.current?.closest(LINKED_CARD) ?? null;
   const focusField = () => formRef.current?.querySelector("textarea")?.focus();
   const refuse = {
     unready: () =>
@@ -241,8 +220,8 @@ export function useAnswerAttachments(input: {
       toastManager.add({ type: "error", title: gt`Folders can't be attached to an answer.` }),
   };
   const attach = (added: File[]) => {
-    if (!accepting || added.length === 0 || sending()) return;
-    input.onAttach?.();
+    if (added.length === 0 || sending()) return;
+    input.onAttach();
     void stageComposerAttachments(added);
   };
 
@@ -282,66 +261,28 @@ export function useAnswerAttachments(input: {
     return false;
   };
   const onPaste = (event: ReactClipboardEvent<HTMLElement>) => {
-    if (accepting && takePaste(event.clipboardData)) event.preventDefault();
+    if (takePaste(event.clipboardData)) event.preventDefault();
   };
 
   const dropHandlers = makeWorkspaceFileDropHandlers({
-    setDragActive: (active) => setDragActive(active && accepting),
+    setDragActive,
     addFiles: (dropped) => {
       attach(dropped);
-      if (accepting) focusField();
+      focusField();
     },
     addFolders: refuse.folders,
     onUnreadyImages: refuse.unready,
   });
-  const onRegionDrag = useStableCallback((event: Event) => {
-    // An ask's details can hold another ask's card, whose own field takes what is dropped on it.
-    const over = event.target instanceof Element ? event.target.closest(LINKED_CARD) : null;
-    if ((over?.querySelector("form") ? over : null) !== linkedCard()) return setDragActive(false);
-    const drag = event as unknown as Parameters<typeof dropHandlers.onDrop>[0];
-    dropHandlers[DRAG_HANDLERS[event.type as keyof typeof DRAG_HANDLERS]](drag);
-  });
-  // As in a chat, a file pasted with nothing focused goes to the field; text still needs it focused.
-  const onStrayPaste = useStableCallback((event: ClipboardEvent) => {
-    const clipboard = event.clipboardData;
-    if (!accepting || clipboard === null || linkedCard() !== null) return;
-    // Mounted still under the panel's other tabs.
-    if (!formRef.current?.checkVisibility()) return;
-    if (!shouldPasteToFocusComposer(event)) return;
-    if (clipboard.getData("text/plain") !== "" || !takePaste(clipboard)) return;
-    event.preventDefault();
-    focusField();
-  });
-  /**
-   * The form's ref. Files dropped anywhere on the ask (`region`) attach, as anywhere on a chat;
-   * a card inside a chat has no region, where the chat's own composer takes them.
-   */
-  const bindForm = useStableCallback((form: HTMLFormElement | null) => {
-    formRef.current = form;
-    if (form === null) return;
-    const region = form.closest("[data-board-keys]");
-    const page = region === null ? null : form.ownerDocument;
-    const drags = Object.keys(DRAG_HANDLERS);
-    for (const type of drags) region?.addEventListener(type, onRegionDrag);
-    page?.addEventListener("paste", onStrayPaste);
-    return () => {
-      formRef.current = null;
-      for (const type of drags) region?.removeEventListener(type, onRegionDrag);
-      page?.removeEventListener("paste", onStrayPaste);
-    };
-  });
-
   const copyImage = async (imageId: string) => {
     const image = images.find((candidate) => candidate.id === imageId);
     const record = image && copyableAttachmentContextRecord(image, readAttachmentUpload(imageId));
-    const fragment =
-      record && environmentId !== null
-        ? encodeComposerContextFragment({
-            version: 1,
-            source: { environmentId },
-            records: [record],
-          })
-        : null;
+    const fragment = record
+      ? encodeComposerContextFragment({
+          version: 1,
+          source: { environmentId },
+          records: [record],
+        })
+      : null;
     if (!image || !fragment) throw new Error(gt`The snapshot is not ready to copy.`);
     const contextId = toKindScopedComposerContextId("image", image.id);
     await copySnapshot(
@@ -367,9 +308,7 @@ export function useAnswerAttachments(input: {
     return stored ? { src: stored.previewUrl, file: stored.file } : null;
   };
   const openUploadedVideo = (attachment: ChatFileAttachment) => {
-    if (environmentId !== null) {
-      setExpanded(buildAttachmentVideoPreview(environmentId, attachment));
-    }
+    setExpanded(buildAttachmentVideoPreview(environmentId, attachment));
   };
 
   const closeExpanded = () => {
@@ -378,15 +317,14 @@ export function useAnswerAttachments(input: {
     setExpanded(null);
   };
 
-  const tilesOn = environmentId ?? NO_ENVIRONMENT;
-  const videos = files.filter((file) => isPreviewableComposerVideo(file, tilesOn));
-  const otherFiles = composerOtherFilesForPresentation(files, tilesOn, new Set());
+  const videos = files.filter((file) => isPreviewableComposerVideo(file, environmentId));
+  const otherFiles = composerOtherFilesForPresentation(files, environmentId, new Set());
   const preparingTiles = preparing.filter((image) => !image.hidden);
   const previewFile = files.find((file) => file.id === previewFileId);
   const shared = {
     supportsAttachmentUploads,
     maxFileAttachmentBytes,
-    environmentId: tilesOn,
+    environmentId,
     attachmentDraftTarget: draftId,
     canOperateThread: canOperate,
     onRemoveFile: removeFile,
@@ -394,7 +332,7 @@ export function useAnswerAttachments(input: {
   const count = images.length + files.length + preparing.length;
   const strip =
     count === 0 ? null : (
-      <div data-board-reply-attachments className="max-h-[30dvh] overflow-y-auto *:last:mb-0">
+      <div data-answer-attachments className="max-h-[30dvh] overflow-y-auto *:last:mb-0">
         {images.length + videos.length + preparingTiles.length === 0 ? null : (
           <ComposerAttachmentMediaRow
             {...shared}
@@ -436,7 +374,7 @@ export function useAnswerAttachments(input: {
       </div>
     );
   const button =
-    !accepting || fileStagingLimit === null ? null : (
+    fileStagingLimit === null ? null : (
       <>
         <ComposerAttachInput
           ref={pickerRef}
@@ -449,14 +387,10 @@ export function useAnswerAttachments(input: {
       </>
     );
   return {
-    draftId,
-    count,
     strip,
     button,
-    busy,
     dragActive,
     formRef,
-    bindForm,
     onPaste,
     dropHandlers,
   };

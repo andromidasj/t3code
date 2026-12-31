@@ -422,7 +422,6 @@ import { pressSent } from "~/fork/pressOnce";
 import { askVersion } from "~/fork/threadAsks.logic";
 import { useAskPanel } from "~/fork/useAskPanel";
 import { planAdvanceToNextThread } from "~/advanceToNextThread";
-import { composerProjectMentionText } from "~/fork/composerProjectMentions";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
@@ -550,11 +549,6 @@ export interface ChatComposerProps {
   activeThreadId: ThreadId | null;
   activeThread: Thread | undefined;
   activeThreadRuns: ReadonlyArray<OrchestrationV2Run>;
-  /**
-   * Fork: the composer answers an Inbox ask. It adds `Board <id>:` itself, so a predicted prompt
-   * would repeat it, and Escape goes back to the Inbox instead of stopping the turn.
-   */
-  forkInboxAsk?: boolean;
   readPromptHistory: () => ComposerPromptHistory;
   forceExpandedOnMobile: boolean;
   projectSelectionRequired: boolean;
@@ -657,8 +651,6 @@ export interface ChatComposerProps {
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
   onSteerNextQueuedMessage: () => boolean;
-  /** Fork: in an Inbox ask, the send pinned to the ask as shown now, for a send after dictation. */
-  pinForkInboxSend?: () => ChatComposerProps["onSend"] | null;
   /** Queued messages, or background work the thread waits on. */
   threadOwesWork: () => boolean;
   captureDetachedSend?: () => (
@@ -795,7 +787,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId,
     activeThread,
     activeThreadRuns,
-    forkInboxAsk = false,
     readPromptHistory,
     forceExpandedOnMobile,
     projectSelectionRequired,
@@ -847,7 +838,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onCompactContext,
     onSend,
     onSteerNextQueuedMessage,
-    pinForkInboxSend,
     forkAsksRef,
     threadOwesWork,
     captureDetachedSend,
@@ -1665,14 +1655,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeComposerMenuItemRef.current = activeComposerMenuItem;
   });
 
-  // Fork: an Inbox ask's send is its queued Board answer, never an approval's feedback or decline.
-  const isComposerApprovalState = activePendingApproval !== null && !forkInboxAsk;
+  const isComposerApprovalState = activePendingApproval !== null;
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
   // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
-  const followUpBehavior =
-    !forkInboxAsk && pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId))
-      ? "steer"
-      : settings.followUpBehavior;
+  const followUpBehavior = pendingApprovals.some(
+    (approval) => !heldRequestIds.has(approval.requestId),
+  )
+    ? "steer"
+    : settings.followUpBehavior;
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
@@ -2970,34 +2960,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
-    if (item.type === "fork-board-item") {
-      if (trigger.kind !== "skill") return;
-      const replacement = `${item.linkText} `;
-      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
-        snapshot.value,
-        trigger.rangeEnd,
-        replacement,
-      );
-      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
-        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
-      });
-      if (applied) setComposerHighlightedItemId(null);
-      return;
-    }
-    if (item.type === "fork-project") {
-      if (trigger.kind !== "path") return;
-      const replacement = composerProjectMentionText(item);
-      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
-        snapshot.value,
-        trigger.rangeEnd,
-        replacement,
-      );
-      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
-        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
-      });
-      if (applied) setComposerHighlightedItemId(null);
-      return;
-    }
     if (item.type === "environment") {
       if (trigger.kind !== "path") return;
       const record = environmentContextRecord(item.environmentId, item.label);
@@ -3072,10 +3034,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (
       dispatchMode?: ComposerDispatchMode,
       submissionIntent?: ComposerSubmissionIntent,
-      options?: {
-        readonly afterDictation?: boolean;
-        readonly send?: ChatComposerProps["onSend"];
-      },
+      options?: { readonly afterDictation?: boolean },
     ) => void
   >(() => {});
   const turnActive = phase === "running" || phase === "connecting";
@@ -3122,7 +3081,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly afterDictation?: boolean;
       readonly fromShortcut?: boolean;
       readonly ctrlEnter?: boolean;
-      readonly send?: ChatComposerProps["onSend"];
       readonly sendsQueuedMessage?: boolean;
       readonly staysInThread?: boolean;
       /** Fork: from the button that says what it sends, or one of its own keys. */
@@ -3174,16 +3132,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const capturedSendContext =
         capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
       const capturedSubmissionTarget = submissionTarget;
-      const pinnedSend = pinForkInboxSend?.() ?? null;
       submitAfterDictation((transcribedText) => {
         if (composerAttachmentCancelGeneration(queuedOwnerKey) !== cancelGeneration) return;
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {
-          submitComposerRef.current(dispatchMode, sendIntent, {
-            afterDictation: true,
-            ...(pinnedSend === null ? {} : { send: pinnedSend }),
-          });
+          submitComposerRef.current(dispatchMode, sendIntent, { afterDictation: true });
           return;
         }
         if (!capturedDetachedSend || !capturedSendContext) return;
@@ -3303,7 +3257,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event,
       onSend: (sendEvent) => {
         providerInputRejectedRef.current = false;
-        (options?.send ?? onSend)(
+        onSend(
           sendEvent,
           dispatchMode ??
             resolveComposerDispatchMode({
@@ -3480,7 +3434,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
-    !forkInboxAsk &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -5202,12 +5155,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             composerRequiresModifier: composerRequiresModifier(settings.sendShortcut, prompt),
           },
         });
-  const stopShortcutLabel =
-    backgroundThread || forkInboxAsk
-      ? null
-      : shortcutLabelForCommand(keybindings, "thread.stop", {
-          context: { composerEmpty: true, turnRunning: true },
-        });
+  const stopShortcutLabel = backgroundThread
+    ? null
+    : shortcutLabelForCommand(keybindings, "thread.stop", {
+        context: { composerEmpty: true, turnRunning: true },
+      });
   const composerForm = (
     <form
       ref={composerFormRef}

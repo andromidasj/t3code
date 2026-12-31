@@ -207,7 +207,7 @@ interface FilePreviewPanelProps {
   /** Shown over the chat to read one file: Markdown opens rendered and the explorer closed. */
   dialog?: boolean;
   composerDraftTarget: ScopedThreadRef | DraftId;
-  // Fork: an Inbox ask's file tab quotes into the ask's reply, or nowhere (null) without one.
+  // Fork: null for a file beside no composer, such as an artifact's, which quotes nowhere.
   onQuote?: ((filePath: string, selection: ReadOnlySourceQuoteSelection) => void) | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;

@@ -92,7 +92,6 @@ import {
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
-import { BoardMessageText } from "~/fork/BoardMessageText";
 import { withoutScheduledDeliveryDirective } from "~/fork/scheduledDelivery";
 import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import { markdownProseDirection, textDirection } from "~/textDirection";
@@ -117,7 +116,6 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { AssistantCitationSource } from "./AssistantCitationSource";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -963,16 +961,6 @@ function UserTimelineRow({
     );
   };
 
-  const messageBody = (
-    <CollapsibleUserMessageBody
-      text={body.text}
-      quotes={body.quotes}
-      renderContextReference={renderContextReference}
-      skills={ctx.skills}
-      markdownCwd={ctx.markdownCwd}
-      collapsible={!folded}
-    />
-  );
   const mediaBlock =
     regularImages.length > 0 || userVideos.length > 0 ? (
       <div
@@ -1374,20 +1362,14 @@ function UserTimelineRow({
               ) : null}
               {fileCardsOnly || audioOnly ? null : (
                 <div onCopyCapture={onBodyCopyCapture}>
-                  {/* Fork: wrapped only while revealed, so user text never offers the quote toolbar. */}
-                  {ctx.citationRequest?.citation.messageId === row.message.id ? (
-                    <AssistantCitationSource
-                      messageId={row.message.id}
-                      {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-                      itemKey={row.id}
-                      request={ctx.citationRequest}
-                      listRef={ctx.listRef}
-                    >
-                      {messageBody}
-                    </AssistantCitationSource>
-                  ) : (
-                    messageBody
-                  )}
+                  <CollapsibleUserMessageBody
+                    text={body.text}
+                    quotes={body.quotes}
+                    renderContextReference={renderContextReference}
+                    skills={ctx.skills}
+                    markdownCwd={ctx.markdownCwd}
+                    collapsible={!folded}
+                  />
                 </div>
               )}
             </div>
@@ -1512,7 +1494,6 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   markdownCwd: string | undefined;
   collapsible?: boolean;
 }) {
-  const ctx = use(TimelineRowCtx);
   const [expanded, setExpanded] = useState(false);
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
@@ -1548,21 +1529,12 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             ref={contentRef}
             className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
           >
-            {/* Fork: a Board answer names its ask in place of its `Board <id>:`. */}
-            <BoardMessageText
-              text={props.text}
-              environmentId={ctx.activeThreadEnvironmentId}
-              threadRef={ctx.threadRef}
-            >
-              {(text) => (
-                <UserMessageBody
-                  text={withoutAnswerMarkers(text)}
-                  renderContextReference={props.renderContextReference}
-                  skills={props.skills}
-                  markdownCwd={props.markdownCwd}
-                />
-              )}
-            </BoardMessageText>
+            <UserMessageBody
+              text={withoutAnswerMarkers(props.text)}
+              renderContextReference={props.renderContextReference}
+              skills={props.skills}
+              markdownCwd={props.markdownCwd}
+            />
             {props.quotes.map(({ record, start }) => (
               <div key={start} className="min-w-0">
                 {props.renderContextReference(record)}
@@ -1632,7 +1604,6 @@ const UserMessageBody = memo(function UserMessageBody(props: {
       extensions={USER_MESSAGE_MARKDOWN}
       renderContextReference={secrets.length ? renderReference : props.renderContextReference}
       headingLevelOffset={MESSAGE_HEADING_LEVEL}
-      boardItemCards={false}
     />
   );
 });

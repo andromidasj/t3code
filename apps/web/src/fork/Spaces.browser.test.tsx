@@ -64,7 +64,7 @@ function project(id: string, title: string): Project {
 
 const chief = project("chief", "Chief");
 const penny = project("penny", "Penny");
-const eagle = project("eagle", "Eagle Eye");
+const harbour = project("harbour", "Harbour");
 const repo = project("repo", "Review Repo");
 const projectKey = (entry: Project) => `${bots}:${entry.workspaceRoot}`;
 
@@ -105,10 +105,10 @@ function shell(
 
 const chiefBrief = shell("Chief brief", chief);
 const pennyClose = shell("Penny close", penny);
-const eagleMain = shell("Eagle main", eagle);
-const eagleLane = shell("Eagle lane in repo", repo, { delegatedFrom: "Eagle main" });
+const harbourMain = shell("Harbour main", harbour);
+const harbourLane = shell("Harbour lane in repo", repo, { delegatedFrom: "Harbour main" });
 const repoAsk = shell("Repo asks", repo, { approval: true });
-const threads = [chiefBrief, pennyClose, eagleMain, eagleLane, repoAsk];
+const threads = [chiefBrief, pennyClose, harbourMain, harbourLane, repoAsk];
 const threadKey = (entry: { readonly id: ThreadId }) => `${bots}:${entry.id}`;
 
 function space(id: string, name: string, projectKeys: string[], extra: Partial<SidebarSpace> = {}) {
@@ -123,7 +123,7 @@ function space(id: string, name: string, projectKeys: string[], extra: Partial<S
 }
 
 const HOME = space("home", "Home", [], { icon: "home", tint: "indigo" });
-const EYE = space("eye", "Eagle Eye", [projectKey(eagle)], { icon: "eye" });
+const EYE = space("eye", "Harbour", [projectKey(harbour)], { icon: "eye" });
 const WORK = space("work", "Work", [projectKey(repo)], { icon: "briefcase", tint: "emerald" });
 
 async function setup(
@@ -138,20 +138,16 @@ async function setup(
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   updateForkSettings({
-    spacesEnabled: true,
-    boardEnabled: false,
-    sidebarHierarchyEnabled: true,
     spaces: spaces.spaces,
     defaultSpaceId: spaces.spaces[0]?.id ?? null,
     activeSpaceId: spaces.activeSpaceId ?? spaces.spaces[0]?.id ?? null,
-    sidebarFilterPresets: [{ id: "view", name: "Saved view", projectKeys: [projectKey(chief)] }],
   });
-  stack.defer(() => updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false }));
+  stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
   // A toast raised while no provider was mounted waits for the next one, in a later test.
   stack.defer(() => toastManager.close());
   localStorage.removeItem("t3code:fork:space-last-threads");
   stack.defer(() => localStorage.removeItem("t3code:fork:space-last-threads"));
-  vi.mocked(useProjects).mockReturnValue([chief, penny, eagle, repo]);
+  vi.mocked(useProjects).mockReturnValue([chief, penny, harbour, repo]);
   vi.mocked(useQuietThreadShells).mockReturnValue(threads);
   const handleNewThread = vi.fn();
   vi.mocked(useHandleNewThread).mockReturnValue({
@@ -287,19 +283,19 @@ describe("Spaces sidebar", () => {
     await swipe(row(chiefBrief)!, -170, { speed: 4000 });
     await again;
     stored.push(readForkSettings().activeSpaceId);
-    // Busy enough that the pager is still held at Eagle Eye for part of the swipe.
+    // Busy enough that the pager is still held at Harbour for part of the swipe.
     await cdp().send("Emulation.setCPUThrottlingRate", { rate: 4 });
     stack.defer(() => void cdp().send("Emulation.setCPUThrottlingRate", { rate: 1 }));
     await swipe(pager, -330, { speed: 1500 });
     trackpad.end();
     await settledOn("work");
-    // Eagle Eye was only passed through.
+    // Harbour was only passed through.
     expect(stored).toEqual(["home"]);
     expect(shownSpace()).toContain("Work");
   });
 
-  /** A second swipe the pager never followed: it still rests at Eagle Eye when this resolves. */
-  async function heldAtEagleEye(trackpad: ReturnType<typeof stubTrackpad>) {
+  /** A second swipe the pager never followed: it still rests at Harbour when this resolves. */
+  async function heldAtHarbourEye(trackpad: ReturnType<typeof stubTrackpad>) {
     const pager = pagerElement();
     const again = trackpad.nextScrollOnce(pager, (at) => at >= 0.5);
     await swipe(row(chiefBrief)!, -170, { speed: 4000 });
@@ -319,7 +315,7 @@ describe("Spaces sidebar", () => {
     const trackpad = stubTrackpad(stack);
     await using _screen = await renderSidebar();
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
-    const pager = await heldAtEagleEye(trackpad);
+    const pager = await heldAtHarbourEye(trackpad);
 
     trackpad.end();
     pager.scrollTo({ left: pager.scrollLeft, behavior: "instant" });
@@ -334,7 +330,7 @@ describe("Spaces sidebar", () => {
     const trackpad = stubTrackpad(stack);
     await using _screen = await renderSidebar();
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
-    const pager = await heldAtEagleEye(trackpad);
+    const pager = await heldAtHarbourEye(trackpad);
 
     stack.use(fakeTimers());
     // After the pager's own listener, and before React renders what it asked for.
@@ -363,8 +359,8 @@ describe("Spaces sidebar", () => {
     stack.defer(() => back.mockRestore());
     await using _history = await render(<ForkHistorySwipeNavigation />);
     await using _screen = await renderSidebar();
-    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
-    await userEvent.type(page.getByRole("combobox", { name: "Search threads" }), "Eagle");
+    await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
+    await userEvent.type(page.getByRole("combobox", { name: "Search threads" }), "Harbour");
     await vi.waitFor(() =>
       expect(document.querySelector("#sidebar-thread-search-results")).not.toBeNull(),
     );
@@ -377,7 +373,7 @@ describe("Spaces sidebar", () => {
     expect(back).not.toHaveBeenCalled();
   });
 
-  it("replaces the project menu and saved views with the Space and the dots", async () => {
+  it("replaces the project menu with the Space and the dots", async () => {
     using stack = new DisposableStack();
     await setup(stack);
     await using _screen = await renderSidebar();
@@ -385,13 +381,10 @@ describe("Spaces sidebar", () => {
     await expect.element(page.getByText("Chief brief")).toBeInTheDocument();
     expect(shownSpace()).toContain("Home");
     expect(text()).toContain("Penny close");
-    // Other Spaces' projects stay out, including Eagle's lane in Work's repo.
-    expect(text()).not.toContain("Eagle main");
-    expect(text()).not.toContain("Eagle lane in repo");
+    // Other Spaces' projects stay out, including Harbour's lane in Work's repo.
+    expect(text()).not.toContain("Harbour main");
+    expect(text()).not.toContain("Harbour lane in repo");
     expect(page.getByRole("button", { name: "Projects" }).query()).toBeNull();
-    expect(page.getByRole("button", { name: "Saved view" }).query()).toBeNull();
-    // They replace saved views, so no filter bar takes height under the header.
-    expect(document.querySelector('[data-testid="sidebar-filter-bar"]')).toBeNull();
 
     // The dots sit right above Settings, Home's filled, Work's flagged as waiting, each a button
     // named for its Space.
@@ -411,7 +404,7 @@ describe("Spaces sidebar", () => {
     expect(dot("eye").dataset.dot).toBeUndefined();
     await expect
       .element(
-        page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: "Eagle Eye" }),
+        page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: "Harbour" }),
       )
       .toBeVisible();
     // No search down there.
@@ -465,7 +458,7 @@ describe("Spaces sidebar", () => {
     trackpad.end();
     // Its chat only opens once the page has rested, so by then no further turn is due.
     await settledOn("eye");
-    expect(shownSpace()).toContain("Eagle Eye");
+    expect(shownSpace()).toContain("Harbour");
   });
 
   it("moves one Space for a swipe that follows a drag let go before the middle", async () => {
@@ -483,7 +476,7 @@ describe("Spaces sidebar", () => {
     await swipe(pager, -500, { speed: 3000 });
     trackpad.end();
     await settledOn("eye");
-    expect(shownSpace()).toContain("Eagle Eye");
+    expect(shownSpace()).toContain("Harbour");
   });
 
   it("opens the chat of the Space a swipe reached while the list scrolls up and down", async () => {
@@ -518,10 +511,10 @@ describe("Spaces sidebar", () => {
 
     // The open thread's Space keeps showing after a switch away: no snapping back.
     await userEvent.click(dot("eye"));
-    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
-    await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
+    await expect.element(page.getByText("Harbour main")).toBeInTheDocument();
     // A delegated lane follows its bot into the bot's Space.
-    await expect.element(page.getByText("Eagle lane in repo")).toBeInTheDocument();
+    await expect.element(page.getByText("Harbour lane in repo")).toBeInTheDocument();
     await vi.waitFor(() => expect(row(chiefBrief)).toBeNull());
     expect(readForkSettings().activeSpaceId).toBe("eye");
 
@@ -532,16 +525,16 @@ describe("Spaces sidebar", () => {
     // One swipe moves one Space, however hard; the next one goes on from there.
     await swipe(row(repoAsk)!, 700, { speed: 6000 });
     await settledOn("eye");
-    expect(shownSpace()).toContain("Eagle Eye");
-    expect(row(eagleMain)).not.toBeNull();
+    expect(shownSpace()).toContain("Harbour");
+    expect(row(harbourMain)).not.toBeNull();
     // Too short to switch: it comes back, and nothing was opened or stored.
     const moved = farthest();
-    await swipe(row(eagleMain)!, 60, { speed: 200 });
+    await swipe(row(harbourMain)!, 60, { speed: 200 });
     await settledOn("eye");
     expect(moved()).toBeGreaterThan(20);
-    expect(row(eagleMain)).not.toBeNull();
+    expect(row(harbourMain)).not.toBeNull();
     // Past the first Space there is nowhere to go.
-    await swipe(row(eagleMain)!, 700, { speed: 6000 });
+    await swipe(row(harbourMain)!, 700, { speed: 6000 });
     await settledOn("home");
     await swipe(row(chiefBrief)!, 700, { speed: 6000 });
     await settledOn("home");
@@ -574,14 +567,14 @@ describe("Spaces sidebar", () => {
       >;
     await vi.waitFor(() => expect(lastThreads()).toEqual({ home: threadKey(chiefBrief) }));
 
-    // Eagle Eye has no thread to return to yet: the chat stays and the sidebar stays on Eagle Eye.
+    // Harbour has no thread to return to yet: the chat stays and the sidebar stays on Harbour.
     await userEvent.click(dot("eye"));
-    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
     expect(navigate).not.toHaveBeenCalled();
-    await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
+    await expect.element(page.getByText("Harbour main")).toBeInTheDocument();
 
-    // Opening a thread there makes it Eagle Eye's.
-    openRoute(eagleMain);
+    // Opening a thread there makes it Harbour's.
+    openRoute(harbourMain);
     await screen.rerender(
       <div style={{ width: 268, height: 820, display: "flex" }}>
         <SidebarProvider style={{ height: 820, minHeight: 820 }}>
@@ -590,7 +583,7 @@ describe("Spaces sidebar", () => {
       </div>,
     );
     await vi.waitFor(() =>
-      expect(lastThreads()).toEqual({ home: threadKey(chiefBrief), eye: threadKey(eagleMain) }),
+      expect(lastThreads()).toEqual({ home: threadKey(chiefBrief), eye: threadKey(harbourMain) }),
     );
 
     // Switching back stays on Home even before the async route navigation commits.
@@ -613,7 +606,7 @@ describe("Spaces sidebar", () => {
     );
     expect(readForkSettings().activeSpaceId).toBe("home");
 
-    // Work was never visited: no jump, and no snapping back to Home's or Eagle Eye's chat.
+    // Work was never visited: no jump, and no snapping back to Home's or Harbour's chat.
     navigate.mockClear();
     await userEvent.keyboard("{Control>}3{/Control}");
     await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
@@ -634,7 +627,7 @@ describe("Spaces sidebar", () => {
     using stack = new DisposableStack();
     await setup(stack, { spaces: [HOME, EYE, WORK], activeSpaceId: "eye" });
     await using _screen = await renderSidebar();
-    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
     const flash = () => page.getByTestId("space-dots-name");
     // Not on the first show.
     expect(flash().query()).toBeNull();
@@ -686,8 +679,8 @@ describe("Spaces sidebar", () => {
       JSON.stringify({ ...readForkSettings(), activeSpaceId: "eye" }),
     );
     // A save here before the event arrives keeps the other window's change.
-    updateForkSettings({ boardUrl: "https://board.test/" });
-    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    updateForkSettings({ usageDither: false });
+    await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
 
     localStorage.setItem(
       FORK_SETTINGS_STORAGE_KEY,
@@ -695,16 +688,16 @@ describe("Spaces sidebar", () => {
     );
     window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
     await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
-    expect(readForkSettings().boardUrl).toBe("https://board.test/");
+    expect(readForkSettings().usageDither).toBe(false);
   });
 
   it("starts a new thread in the Space's only project", async () => {
     using stack = new DisposableStack();
     const { handleNewThread } = await setup(stack, { spaces: [HOME, EYE], activeSpaceId: "eye" });
     await using _screen = await renderSidebar();
-    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
     await userEvent.click(page.getByRole("button", { name: "New thread" }));
-    expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(bots, eagle.id));
+    expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(bots, harbour.id));
   });
 
   it("edits the Space: name, tint, projects, default and delete", async () => {
@@ -726,14 +719,14 @@ describe("Spaces sidebar", () => {
 
     // Home is the default, so its projects only leave from another Space.
     await expect.element(editor.getByRole("checkbox", { name: "Chief in Bots" })).toBeDisabled();
-    await userEvent.click(editor.getByRole("button", { name: /Move Eagle Eye from Eagle Eye/ }));
-    await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
-    expect(readForkSettings().spaces[0]!.projectKeys).toEqual([projectKey(eagle)]);
+    await userEvent.click(editor.getByRole("button", { name: /Move Harbour from Harbour/ }));
+    await expect.element(page.getByText("Harbour main")).toBeInTheDocument();
+    expect(readForkSettings().spaces[0]!.projectKeys).toEqual([projectKey(harbour)]);
 
     // Deleting a Space returns its projects to the default.
     await userEvent.keyboard("{Escape}");
     await userEvent.click(dot("eye"));
-    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
     await userEvent.click(page.getByTestId("space-editor-trigger"));
     await expect.element(page.getByTestId("space-editor")).toBeVisible();
     await expect
@@ -759,15 +752,15 @@ describe("Spaces sidebar", () => {
     stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
     vi.mocked(useThreadRouteTarget).mockReturnValue({
       kind: "server",
-      threadRef: scopeThreadRef(bots, eagleMain.id),
+      threadRef: scopeThreadRef(bots, harbourMain.id),
     });
     const LAST_THREADS = "t3code:fork:space-last-threads";
     const lastThreads = () => JSON.parse(localStorage.getItem(LAST_THREADS)!) as unknown;
-    const remembered = { eye: threadKey(eagleMain), home: threadKey(chiefBrief) };
+    const remembered = { eye: threadKey(harbourMain), home: threadKey(chiefBrief) };
     localStorage.setItem(LAST_THREADS, JSON.stringify(remembered));
     await using _toasts = await render(<ToastProvider>{null}</ToastProvider>);
     await using _screen = await renderSidebar();
-    await vi.waitFor(() => expect(row(eagleMain)).not.toBeNull());
+    await vi.waitFor(() => expect(row(harbourMain)).not.toBeNull());
     const before = readForkSettings();
 
     const deleteShown = async () => {
@@ -776,20 +769,20 @@ describe("Spaces sidebar", () => {
       await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
       expect(readForkSettings().defaultSpaceId).toBe("home");
       // The open chat stays, so Home remembers it now.
-      await vi.waitFor(() => expect(lastThreads()).toEqual({ home: threadKey(eagleMain) }));
-      await expect.element(page.getByText("Deleted the Eagle Eye Space")).toBeInTheDocument();
+      await vi.waitFor(() => expect(lastThreads()).toEqual({ home: threadKey(harbourMain) }));
+      await expect.element(page.getByText("Deleted the Harbour Space")).toBeInTheDocument();
     };
     const undo = async () => {
       // Clicked directly: the toast is still sliding in.
       (page.getByRole("button", { name: "Undo" }).element() as HTMLElement).click();
-      await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+      await vi.waitFor(() => expect(shownSpace()).toContain("Harbour"));
       expect(readForkSettings()).toEqual(before);
     };
 
     await deleteShown();
     await undo();
     expect(lastThreads()).toEqual(remembered);
-    await vi.waitFor(() => expect(text()).not.toContain("Deleted the Eagle Eye Space"));
+    await vi.waitFor(() => expect(text()).not.toContain("Deleted the Harbour Space"));
 
     // A thread opened in Home before Undo stays the one Home returns to.
     await deleteShown();
@@ -841,7 +834,7 @@ describe("Spaces sidebar", () => {
     await setup(stack, { spaces: [] });
     await using _screen = await renderSidebar();
     // A Mac with no Spaces saved shows one Home Space with every project, and no dots.
-    await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
+    await expect.element(page.getByText("Harbour main")).toBeInTheDocument();
     expect(shownSpace()).toContain("Home");
     expect(document.querySelector('[data-testid="space-dots"]')).toBeNull();
 
@@ -857,7 +850,7 @@ describe("Spaces sidebar", () => {
     expect(saved.spaces.map((entry) => entry.name)).toEqual(["Home", "New Space"]);
     expect(saved.activeSpaceId).toBe(saved.spaces[1]!.id);
     // A new Space starts empty.
-    expect(text()).not.toContain("Eagle main");
+    expect(text()).not.toContain("Harbour main");
 
     // ••• adds a third; deleting back to one hides the dots again.
     await userEvent.keyboard("{Escape}");
@@ -879,19 +872,33 @@ describe("Spaces sidebar", () => {
     expect(shownSpace()).toContain("New Space");
   });
 
-  it("offers Undo for a saved view deleted in Settings, where Spaces leave the only button", async () => {
+  it("lists every Space's threads whatever an older build saved of its Board and Inbox", async () => {
     using stack = new DisposableStack();
     await setup(stack);
-    const before = readForkSettings().sidebarFilterPresets;
-    await using _toasts = await render(<ToastProvider>{null}</ToastProvider>);
-    await using screen = await render(<ForkSettingsSection />, { router: false });
-    const remove = screen.getByRole("button", { name: "Delete view Saved view" });
-    await userEvent.click(remove);
-    await expect.element(remove).not.toBeInTheDocument();
-    await expect.element(page.getByText("Deleted the Saved view view")).toBeInTheDocument();
-    (page.getByRole("button", { name: "Undo" }).element() as HTMLElement).click();
-    await expect.element(remove).toBeInTheDocument();
-    expect(readForkSettings().sidebarFilterPresets).toEqual(before);
+    const saved = JSON.parse(localStorage.getItem(FORK_SETTINGS_STORAGE_KEY)!) as {
+      spaces: Array<{ id: string; threadsInbox?: boolean }>;
+    };
+    const spaces = saved.spaces.map(({ threadsInbox: _, ...entry }) =>
+      entry.id === "home" ? { ...entry, threadsInbox: false } : entry,
+    );
+    const older = {
+      ...saved,
+      spaces,
+      spacesEnabled: false,
+      boardEnabled: true,
+      inboxLayout: "full",
+    };
+    localStorage.setItem(FORK_SETTINGS_STORAGE_KEY, JSON.stringify(older));
+    window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
+    await using _screen = await renderSidebar();
+    for (const [id, thread] of [
+      ["home", chiefBrief],
+      ["eye", harbourMain],
+      ["work", repoAsk],
+    ] as const) {
+      dot(id).click();
+      await vi.waitFor(() => expect(row(thread)).not.toBeNull());
+    }
   });
 
   it("adds a Space from Settings, Labs, Customizations", async () => {

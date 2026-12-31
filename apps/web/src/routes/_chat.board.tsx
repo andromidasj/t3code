@@ -1,9 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { BoardPage } from "../fork/BoardPage";
-import { boardSearchFromUrl } from "../fork/board.logic";
-
+// Fork: the page is gone, but an open window or its history can still name it.
 export const Route = createFileRoute("/_chat/board")({
-  validateSearch: boardSearchFromUrl,
-  component: BoardPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/", replace: true });
+  },
 });

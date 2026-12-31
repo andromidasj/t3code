@@ -8,17 +8,16 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/
 import { cn } from "~/lib/utils";
 
 import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
-import { useSpacePeeked } from "./activeSpace";
 import { SidebarArtifactsRow } from "./SidebarArtifactsRow";
+import { useShownSpace, useSpacePeeked } from "./shownSpace";
 import type { SidebarSpace } from "./spaces.logic";
-import { useThreadsInboxSpace } from "./threadsInboxMode";
 import { useWorkflowWaits } from "./useSpaceWorkflows";
 
-/** The places above the threads where they are the inbox: Workflows and Artifacts. */
+/** The places above the threads: Workflows and Artifacts. */
 export function ThreadsInboxNav(props: { readonly hidden: boolean }) {
   const gt = useGT();
-  const space = useThreadsInboxSpace();
-  if (space === null || props.hidden) return null;
+  const space = useShownSpace();
+  if (props.hidden) return null;
   return (
     <nav data-fork-space-slide aria-label={gt`Places`} className="pt-1 pb-2 not-pointer-fine:pt-4">
       <ForkSidebarMenu>

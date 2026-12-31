@@ -40,8 +40,6 @@ import {
   loadPullRequestDetailPanel,
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
-// Fork: a file an Inbox ask opened beside it, read on its desk's machine.
-import { OwnedFileTab } from "~/fork/OwnedFileTab";
 
 const PreviewPanel = lazyPanel(async () => ({
   default: (await import("../preview/PreviewPanel")).PreviewPanel,
@@ -52,9 +50,6 @@ const DevicePanel = lazyPanel(async () => ({
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
-const BoardRightPanelTab = lazyPanel(async () => ({
-  default: (await import("~/fork/BoardRightPanelTab")).BoardRightPanelTab,
-}));
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -104,8 +99,7 @@ interface RightPanelSurfaceContentProps {
     image: ComposerImageAttachment | null,
   ) => void;
   readonly onCloseSurface: (surface: RightPanelSurface) => void;
-  /** Fork: null where the panel has no terminals (an Inbox ask's, InboxSplitPanel). */
-  readonly terminal: RightPanelTerminalProps | null;
+  readonly terminal: RightPanelTerminalProps;
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
@@ -120,10 +114,6 @@ type FilePanelSurface = Extract<RightPanelSurface, { kind: "files" | "file" }>;
 
 const isAttachmentSurface = (surface: FilePanelSurface): boolean =>
   surface.kind === "file" && surface.attachment !== undefined;
-
-/** Fork: `SelectedSurface` shows these from their desk's machine, not from this workspace. */
-const isInboxFileSurface = (surface: RightPanelSurface): boolean =>
-  surface.kind === "file" && surface.owner !== undefined;
 
 /**
  * The selected tab's content, and behind it the file panels of recently selected Office
@@ -145,12 +135,9 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
   if (kept.scope !== scope || kept.ids !== keptIds) setKept({ scope, ids: keptIds });
   const keptSurfaces = keptIds.flatMap((id) => {
     const open = props.surfaces.find((candidate) => candidate.id === id);
-    return open && isOfficeDocumentSurface(open) && !isInboxFileSurface(open) ? [open] : [];
+    return open && isOfficeDocumentSurface(open) ? [open] : [];
   });
-  const activeFile =
-    (surface?.kind === "files" || surface?.kind === "file") && !isInboxFileSurface(surface)
-      ? surface
-      : null;
+  const activeFile = surface?.kind === "files" || surface?.kind === "file" ? surface : null;
   const keptWorkspace = keptSurfaces.filter((candidate) => !isAttachmentSurface(candidate));
   // Workspace file tabs share one panel, which shows the selected one or else the last document.
   const workspaceSurface =
@@ -280,7 +267,6 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         </Suspense>
       );
     case "terminal":
-      if (props.terminal === null) return null;
       return (
         <PersistentThreadTerminalPanel
           {...props.terminal}
@@ -423,12 +409,6 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
-    case "board":
-      return (
-        <Suspense fallback={null}>
-          <BoardRightPanelTab threadRef={threadRef} surface={surface} />
-        </Suspense>
-      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (
@@ -475,15 +455,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         </Suspense>
       );
     case "files":
-      return null;
     case "file":
-      return surface.owner === undefined ? null : (
-        <OwnedFileTab
-          hostRef={threadRef}
-          surface={surface}
-          keybindings={props.keybindings}
-          composerDraftTarget={props.composerDraftTarget}
-        />
-      );
+      return null;
   }
 }

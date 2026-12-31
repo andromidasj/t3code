@@ -1,26 +1,13 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
-import type { ThreadPlacementOverrides } from "./forkSettings";
-import { threadRequest } from "./threadRequest.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import { mergeWork, waitsForItsWork, type OutsideWork } from "./outsideWork.logic";
-import {
-  isHumanThread,
-  isInboxLane,
-  isThreadRunning,
-  isWaitingOnUser,
-  sidebarThreadKey,
-  threadNeedsMe,
-  threadsInboxPlacements,
-} from "./sidebarHierarchy";
-import { hasSpentMark } from "./spentUserActions";
+import { isInboxLane, isThreadRunning, sidebarThreadKey } from "./sidebarHierarchy";
 import {
   indexLineageThreads,
   isForkListedLineage,
@@ -57,16 +44,6 @@ export interface SpaceProjectIndex<G extends SpacesGroup> {
   readonly spaceByRefKey: ReadonlyMap<string, string>;
 }
 
-/** `environmentId:projectId` of every open project in the Space, as boardForSpace matches them. */
-export function spaceProjectKeys(
-  projects: Pick<SpaceProjectIndex<SpacesGroup>, "spaceByRefKey">,
-  spaceId: string,
-): ReadonlySet<string> {
-  const keys = new Set<string>();
-  for (const [key, owner] of projects.spaceByRefKey) if (owner === spaceId) keys.add(key);
-  return keys;
-}
-
 function indexSpaceProjects<G extends SpacesGroup>(
   resolved: ResolvedSpaces,
   groups: ReadonlyArray<G>,
@@ -100,29 +77,9 @@ function threadSpaceIds<T extends SpacesThread>(
   return ids;
 }
 
-/**
- * The Space a thread's pending request belongs to: its root thread's project's, which a lane's
- * own project doesn't change. None while its root is a launched lane whose launcher is being looked
- * up (`unresolved`), which would put it in the lane's own project's Space meanwhile.
- */
-function requestSpaceId<T extends SpacesThread>(
-  thread: T,
-  lineage: LineageIndex<T>,
-  spaceByRefKey: ReadonlyMap<string, string>,
-  launchers: LauncherEdges | undefined,
-  unresolved: ReadonlySet<string> | undefined,
-): string | undefined {
-  const root = lineageRootThread(thread, lineage, launchers);
-  if (unresolved?.has(sidebarThreadKey(root))) {
-    return undefined;
-  }
-  return spaceByRefKey.get(lineageProjectKey(root));
-}
-
 export interface SpaceStats {
   readonly projectCount: number;
   readonly needsCount: number;
-  readonly unreadCount: number;
 }
 
 export interface SpacesView<G extends SpacesGroup> {
@@ -137,8 +94,8 @@ export interface SpacesView<G extends SpacesGroup> {
   readonly stats: ReadonlyMap<string, SpaceStats>;
   /** The Spaces each loaded thread lists in. */
   readonly spaceIdsByThreadKey: ReadonlyMap<string, ReadonlyArray<string>>;
-  /** What needs the user in the shown Space, when its threads are its inbox; else null. */
-  readonly inbox: SpaceThreadsInbox | null;
+  /** What needs the user in the shown Space. */
+  readonly inbox: SpaceThreadsInbox;
 }
 
 export interface SpaceThreadsInbox {
@@ -230,18 +187,13 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly routeDraftProject: Pick<ScopedProjectRef, "environmentId" | "projectId"> | null;
   readonly now: string;
   readonly localLastVisitedAt: Readonly<Record<string, string>>;
-  readonly placementOverrides?: ThreadPlacementOverrides;
-  /** Inbox mode, where a bot's finished or failed lane is Running's, not the user's. */
-  readonly inboxMode?: boolean;
-  /** Same-environment launched lanes' launchers, as the sidebar nests them. */
+  /** Same-environment launched lanes' launchers, whose Spaces list them and what they ask. */
   readonly launcherEdges?: LauncherEdges;
-  /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
-  readonly requestLaunchers?: LauncherEdges;
-  /** Every launched thread's launcher, to tell whose work goes on; else `requestLaunchers`. */
+  /** Every launched thread's launcher, to tell whose work goes on; else `launcherEdges`. */
   readonly workLaunchers?: LauncherEdges;
   /** Launched lanes whose launcher is being looked up, whose requests no Space lists meanwhile. */
   readonly unresolvedLanes?: ReadonlySet<string>;
-  /** The threads' open asks, for the Spaces whose threads are their inbox. */
+  /** The threads' open asks. */
   readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
   readonly readByUser?: ReadonlySet<string>;
   readonly outsideWork?: OutsideWorkSources;
@@ -249,25 +201,18 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const resolved = resolveSpaces(input.state);
   const projects = indexSpaceProjects(resolved, input.groups);
   const lineage = indexLineageThreads(input.threads);
-  const inboxSpaceIds = new Set(
-    resolved.spaces.filter((space) => space.threadsInbox === true).map((space) => space.id),
-  );
   const readByUser = input.readByUser ?? new Set<string>();
-  const placements = threadsInboxPlacements(input.placementOverrides);
-  const listPlacements = threadsInboxPlacements(input.placementOverrides, readByUser);
   const spaceIdsByThreadKey = new Map<string, ReadonlyArray<string>>();
   const shownByWork = new Set<string>();
   for (const [key, thread] of lineage) {
     const idsBy = (launchers: LauncherEdges | undefined) =>
       threadSpaceIds(thread, lineage, projects.spaceByRefKey, launchers);
     const own = idsBy(input.launcherEdges);
-    // A lane the user grouped, pinned or wrote in has no launcher to nest under. Where its own
-    // Space reads no asks, its launcher's is the one that can show them.
+    // A lane the user grouped, pinned or wrote in has no launcher here. When its own project is in
+    // no Space, the Space of the thread it works for is the one that can show its asks.
     const byWork =
-      inboxSpaceIds.size > 0 &&
-      (isInboxLane(thread, placements) || input.asks?.has(key) === true) &&
-      !own.some((id) => inboxSpaceIds.has(id))
-        ? idsBy(input.workLaunchers).filter((id) => inboxSpaceIds.has(id))
+      own.length === 0 && (isInboxLane(thread) || input.asks?.has(key) === true)
+        ? idsBy(input.workLaunchers)
         : [];
     spaceIdsByThreadKey.set(key, [...own, ...byWork]);
     if (byWork.length > 0) shownByWork.add(key);
@@ -291,106 +236,47 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
 
   const lastVisitedAt = (key: string, thread: T) =>
     resolveThreadLastVisitedAt(thread.lastVisitedAt, input.localLastVisitedAt[key]);
-  const isUnread = (thread: T) =>
-    hasUnseenCompletion({
-      ...thread,
-      lastVisitedAt: lastVisitedAt(sidebarThreadKey(thread), thread),
-    });
-  const inboxNeeds = new Map<string, ThreadNeed>();
-  const inboxLaneKeys = new Set<string>();
-  const inboxCounts = new Map<string, number>();
-  if (inboxSpaceIds.size > 0) {
-    const launchers = input.requestLaunchers ?? input.launcherEdges;
-    for (const [key, thread] of lineage) {
-      // Its parent's row and panel show what a side chat waits for.
-      if (thread.lineage.sideChat === true) continue;
-      const lane = !isForkListedLineage(thread) || isInboxLane(thread, listPlacements);
-      const need = threadNeed({
-        thread,
-        asks: input.asks?.get(key) ?? NO_ASKS,
-        lastVisitedAt: lastVisitedAt(key, thread),
-        lane,
-        readByUser: readByUser.has(key),
-        now: input.now,
-      });
-      const openLane = lane && key === input.routeThreadKey && isLiveThread(thread, input.now);
-      if (need === null && !openLane) continue;
-      if (need !== null) inboxNeeds.set(key, need);
-      const ofRoot = lane || need?.kind === "approval" || need?.kind === "input";
-      const root = ofRoot
-        ? requestSpaceId(thread, lineage, projects.spaceByRefKey, launchers, input.unresolvedLanes)
-        : undefined;
-      const resolving =
-        ofRoot &&
-        input.unresolvedLanes?.has(
-          sidebarThreadKey(lineageRootThread(thread, lineage, launchers)),
-        ) === true;
-      const shownByRoot =
-        root !== undefined && (need?.kind !== "ask" || inboxSpaceIds.has(root)) ? [root] : null;
-      const own = spaceIdsByThreadKey.get(key) ?? [];
-      // A root in no Space, or in one that doesn't read asks, can't show its bot's lane, so the
-      // lane's own Space does.
-      const spaceIds = !ofRoot
-        ? own
-        : resolving
-          ? []
-          : (shownByRoot ?? own.filter((id) => inboxSpaceIds.has(id)));
-      if ((lane || shownByWork.has(key)) && spaceIds.includes(shownSpace.id)) {
-        inboxLaneKeys.add(key);
-      }
-      if (need === null) continue;
-      for (const id of spaceIds) inboxCounts.set(id, (inboxCounts.get(id) ?? 0) + 1);
-    }
-  }
-  const inboxShown = shownSpace.threadsInbox === true;
-  const counts = new Map(resolved.spaces.map((space) => [space.id, { needs: 0, unread: 0 }]));
+  const needs = new Map<string, ThreadNeed>();
+  const laneKeys = new Set<string>();
+  const needsBySpace = new Map<string, number>();
   for (const [key, thread] of lineage) {
-    if (!isLiveThread(thread, input.now)) continue;
-    const inboxLane = input.inboxMode === true && isInboxLane(thread, input.placementOverrides);
-    // The sign-in a user wrote past ends only where threads are the inbox, whose count is above.
-    const spentMark = hasSpentMark(thread);
-    const needs = inboxLane
-      ? isWaitingOnUser(thread)
-      : threadNeedsMe(thread, input.placementOverrides, input.launcherEdges);
-    const unread =
-      !inboxLane &&
-      isHumanThread(thread, input.placementOverrides, input.launcherEdges) &&
-      isUnread(thread);
-    // A request waits in its root thread's Space only, as its Needs you lists it.
-    const requestSpace =
-      spentMark || (needs && threadRequest(thread) !== null)
-        ? requestSpaceId(
-            thread,
-            lineage,
-            projects.spaceByRefKey,
-            input.requestLaunchers ?? input.launcherEdges,
-            input.unresolvedLanes,
-          )
-        : null;
-    const spaceIds =
-      requestSpace === null
-        ? (spaceIdsByThreadKey.get(key) ?? [])
-        : requestSpace === undefined
-          ? []
-          : [requestSpace];
-    for (const spaceId of spaceIds) {
-      const count = counts.get(spaceId)!;
-      if (needs || spentMark) count.needs += 1;
-      if (unread) count.unread += 1;
+    // Its parent's row and panel show what a side chat waits for.
+    if (thread.lineage.sideChat === true) continue;
+    const lane = !isForkListedLineage(thread) || isInboxLane(thread, readByUser);
+    const need = threadNeed({
+      thread,
+      asks: input.asks?.get(key) ?? NO_ASKS,
+      lastVisitedAt: lastVisitedAt(key, thread),
+      lane,
+      readByUser: readByUser.has(key),
+      now: input.now,
+    });
+    const openLane = lane && key === input.routeThreadKey && isLiveThread(thread, input.now);
+    if (need === null && !openLane) continue;
+    if (need !== null) needs.set(key, need);
+    const ofRoot = lane || need?.kind === "approval" || need?.kind === "input";
+    const own = spaceIdsByThreadKey.get(key) ?? [];
+    let spaceIds = own;
+    if (ofRoot) {
+      const root = lineageRootThread(thread, lineage, input.launcherEdges);
+      const rootSpace = projects.spaceByRefKey.get(lineageProjectKey(root));
+      // A launched lane whose launcher is being looked up would show in its own project's Space
+      // meanwhile. A root in no Space can't show its bot's lane, so the lane's own Space does.
+      if (input.unresolvedLanes?.has(sidebarThreadKey(root)) === true) spaceIds = [];
+      else if (rootSpace !== undefined) spaceIds = [rootSpace];
     }
+    if ((lane || shownByWork.has(key)) && spaceIds.includes(shownSpace.id)) laneKeys.add(key);
+    if (need === null) continue;
+    for (const id of spaceIds) needsBySpace.set(id, (needsBySpace.get(id) ?? 0) + 1);
   }
   const stats = new Map<string, SpaceStats>(
-    resolved.spaces.map((space) => {
-      const count = counts.get(space.id)!;
-      return [
-        space.id,
-        {
-          projectCount: projects.groupsBySpace.get(space.id)?.length ?? 0,
-          needsCount: inboxSpaceIds.has(space.id) ? (inboxCounts.get(space.id) ?? 0) : count.needs,
-          unreadCount: count.unread,
-        },
-      ];
-    }),
+    resolved.spaces.map((space) => [
+      space.id,
+      {
+        projectCount: projects.groupsBySpace.get(space.id)?.length ?? 0,
+        needsCount: needsBySpace.get(space.id) ?? 0,
+      },
+    ]),
   );
 
   return {
@@ -401,109 +287,46 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     projects,
     stats,
     spaceIdsByThreadKey,
-    inbox: inboxShown
-      ? {
-          needs: inboxNeeds,
-          laneKeys: inboxLaneKeys,
-          readByUser,
-          waitingKeys:
-            input.outsideWork === undefined
-              ? new Set()
-              : threadsWaitingForWork(
-                  input.outsideWork,
-                  lineage,
-                  input.workLaunchers ?? input.requestLaunchers ?? input.launcherEdges,
-                  inboxNeeds,
-                  lastVisitedAt,
-                  input.now,
-                ),
-        }
-      : null,
+    inbox: {
+      needs,
+      laneKeys,
+      readByUser,
+      waitingKeys:
+        input.outsideWork === undefined
+          ? new Set()
+          : threadsWaitingForWork(
+              input.outsideWork,
+              lineage,
+              input.workLaunchers ?? input.launcherEdges,
+              needs,
+              lastVisitedAt,
+              input.now,
+            ),
+    },
   };
 }
 
-/** What the shown Space holds, for pages outside the sidebar that follow it. */
+/** The active Space's projects, for pages outside the sidebar that follow it. */
 export interface SpaceScope {
   readonly space: SidebarSpace;
-  /** Scoped keys of the loaded threads the Space lists, lanes included. */
-  readonly threadKeys: ReadonlySet<string>;
-  /** Scoped keys of the loaded threads whose root thread is the Space's, whose requests it lists. */
-  readonly requestThreadKeys: ReadonlySet<string>;
   /** `environmentId:projectId` of every project in the Space. */
   readonly projectKeys: ReadonlySet<string>;
   /** True for the default Space, which also holds projects no Space lists. */
   readonly isDefault: boolean;
 }
 
-/**
- * The active Space's threads and projects, by the sidebar's own rule: a thread lists in its
- * project's Space and in those of the threads it was delegated, spawned or launched from. Null
- * with a single Space, where there is nothing to narrow.
- */
-export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>(input: {
-  readonly state: SidebarSpacesState;
-  readonly groups: ReadonlyArray<G>;
-  readonly threads: ReadonlyArray<T>;
-  readonly launcherEdges?: LauncherEdges;
-  /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
-  readonly requestLaunchers?: LauncherEdges;
-  /** Launched lanes whose launcher is being looked up, whose requests no Space lists meanwhile. */
-  readonly unresolvedLanes?: ReadonlySet<string>;
-}): SpaceScope | null {
-  const resolved = resolveSpaces(input.state);
+/** Null with a single Space, where there is nothing to narrow. */
+export function resolveSpaceScope<G extends SpacesGroup>(
+  state: SidebarSpacesState,
+  groups: ReadonlyArray<G>,
+): SpaceScope | null {
+  const resolved = resolveSpaces(state);
   if (resolved.spaces.length < 2) return null;
   const space = resolved.activeSpace;
-  const projects = indexSpaceProjects(resolved, input.groups);
-  const lineage = indexLineageThreads(input.threads);
-  const threadKeys = new Set<string>();
-  const requestThreadKeys = new Set<string>();
-  for (const [key, thread] of lineage) {
-    if (
-      threadSpaceIds(thread, lineage, projects.spaceByRefKey, input.launcherEdges).includes(
-        space.id,
-      )
-    ) {
-      threadKeys.add(key);
-    }
-    if (
-      requestSpaceId(
-        thread,
-        lineage,
-        projects.spaceByRefKey,
-        input.requestLaunchers ?? input.launcherEdges,
-        input.unresolvedLanes,
-      ) === space.id
-    ) {
-      requestThreadKeys.add(key);
-    }
-  }
+  const { spaceByRefKey } = indexSpaceProjects(resolved, groups);
   return {
     space,
-    threadKeys,
-    requestThreadKeys,
-    projectKeys: spaceProjectKeys(projects, space.id),
+    projectKeys: new Set([...spaceByRefKey].flatMap(([key, id]) => (id === space.id ? [key] : []))),
     isDefault: space.id === resolved.defaultSpace.id,
   };
-}
-
-/** The threads whose requests a Space lists (their root thread's Space), or all without a scope. */
-export function filterSpaceRequestThreads<T extends SpacesThread>(
-  scope: SpaceScope | null,
-  threads: ReadonlyArray<T>,
-): ReadonlyArray<T> {
-  if (scope === null) return threads;
-  return threads.filter((thread) =>
-    scope.requestThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
-  );
-}
-
-/** The threads a Space lists, or all of them without a scope. */
-export function filterSpaceThreads<T extends SpacesThread>(
-  scope: SpaceScope | null,
-  threads: ReadonlyArray<T>,
-): ReadonlyArray<T> {
-  if (scope === null) return threads;
-  return threads.filter((thread) =>
-    scope.threadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
-  );
 }

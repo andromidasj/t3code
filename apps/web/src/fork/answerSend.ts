@@ -44,12 +44,12 @@ export interface AnswerSendFailure {
   readonly message: string | null;
 }
 
-export const answerFailure = (message: string | null): AnswerSendFailure => ({
+const answerFailure = (message: string | null): AnswerSendFailure => ({
   kind: "failed",
   interrupted: false,
   message,
 });
-export const ANSWER_INTERRUPTED: AnswerSendFailure = {
+const ANSWER_INTERRUPTED: AnswerSendFailure = {
   kind: "failed",
   interrupted: true,
   message: null,

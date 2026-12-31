@@ -10,7 +10,6 @@ import { useConnectedEnvironmentIds } from "~/state/environments";
 import { environmentThreadShells } from "~/state/threads";
 
 import { onEnvironmentRemoved } from "./environmentRemoved";
-import { readForkSettings } from "./forkSettings";
 import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import {
@@ -31,7 +30,6 @@ import {
   type AskOutcome,
   type ThreadAsk,
 } from "./threadAsks.logic";
-import { threadsInboxSpaces } from "./threadsInboxMode";
 
 const READ_CONCURRENCY = 2;
 const RETRY_AFTER_MS = 5 * 60_000;
@@ -137,13 +135,11 @@ export const useThreadReads = (): ThreadReads =>
   useSyncExternalStore(threadAskCache.subscribe, threadAskCache.found, threadAskCache.found);
 /**
  * What in its messages keeps a thread from being settled along with its parent, read now unless
- * that was done since its last run: an open ask, or "unknown" when the read fails. Always null
- * while no Space's threads are its inbox.
+ * that was done since its last run: an open ask, or "unknown" when the read fails.
  */
 export async function readAskHold(
   thread: EnvironmentThreadShell,
 ): Promise<"asks" | "unknown" | null> {
-  if (threadsInboxSpaces(readForkSettings()).length === 0) return null;
   const key = sidebarThreadKey(thread);
   const fresh = threadAskCache.found().get(key)?.state === threadState(thread);
   try {
@@ -156,16 +152,12 @@ export async function readAskHold(
   }
 }
 
-/** Whether the thread's last read left an ask open, listed or not. */
-export const hasOpenAsks = (key: string): boolean =>
-  openAsks(threadAskCache.log(key) ?? []).length > 0;
-
 /** Whether useOpenAsks tells the thread's asks yet; after a load it doesn't at first. */
 export function useAsksKnown(key: string | null): boolean {
   const known = () => key !== null && threadAskCache.knows(key);
   return useSyncExternalStore(threadAskCache.subscribe, known, known);
 }
-export const readOpenAsks = (): OpenAsksByThread => threadAskCache.snapshot();
+const readOpenAsks = (): OpenAsksByThread => threadAskCache.snapshot();
 
 /** The thread's open asks that have no answer on its way. */
 export function readAsksToAnswer(key: string): readonly ThreadAsk[] {
@@ -244,6 +236,6 @@ export function useReadThreadAsks(threadKeys: string, openThreadKey: string | nu
       for (const stop of stops) stop();
     };
   }, [connected, openThreadKey, registry, threadKeys]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the reads and hides every ask once no Space's threads are its inbox
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the reads and hides every ask once the sidebar is gone
   useEffect(() => () => threadAskCache.request([], new Set()), []);
 }

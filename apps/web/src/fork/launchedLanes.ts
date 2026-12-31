@@ -186,7 +186,7 @@ export function launcherLookupTargets<T extends LaunchedLaneThread>(
  * Whether a lane's work may be its launcher's still. Once the user wrote in it, it is theirs too,
  * and only a run that goes on can be for the launcher.
  */
-export const mayWorkForLauncher = (thread: EnvironmentThreadShell): boolean =>
+const mayWorkForLauncher = (thread: EnvironmentThreadShell): boolean =>
   thread.latestUserAuthoredMessageAt == null || isThreadRunning(thread);
 
 /**

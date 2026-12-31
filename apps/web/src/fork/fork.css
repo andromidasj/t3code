@@ -1,0 +1,36 @@
+/* A maximized right panel leaves the chat no width; its timeline rests. */
+[data-chat-column-maximized-away="true"] [data-workspace-area="conversation"] > :not([aria-live]) {
+  content-visibility: hidden;
+}
+
+/* The answer's tick over the composer, and the line that says nothing else waits. Each plays once. */
+.inbox-moment {
+  animation: inbox-moment-in 160ms ease-out;
+}
+
+.inbox-moment-tick {
+  animation: inbox-moment-tick 320ms ease-out;
+}
+
+@keyframes inbox-moment-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+
+@keyframes inbox-moment-tick {
+  from {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-moment,
+  .inbox-moment-tick {
+    animation: none;
+  }
+}

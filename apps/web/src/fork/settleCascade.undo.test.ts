@@ -22,6 +22,10 @@ vi.mock("./settleCascade", () => ({
   readSettleCascade: () => cascade.children,
   readSettleCascadeVia: () => new Map(),
 }));
+vi.mock("./threadAskStore", async (original) => ({
+  ...(await original<typeof import("./threadAskStore")>()),
+  readAskHold: async () => null,
+}));
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
   return { ...gt, useMessages: () => gt.mSource };
@@ -272,12 +276,6 @@ describe("settling a parent", () => {
       expect.objectContaining({ title: "1 background thread stayed open" }),
     );
     toasts.mockRestore();
-  });
-
-  it("settles only the lanes for a hidden parent's row, once each, in one Undo", async () => {
-    await useThreadActions().settleBackgroundLanes(parent);
-    expect(settledIds(commands.settle)).toEqual(["running-lane", "finished-lane"]);
-    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Settled", count: 2 });
   });
 
   it("leaves the lanes alone when the parent fails to settle", async () => {

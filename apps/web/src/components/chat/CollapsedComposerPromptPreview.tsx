@@ -19,12 +19,8 @@ import {
 import type { ReactElement, ReactNode } from "react";
 
 import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
-import { findComposerProjectMention } from "~/fork/composerProjectMentionRegistry";
-import { ComposerProjectMentionChip } from "~/fork/ComposerProjectMentionChip";
 import { ComposerArtifactLinkChip } from "~/fork/ArtifactLink";
 import { parseArtifactLinkSource } from "~/fork/artifactLinks";
-import { ComposerBoardLinkChip } from "~/fork/BoardItemLink";
-import { parseBoardLinkSource } from "~/fork/boardLinks";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
   ComposerDraftContextRecord,
@@ -103,17 +99,6 @@ function renderSegments(
           </ContextChip>
         );
       case "mention": {
-        const boardLink = parseBoardLinkSource(segment.source);
-        if (boardLink) {
-          return (
-            <ComposerBoardLinkChip
-              key={key}
-              label={boardLink.label}
-              itemId={boardLink.itemId}
-              inert
-            />
-          );
-        }
         const artifactLink = parseArtifactLinkSource(segment.source);
         if (artifactLink) {
           return (
@@ -124,10 +109,6 @@ function renderSegments(
               inert
             />
           );
-        }
-        const projectMention = findComposerProjectMention(segment.path);
-        if (projectMention) {
-          return <ComposerProjectMentionChip key={key} mention={projectMention} inert />;
         }
         return (
           <ContextChipShell

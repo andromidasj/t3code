@@ -168,12 +168,8 @@ import {
   type TimelineScrollKey,
 } from "./chat/pageScrollController";
 import { ContextChip } from "./ContextChip";
-import { useComposerProjectMention } from "~/fork/composerProjectMentionRegistry";
-import { ComposerProjectMentionChip } from "~/fork/ComposerProjectMentionChip";
 import { ComposerArtifactLinkChip } from "~/fork/ArtifactLink";
 import { parseArtifactLinkSource } from "~/fork/artifactLinks";
-import { ComposerBoardLinkChip } from "~/fork/BoardItemLink";
-import { parseBoardLinkSource } from "~/fork/boardLinks";
 import {
   ComposerContextActionsContext,
   ComposerContextReferenceChip,
@@ -436,22 +432,6 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
   const nativeDrag = useNativeFileDrag(actions.environmentId, () =>
     resolvePathLinkTarget(path, actions.cwd ?? ""),
   );
-  const projectMention = useComposerProjectMention(path);
-  const boardLink = parseBoardLinkSource(String(node.attrs.source ?? ""));
-  if (boardLink) {
-    return (
-      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
-        <ComposerBoardLinkChip
-          label={boardLink.label}
-          itemId={boardLink.itemId}
-          dir="auto"
-          contentEditable={false}
-          spellCheck={false}
-          data-composer-mention-chip="true"
-        />
-      </NodeViewWrapper>
-    );
-  }
   const artifactLink = parseArtifactLinkSource(String(node.attrs.source ?? ""));
   if (artifactLink) {
     return (
@@ -460,19 +440,6 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
           label={artifactLink.label}
           slug={artifactLink.target.slug}
           dir="auto"
-          contentEditable={false}
-          spellCheck={false}
-          data-composer-mention-chip="true"
-        />
-      </NodeViewWrapper>
-    );
-  }
-  if (projectMention) {
-    return (
-      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
-        <ComposerProjectMentionChip
-          mention={projectMention}
-          dir="ltr"
           contentEditable={false}
           spellCheck={false}
           data-composer-mention-chip="true"

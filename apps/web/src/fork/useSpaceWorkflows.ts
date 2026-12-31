@@ -26,7 +26,6 @@ import {
   type ThreadWorkflowQuestion,
   type WorkflowWaits,
 } from "./spaceWorkflows.logic";
-import { threadsInboxSpaces, useThreadsInboxSpace } from "./threadsInboxMode";
 
 // The server's own count can't be told by Space, so the runs themselves are watched.
 const liveWorkflowsAtom = Atom.make((get) =>
@@ -57,14 +56,10 @@ const workflowsOffAtom = Atom.make((get) => {
     (id) => configs.get(id)?.settings.workflowsEnabled === false,
   );
 });
-const NO_MACHINES: readonly MachineWorkflows[] = [];
-const noMachinesAtom = Atom.make(NO_MACHINES);
 
 /** The runs of connected machines' threads, by the thread's sidebar key. */
 export type RunsByThread = ReadonlyMap<string, ThreadRuns>;
 
-const NO_RUNS: RunsByThread = new Map();
-const noRunsAtom = Atom.make(NO_RUNS);
 const sharedRuns = sharedResult(
   (live: Atom.Type<typeof liveWorkflowsAtom>): RunsByThread =>
     new Map(
@@ -80,9 +75,8 @@ const sharedRuns = sharedResult(
 );
 const threadRunsAtom = Atom.make((get) => sharedRuns(get(liveWorkflowsAtom)));
 
-/** How each thread's workflow runs stand, while some Space's threads are its inbox. */
-export const useThreadRuns = (): RunsByThread =>
-  useAtomValue(threadsInboxSpaces(useForkSettings()).length > 0 ? threadRunsAtom : noRunsAtom);
+/** How each thread's workflow runs stand. */
+export const useThreadRuns = (): RunsByThread => useAtomValue(threadRunsAtom);
 
 const sharedWaits = sharedResult(
   (
@@ -93,12 +87,10 @@ const sharedWaits = sharedResult(
     workflowWaits(machines, resolveSpaces({ spaces, defaultSpaceId, activeSpaceId: null })),
 );
 
-/** What waits on the user in workflows, by Space; watched only while some Space's threads are its inbox. */
+/** What waits on the user in workflows, by Space. */
 export function useWorkflowWaits(): WorkflowWaits {
-  const settings = useForkSettings();
-  const watched = threadsInboxSpaces(settings).length > 0;
-  const machines = useAtomValue(watched ? machineWorkflowsAtom : noMachinesAtom);
-  return sharedWaits(machines, settings.spaces, settings.defaultSpaceId);
+  const { spaces, defaultSpaceId } = useForkSettings();
+  return sharedWaits(useAtomValue(machineWorkflowsAtom), spaces, defaultSpaceId);
 }
 
 const sharedSpaceSnapshot = sharedResult(
@@ -128,24 +120,19 @@ export function useSaveWorkflowWaits(): void {
   }, [live, off]);
 }
 
-const NO_QUESTIONS: readonly ThreadWorkflowQuestion[] = [];
-
-/** The open workflow questions that belong to the thread, while its Space's threads are the inbox. */
+/** The open workflow questions that belong to the thread. */
 export function useThreadWorkflowQuestions(
   threadRef: ScopedThreadRef,
 ): readonly ThreadWorkflowQuestion[] {
   const settings = useForkSettings();
-  const watched = useThreadsInboxSpace() !== null;
-  const machines = useAtomValue(watched ? machineWorkflowsAtom : noMachinesAtom);
-  return watched
-    ? threadWorkflowQuestions(machines, resolveSpaces(settings), threadRef)
-    : NO_QUESTIONS;
+  const machines = useAtomValue(machineWorkflowsAtom);
+  return threadWorkflowQuestions(machines, resolveSpaces(settings), threadRef);
 }
 
 /** The Space the Workflows page is narrowed to, while it still exists. */
 export function useWorkflowsSpace(spaceId: string | undefined): SidebarSpace | null {
   const settings = useForkSettings();
-  if (spaceId === undefined || !settings.spacesEnabled) return null;
+  if (spaceId === undefined) return null;
   return resolveSpaces(settings).spaces.find((space) => space.id === spaceId) ?? null;
 }
 

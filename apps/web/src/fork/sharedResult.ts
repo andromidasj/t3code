@@ -24,6 +24,3 @@ export function sharedResult<A extends ReadonlyArray<unknown>, R>(
     return result;
   };
 }
-
-/** One object for equal ones, such as each component's own decoding of the same stored record. */
-export const sharedValue = <T extends object>() => sharedResult((value: T) => value);

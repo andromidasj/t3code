@@ -60,9 +60,7 @@ import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
-import { BoardMessageText } from "~/fork/BoardMessageText";
 import { answersAsk, withoutAnswerMarkers } from "~/fork/threadAsks.logic";
-import { useCancelQueuedRun } from "~/fork/useCancelQueuedRun";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 
@@ -128,7 +126,7 @@ export function QueuedRunsControl({
   )?.projection;
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
-  const cancel = useCancelQueuedRun();
+  const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
@@ -735,14 +733,7 @@ function QueuedMessage(props: {
             ) : null}
             {/* In full, like a sent turn: a queued message is read before it is sent. */}
             {props.previewText ? (
-              // Fork: a Board answer names its ask in place of its `Board <id>:`.
-              <BoardMessageText
-                text={props.previewText}
-                environmentId={props.environmentId}
-                threadRef={null}
-              >
-                {(text) => <QueuedMessageText text={text} environmentId={props.environmentId} />}
-              </BoardMessageText>
+              <QueuedMessageText text={props.previewText} environmentId={props.environmentId} />
             ) : null}
           </div>
         ) : null}

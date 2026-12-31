@@ -10,13 +10,6 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { Label } from "~/components/ui/label";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { serverEnvironment } from "~/state/server";
@@ -141,38 +134,6 @@ export function ScheduledTaskDeliverySwitch(props: TaskDeliveryProps) {
       disabled={disabled}
       taskTitle={props.task.title}
     />
-  );
-}
-
-/** The same choice on a Board job's row, where the job's name leads. */
-export function ScheduledTaskDeliverySelect(props: TaskDeliveryProps) {
-  const gt = useGT();
-  const labels = useDeliveryModeLabels();
-  const { value, disabled, save } = useTaskDelivery(props);
-  return (
-    <Select
-      value={value}
-      items={SCHEDULED_DELIVERY_MODES.map((mode) => ({ value: mode, label: labels[mode] }))}
-      disabled={disabled}
-      onValueChange={(mode) => {
-        if (mode !== null && mode !== value) void save(mode);
-      }}
-    >
-      <SelectTrigger
-        size="xs"
-        variant="ghost"
-        aria-label={gt`Delivery for ${{ title: props.task.title }}`}
-      >
-        <SelectValue placeholder={gt`Not set`} />
-      </SelectTrigger>
-      <SelectPopup align="end" alignItemWithTrigger={false}>
-        {SCHEDULED_DELIVERY_MODES.map((mode) => (
-          <SelectItem key={mode} hideIndicator value={mode}>
-            {labels[mode]}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
   );
 }
 

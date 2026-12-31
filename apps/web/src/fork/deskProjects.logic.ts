@@ -5,7 +5,7 @@ export type DeskProjectInput = Pick<
   "environmentId" | "id" | "title" | "workspaceRoot" | "archivedAt"
 >;
 
-export const trimSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+const trimSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
 const baseName = (path: string) => trimSlash(path).split("/").at(-1) ?? "";
 
 /**

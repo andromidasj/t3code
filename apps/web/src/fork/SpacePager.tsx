@@ -13,7 +13,7 @@ import { cn } from "~/lib/utils";
 
 import { SidebarSpaceContext } from "./sidebarSpace";
 import { livePageAt, pagerWindow, restingPage } from "./spacePager.logic";
-import type { ForkSidebarSpaces, ForkSpacesView } from "./useSidebarSpaces";
+import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
 /** Rest on a Space this long opens its chat, so a swipe straight on to the next one skips it. */
 const OPEN_AFTER_REST_MS = 80;
@@ -57,26 +57,13 @@ interface SpacePagerProps {
   readonly children: ReactNode;
 }
 
-/** The sidebar's Spaces side by side, swiped between; just its contents when Spaces are off. */
-export function SpacePager(props: SpacePagerProps) {
-  const { view } = props.spaces;
-  if (view !== null) return <Pager {...props} view={view} />;
-  return (
-    <>
-      {props.top}
-      {props.children}
-      {props.bottom}
-    </>
-  );
-}
-
 /**
- * A real sideways scroller, so the browser moves the pages with the fingers, their momentum and
+ * The sidebar's Spaces side by side, swiped between: a real sideways scroller, so the browser moves the pages with the fingers, their momentum and
  * the edge's give off the main thread, however busy the app is. Only the shown Space is live:
  * as a neighbor comes into view the live page moves there, and a copy stands in where it was.
  */
-function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
-  const { spaces, view, dragging, searching } = props;
+export function SpacePager(props: SpacePagerProps) {
+  const { spaces, dragging, searching } = props;
   const scroller = useRef<HTMLDivElement | null>(null);
   const live = useRef<HTMLDivElement | null>(null);
   const slots = useRef(new Map<string, HTMLElement>());
@@ -105,8 +92,8 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   const placed = useRef<string | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  const { restingId, view } = spaces;
   const shownId = view.shownSpace.id;
-  const { restingId } = spaces;
   // A page brought in mid-swipe must not pull the pager: it stays where it last rested.
   const anchorId = restingId ?? shownId;
   const pages = pagerWindow(

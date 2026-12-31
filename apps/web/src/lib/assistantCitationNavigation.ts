@@ -29,7 +29,7 @@ import {
   showThreadPopoutCitation,
 } from "../threadPopoutStore";
 import { environmentThreadShells } from "~/state/threads";
-import { openForkCitation } from "~/fork/askCitation";
+import { openCitedArtifact } from "~/fork/artifactCitation";
 import { randomUUID } from "./utils";
 
 declare module "@tanstack/react-router" {
@@ -155,8 +155,8 @@ export function openAssistantCitation(
   citation: AssistantCitation,
   parentThreadId: ThreadId | null,
 ) {
-  // Fork: a quote from an Inbox ask or an artifact opens it.
-  if (openForkCitation(navigate, citation)) return;
+  // Fork: a quote from an artifact opens it.
+  if (openCitedArtifact(navigate, citation)) return;
   const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
   if (revealThreadPopout(threadRef)) {
     showThreadPopoutCitation(threadRef, { citation, activation: randomUUID() });

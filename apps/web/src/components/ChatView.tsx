@@ -60,20 +60,8 @@ import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
-import { boardTabHidden, useAddBoardSurface, withoutBoardTab } from "~/fork/boardNavigation";
-import {
-  type ForkInboxPane,
-  InboxAskToolbar,
-  InboxItemCard,
-  InboxItemComposerBar,
-  InboxItemPane,
-  useForkInboxComposer,
-  useForkInboxRoute,
-  withInboxAskTimeline,
-} from "~/fork/InboxItemView";
-import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
-import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
+import { StatusPill } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
 import { askSendKey } from "~/fork/askSendKey";
 import { useSendAskPicks } from "~/fork/useSendAskPicks";
@@ -81,10 +69,8 @@ import { isChatsKey } from "~/fork/chatKeys";
 import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
 import { unspentThreadTasks } from "~/fork/spentUserActions";
-import { useThreadsInboxSpace } from "~/fork/threadsInboxMode";
 import { openPillRequest, useStatusPillStore } from "~/fork/statusPillStore";
 import { useStatusPill } from "~/fork/useStatusPill";
-import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
 import { selectPillRows } from "~/fork/pillRows";
 import {
   ThreadDetailsPanelHost,
@@ -564,7 +550,6 @@ const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
 const EMPTY_PENDING_USER_INPUTS: PendingUserInput[] = [];
 /** Fork: about what the message box sends next, so they stay on it. */
 const DOCKED_NOTICE_IDS: ReadonlySet<string> = new Set([
-  "fork-inbox-answer",
   "fresh-session",
   HELD_COMPOSER_SEND_BANNER_ID,
 ]);
@@ -582,8 +567,6 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
-      /** Fork: embedded as the Inbox's open ask or request, the window's only chat, not a side chat. */
-      forkInboxPane?: ForkInboxPane;
       routeKind: "server";
       draftId?: never;
     }
@@ -594,7 +577,6 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       embedded?: never;
-      forkInboxPane?: never;
       routeKind: "draft";
       draftId: DraftId;
     };
@@ -680,12 +662,8 @@ export default function ChatView(props: ChatViewProps) {
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
     embedded: parentPanel,
-    forkInboxPane,
   } = props;
   const embedded = parentPanel !== undefined;
-  // Fork: a pane whose keys and focus belong to it while they are in it, not to the chat around it.
-  const inboxPane = forkInboxPane !== undefined;
-  const sideChatPane = embedded && !inboxPane;
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
   // only the main window's chat follows the app's route and takes app-wide actions.
@@ -738,24 +716,8 @@ export default function ChatView(props: ChatViewProps) {
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
-  // Fork: an Inbox item shown over this thread.
-  const forkInbox = useForkInboxRoute({
-    enabled: !sideChatPane && !poppedOut,
-    routeKind,
-    routeThreadRef,
-    pane: forkInboxPane,
-  });
-  // Fork: a thread request Needs you opened on this thread.
-  const routeInboxRequest = useRouteInboxRequest();
-  const forkInboxRequestKey =
-    forkInboxPane !== undefined
-      ? forkInboxPane.requestKey
-      : embedded || poppedOut
-        ? null
-        : routeInboxRequest;
-  const forkInboxRequest = forkInboxRequestKey !== null;
   const baseComposerDraftTarget: ScopedThreadRef | DraftId =
-    forkInbox?.draftTarget ?? (routeKind === "server" ? routeThreadRef : props.draftId);
+    routeKind === "server" ? routeThreadRef : props.draftId;
   const draftThread = useComposerDraftStore((store) =>
     routeKind === "server"
       ? store.getDraftSessionByRef(routeThreadRef)
@@ -808,9 +770,7 @@ export default function ChatView(props: ChatViewProps) {
     routeThreadRef,
     currentRouteThreadKeyRef,
     threadDraftTarget: baseComposerDraftTarget,
-    // Fork: an Inbox item's composer always writes its own draft, never a queued message.
-    activeThreadId:
-      forkInbox === null && (serverThread !== null || draftThread !== null) ? threadId : null,
+    activeThreadId: serverThread !== null || draftThread !== null ? threadId : null,
     serverProjection,
     openQuestionCount: serverPendingRequests?.userInputs.length ?? 0,
     promptRef,
@@ -1387,22 +1347,13 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
   }
   const storedRightPanelState = useRightPanelStore((state) =>
-    selectThreadRightPanelState(
-      state.byThreadKey,
-      // Fork: an ask's tabs are its own (InboxSplitPanel); its thread's stay unread here.
-      inboxPane ? null : activeThreadRef,
-    ),
+    selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
-  // Fork: Inbox mode has no Board tab.
-  const forkInboxShown = useInboxMode();
-  const forkInboxSpace = useThreadsInboxSpace() !== null;
   // Fork: the thread whose asks this chat answers; an embedded chat shows no panel for them.
-  const forkAsksRef =
-    isServerThread && forkInbox === null && !embedded && forkInboxSpace ? routeThreadRef : null;
-  const rightPanelState = withoutBoardTab(
-    poppedOut ? withoutConversationSurfaces(storedRightPanelState) : storedRightPanelState,
-    forkInboxShown,
-  );
+  const forkAsksRef = isServerThread && !embedded ? routeThreadRef : null;
+  const rightPanelState = poppedOut
+    ? withoutConversationSurfaces(storedRightPanelState)
+    : storedRightPanelState;
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
   const activeRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
@@ -1436,12 +1387,10 @@ export default function ChatView(props: ChatViewProps) {
     shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
   // What the panel draws, which outlives `rightPanelState` while the panel animates closed.
-  const renderedRightPanelState = withoutBoardTab(
+  const renderedRightPanelState =
     rightPanelPresence.value !== null && poppedOut
       ? withoutConversationSurfaces(rightPanelPresence.value)
-      : rightPanelPresence.value,
-    forkInboxShown,
-  );
+      : rightPanelPresence.value;
   const renderedRightPanelSurfaces = renderedRightPanelState?.surfaces ?? [];
   const renderedRightPanelSurface =
     renderedRightPanelSurfaces.find(
@@ -1565,10 +1514,9 @@ export default function ChatView(props: ChatViewProps) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops file surfaces from the right panel store once bootstrap shows the thread has no workspace
   useEffect(() => {
-    // Fork: an ask's pane leaves its thread's saved tabs alone.
-    if (!activeThreadRef || !activeEnvironmentBootstrapComplete || inboxPane) return;
+    if (!activeThreadRef || !activeEnvironmentBootstrapComplete) return;
     useRightPanelStore.getState().reconcileFileSurfaces(activeThreadRef, activeProject !== null);
-  }, [activeEnvironmentBootstrapComplete, activeProject, activeThreadRef, inboxPane]);
+  }, [activeEnvironmentBootstrapComplete, activeProject, activeThreadRef]);
 
   const activeEnvironment =
     activeThread == null ? null : (environmentById.get(activeThread.environmentId) ?? null);
@@ -1938,10 +1886,11 @@ export default function ChatView(props: ChatViewProps) {
     shellBackgroundTasks === null ? routeThreadDetailRef : null,
     selectPendingBackgroundTasks,
   );
-  // Fork: with threads as the inbox, a "waits on you" mark ends once the user has written past it.
-  const pendingBackgroundTasks = forkInboxSpace
-    ? unspentThreadTasks(serverThreadShell, shellBackgroundTasks ?? projectedBackgroundTasks)
-    : (shellBackgroundTasks ?? projectedBackgroundTasks);
+  // Fork: a "waits on you" mark ends once the user has written past it.
+  const pendingBackgroundTasks = unspentThreadTasks(
+    serverThreadShell,
+    shellBackgroundTasks ?? projectedBackgroundTasks,
+  );
   // The background work line shows each task's own item, so it follows the items while it shows.
   const backgroundWorkTurnItems =
     useQuietThreadProjection(pendingBackgroundTasks.length > 0 ? routeThreadDetailRef : null)
@@ -2363,9 +2312,8 @@ export default function ChatView(props: ChatViewProps) {
   const onInterruptStable = useStableCallback(onInterrupt);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
-    () =>
-      sideChatPane || poppedOut ? undefined : subscribeSnapShotComposerFocus(focusComposerStable),
-    [sideChatPane, poppedOut, focusComposerStable],
+    () => (embedded || poppedOut ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
+    [embedded, poppedOut, focusComposerStable],
   );
   const insertArtifactTemplate = (template: CodexArtifactTemplate) => {
     const composer = composerRef.current;
@@ -3046,7 +2994,6 @@ export default function ChatView(props: ChatViewProps) {
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
-    hiddenSurface: boardTabHidden(forkInboxShown),
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
@@ -3310,14 +3257,8 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
-  // Fork: what the composer's send does while it answers an Inbox ask.
-  const { banner: forkInboxAnswerBanner, followUp: forkInboxFollowUp } = useForkInboxComposer(
-    forkInbox,
-    routeThreadRef,
-  );
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
-    const forkInboxItems = forkInboxAnswerBanner === null ? [] : [forkInboxAnswerBanner];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
       draftDefaultModelSelection ??
@@ -3388,7 +3329,6 @@ export default function ChatView(props: ChatViewProps) {
       : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
-        ...forkInboxItems,
         ...feedbackBannerItems,
         ...fallbackItems,
         ...limitRecoveryItems,
@@ -3402,7 +3342,6 @@ export default function ChatView(props: ChatViewProps) {
       ];
     }
     return [
-      ...forkInboxItems,
       ...feedbackBannerItems,
       ...fallbackItems,
       ...limitRecoveryItems,
@@ -3431,7 +3370,7 @@ export default function ChatView(props: ChatViewProps) {
   })() as ComposerBannerStackItem[];
 
   // Fork: the one status above the message box (fork/StatusPill). Notices about the next send stay
-  // docked on it, and over an Inbox ask all of them do, where the ask's own layers win.
+  // docked on it.
   const pillError =
     timelineThreadError === null || (workspaceError && threadErrorIsServerRuntimeError)
       ? null
@@ -3453,11 +3392,10 @@ export default function ChatView(props: ChatViewProps) {
     ? messages(providerStartingRun.providerStartingLabelMsg)
     : null;
   const docksNotice = (item: ComposerBannerStackItem) =>
-    !isDraftHeroState && (forkInbox !== null || DOCKED_NOTICE_IDS.has(item.id));
+    !isDraftHeroState && DOCKED_NOTICE_IDS.has(item.id);
   const pill = useStatusPill({
     threadKey: routeThreadKey,
     threadRef: routeThreadRef,
-    overAsk: forkInbox !== null,
     projection: serverProjection,
     visibleTurnItems: pillRows,
     namedRequestId: activeThreadShell?.source.pendingRuntimeRequest?.id ?? null,
@@ -3507,21 +3445,7 @@ export default function ChatView(props: ChatViewProps) {
         }
       : null,
   });
-  // The Answering banner carries the folded pill, unless the message box answers a question first.
-  const answeredInput = pill.composer.inputs[0];
-  const pillFoldsAway =
-    forkInboxAnswerBanner !== null &&
-    (answeredInput === undefined || heldApprovalRequestIds.has(answeredInput.requestId));
-  const statusPillChip = pillFoldsAway ? (
-    <StatusPillChip threadKey={routeThreadKey} items={pill.items} shown={pill.shown} />
-  ) : null;
-  const dockedBannerItems = composerBannerItems
-    .filter(docksNotice)
-    .map((item) =>
-      statusPillChip !== null && item.id === forkInboxAnswerBanner?.id
-        ? { ...item, actions: statusPillChip }
-        : item,
-    );
+  const dockedBannerItems = composerBannerItems.filter(docksNotice);
   const statusPill = (
     <StatusPill
       key={routeThreadKey}
@@ -3530,7 +3454,6 @@ export default function ChatView(props: ChatViewProps) {
       items={pill.items}
       shown={pill.shown}
       announcements={pill.announcements}
-      foldsAway={pillFoldsAway}
     />
   );
   const fillPendingSecretStable = useStableCallback((value: string) => {
@@ -3582,7 +3505,7 @@ export default function ChatView(props: ChatViewProps) {
       modelPickerOpen: composerRef.current?.isModelPickerOpen() ?? false,
       composerFocus:
         activeElement?.getAttribute("data-testid") === "composer-editor" &&
-        isInSideChatPane(activeElement) === sideChatPane,
+        isInSideChatPane(activeElement) === embedded,
       draftThreadRoute: routeKind === "draft",
       turnRunning: phase === "running" || phase === "connecting",
       composerEmpty: composerShortcutEmpty({
@@ -3623,7 +3546,7 @@ export default function ChatView(props: ChatViewProps) {
 
   const findStepRef = useChatShortcuts({
     enabled: activeThreadId !== null && !backgroundThread,
-    embedded: sideChatPane,
+    embedded,
     composerElement: composerOverlayElement,
     keybindings,
     scriptKeybindings,
@@ -3637,8 +3560,8 @@ export default function ChatView(props: ChatViewProps) {
       focusComposerStable();
     },
     commands: {
-      // Fork: an ask's pane has no terminal, diff or details, and the panel around it takes its keys.
-      ...(inboxPane ? {} : { ...terminalShortcuts, ...rightPanelShortcuts }),
+      ...terminalShortcuts,
+      ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
         if (!activeRightPanelSurface) return false;
@@ -3700,8 +3623,6 @@ export default function ChatView(props: ChatViewProps) {
         queuedRunsControlRef.current?.editLatest(event.repeat) === true,
       "thread.stop": ({ event }) => {
         if (!canInterruptRunningThread) return false;
-        // Fork: Escape in an Inbox ask goes back to the list; it never stops the bot it waits on.
-        if (event.key === "Escape" && (forkInbox !== null || forkInboxRequest)) return false;
         // Leave Escape to dictation while it runs.
         if (
           event.key === "Escape" &&
@@ -3716,7 +3637,7 @@ export default function ChatView(props: ChatViewProps) {
     },
     fallback: (command) => {
       const scriptId = projectScriptIdFromCommand(command);
-      if (!scriptId || !activeProject || !canOperateTerminal || inboxPane) return undefined;
+      if (!scriptId || !activeProject || !canOperateTerminal) return undefined;
       const script = activeProjectScripts.find((entry) => entry.id === scriptId);
       return script ? () => void runProjectScriptStable(script) : undefined;
     },
@@ -3751,7 +3672,7 @@ export default function ChatView(props: ChatViewProps) {
     activateRightPanelSurfaceAtStable,
   ]);
 
-  usePasteToFocusComposer(sideChatPane ? null : activeThreadId, composerRef);
+  usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
@@ -3775,11 +3696,10 @@ export default function ChatView(props: ChatViewProps) {
     },
   });
   // An embedded thread's commands run in its host's terminal, which is the host's checkout.
-  // Fork: a host on another environment is another machine's checkout; an ask's panel has none.
+  // Fork: a host on another environment is another machine's checkout.
   const runsOutsideHostCheckout =
     embedded &&
-    (inboxPane ||
-      parentPanel.hostRef.environmentId !== environmentId ||
+    (parentPanel.hostRef.environmentId !== environmentId ||
       (activeThread?.worktreePath ?? null) !== panelHostWorktreePath);
   // A maximized panel covers the terminal drawer the command runs in.
   const runSideChatShellCommandStable = useStableCallback((command: string) => {
@@ -3945,7 +3865,7 @@ export default function ChatView(props: ChatViewProps) {
         interactionMode: DEFAULT_INTERACTION_MODE,
       }),
   });
-  const { onSend, captureDetachedSend, pinForkInboxSend } = useComposerSend({
+  const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -4025,7 +3945,6 @@ export default function ChatView(props: ChatViewProps) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
-    forkBoardAnswer: forkInbox?.sendRef ?? null,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4351,7 +4270,6 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const handleUnreadyDroppedImagesStable = useStableCallback(handleUnreadyDroppedImages);
-  const addBoardSurface = useAddBoardSurface(activeThreadRef);
   // Above the early return, where React Compiler can cache it for the side chat pane.
   const sideChatParentPanel = {
     hostRef: scopeThreadRef(environmentId, threadId),
@@ -4548,8 +4466,6 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-              // Fork: an Inbox ask or request names itself at the end of the path.
-              forkInboxPath={!embedded && !poppedOut}
             />
           </header>
         )}
@@ -4584,17 +4500,6 @@ export default function ChatView(props: ChatViewProps) {
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
             />
-            {forkInbox === null ? null : (
-              <InboxAskToolbar itemKey={forkInbox.itemKey} threadRef={routeThreadRef} />
-            )}
-            {forkInboxRequestKey === null ? null : (
-              <InboxRequestBar
-                // Keyed, so each request opened puts its own card in front.
-                key={forkInboxRequestKey}
-                requestKey={forkInboxRequestKey}
-                threadRef={routeThreadRef}
-              />
-            )}
             <div
               {...conversationArea}
               onPointerDownCapture={(event) => {
@@ -4660,22 +4565,7 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={
-                    forkInbox?.expanded ? (
-                      <>
-                        {timelineFooter}
-                        <InboxItemCard
-                          inbox={forkInbox}
-                          threadRef={routeThreadRef}
-                          composerRef={composerRef}
-                          bottomInset={composerReservedHeight}
-                          pendingQuestion={pendingUserInputs.length > 0}
-                        />
-                      </>
-                    ) : (
-                      timelineFooter
-                    )
-                  }
+                  footer={timelineFooter}
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} loadError={threadLoadError} />
@@ -4724,8 +4614,7 @@ export default function ChatView(props: ChatViewProps) {
                   contentInsetEndAdjustment={composerTimelineInset}
                   liveFollowEnabled={timelineLiveFollowEnabled}
                   onIsAtEndChange={onIsAtEndChangeStable}
-                  // Fork: an unfolded Inbox ask opens at its start through the timeline.
-                  onViewportAttach={withInboxAskTimeline(attachTimelineViewport)}
+                  onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
                   emptyPlaceholderInset={composerReservedHeight}
@@ -4736,23 +4625,6 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </ThreadWorkspaceMutationIdProvider>
 
-              {forkInbox !== null && !forkInbox.expanded ? (
-                <InboxItemPane
-                  inbox={forkInbox}
-                  threadRef={routeThreadRef}
-                  composerRef={composerRef}
-                  bottomInset={composerTimelineInset}
-                  pendingApproval={activePendingApproval !== null}
-                  pendingQuestion={pendingUserInputs.length > 0}
-                  onCite={citeAssistantTextStable}
-                  getShortcutContext={getShortcutContextStable}
-                  onAskInSideChat={
-                    sideChat.available && sideChatDisabledReason === null
-                      ? askInSideChatStable
-                      : undefined
-                  }
-                />
-              ) : null}
               {showScrollToBottom && !isThreadFindActive && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
@@ -4784,7 +4656,6 @@ export default function ChatView(props: ChatViewProps) {
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
                   data-chat-composer-stack="true"
-                  data-fork-inbox-route={forkInbox?.itemKey}
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
                   {isDraftHeroState ? (
@@ -4816,14 +4687,6 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     {embedded ? null : <InboxMomentChip />}
-                    {forkInbox === null ? null : (
-                      <InboxItemComposerBar
-                        inbox={forkInbox}
-                        threadRef={routeThreadRef}
-                        composerRef={composerRef}
-                        pendingQuestion={pendingUserInputs.length > 0}
-                      />
-                    )}
                     <ChildThreadApprovals
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
@@ -4851,7 +4714,7 @@ export default function ChatView(props: ChatViewProps) {
                         }
                       />
                     ) : null}
-                    {isServerThread && forkInbox === null && !embedded ? (
+                    {isServerThread && !embedded ? (
                       <ThreadWorkflowQuestions threadRef={routeThreadRef} />
                     ) : null}
                     <div className="relative">
@@ -4912,8 +4775,6 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadId={activeThreadId}
                                 activeThread={activeThread}
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
-                                // Fork: an Inbox ask's composer takes no predicted prompt or Escape stop.
-                                forkInboxAsk={forkInbox !== null}
                                 readPromptHistory={readPromptHistoryStable}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState
@@ -4922,13 +4783,7 @@ export default function ChatView(props: ChatViewProps) {
                                   isLocalDraftThread && activeProject === null
                                 }
                                 phase={phase}
-                                // Fork: an Inbox ask's answer always queues; a follow-up steers as
-                                // usual, except into an approval (see useComposerSend).
-                                canSteer={
-                                  canSteer &&
-                                  (forkInbox === null ||
-                                    (forkInboxFollowUp && pendingApprovals.length === 0))
-                                }
+                                canSteer={canSteer}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||
@@ -5017,7 +4872,6 @@ export default function ChatView(props: ChatViewProps) {
                                 onSteerNextQueuedMessage={steerNextQueuedMessageStable}
                                 threadOwesWork={threadOwesWorkStable}
                                 captureDetachedSend={captureDetachedSend}
-                                pinForkInboxSend={pinForkInboxSend}
                                 forkAsksRef={forkAnswersRef}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
@@ -5146,10 +5000,7 @@ export default function ChatView(props: ChatViewProps) {
               </div>
             </div>
 
-            {canOperatePreview &&
-            activeThreadRef &&
-            activeEnvironmentServerBrowser &&
-            !inboxPane ? (
+            {canOperatePreview && activeThreadRef && activeEnvironmentServerBrowser ? (
               <PreviewSessionSync threadRef={activeThreadRef} />
             ) : null}
             {activeThreadRef && shownPreviewMiniPlayer && !embedded ? (
@@ -5341,7 +5192,6 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
-          onAddBoard={addBoardSurface}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
@@ -5368,15 +5218,13 @@ export default function ChatView(props: ChatViewProps) {
       />
       {embedded ? null : <LinkPullRequestDialogHost />}
       {/* A side chat's files open over its parent. A workflow step's thread has no parent chat.
-          Fork: nor has an Inbox ask's, nor another machine's, whose files its host cannot read. */}
+          Fork: nor has another machine's, whose files its host cannot read. */}
       {!activeThreadRef ||
       (parentPanel &&
-        !inboxPane &&
         parentPanel.hostRef.environmentId === environmentId &&
         scopedThreadKey(parentPanel.hostRef) !== activeThreadKey) ? null : (
         <ThreadFilePreviewDialogHost
           threadRef={activeThreadRef}
-          forkHostRef={inboxPane ? parentPanel?.hostRef : undefined}
           workspaceRoot={activeWorkspaceRoot}
           projectName={activeProject?.title ?? null}
           projectId={activeProject?.id}

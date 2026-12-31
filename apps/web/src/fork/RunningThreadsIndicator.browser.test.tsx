@@ -19,7 +19,6 @@ import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
 import { render } from "../../test/render";
-import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
 
 /* oxlint-disable t3code/no-mock-soup-in-tests -- the Sidebar suites' harness: the pill alone, over fixed threads and machines */
 vi.mock("../state/entities", { spy: true });
@@ -44,8 +43,8 @@ function project(environmentId: EnvironmentId, id: string, title: string): Proje
   };
 }
 
-const eagle = project(dev, "eagle", "Eagle Eye");
-const chief = project(bots, "chief", "Chief");
+const harbour = project(dev, "harbour", "Harbour");
+const garden = project(bots, "garden", "Garden");
 
 function shell(
   owner: Project,
@@ -80,11 +79,7 @@ function shell(
   };
 }
 
-async function setup(
-  stack: DisposableStack,
-  threads: ReturnType<typeof shell>[],
-  options: { readonly hierarchy?: boolean } = {},
-) {
+async function setup(stack: DisposableStack, threads: ReturnType<typeof shell>[]) {
   // Under a desktop width the sidebar is a sheet, without the wordmark and arrows.
   await page.viewport(1280, 800);
   const style = document.createElement("style");
@@ -94,9 +89,7 @@ async function setup(
   const previousSettings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-  updateForkSettings({ sidebarHierarchyEnabled: options.hierarchy ?? true });
-  stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
-  vi.mocked(useProjects).mockReturnValue([eagle, chief]);
+  vi.mocked(useProjects).mockReturnValue([harbour, garden]);
   vi.mocked(useQuietThreadShells).mockReturnValue(threads);
   vi.mocked(useEnvironmentIdentities).mockReturnValue([
     { environmentId: dev, label: "dev" },
@@ -126,14 +119,7 @@ const pill = () => document.querySelector<HTMLElement>('[data-testid="running-th
 describe("running threads pill", () => {
   it("renders nothing while no thread runs", async () => {
     using stack = new DisposableStack();
-    await setup(stack, [shell(eagle, "idle"), shell(chief, "also idle")]);
-    await using _screen = await renderTitleRow();
-    expect(pill()).toBeNull();
-  });
-
-  it("renders nothing with the sidebar hierarchy off, even while threads run", async () => {
-    using stack = new DisposableStack();
-    await setup(stack, [shell(eagle, "busy", { running: true })], { hierarchy: false });
+    await setup(stack, [shell(harbour, "idle"), shell(garden, "also idle")]);
     await using _screen = await renderTitleRow();
     expect(pill()).toBeNull();
   });
@@ -141,14 +127,14 @@ describe("running threads pill", () => {
   it("shows the total running across machines and lists them by machine", async () => {
     using stack = new DisposableStack();
     await setup(stack, [
-      shell(eagle, "Eagle lane one", { running: true, since: "2026-01-01T10:00:00.000Z" }),
-      shell(eagle, "Eagle lane two", {
+      shell(harbour, "Harbour lane one", { running: true, since: "2026-01-01T10:00:00.000Z" }),
+      shell(harbour, "Harbour lane two", {
         running: true,
         lane: true,
         since: "2026-01-01T11:00:00.000Z",
       }),
-      shell(chief, "Chief brief", { running: true }),
-      shell(chief, "Chief done"),
+      shell(garden, "Garden brief", { running: true }),
+      shell(garden, "Garden done"),
     ]);
     await using screen = await renderTitleRow();
 
@@ -173,9 +159,9 @@ describe("running threads pill", () => {
       [...group.querySelectorAll('[data-testid="running-thread-row"]')].map((row) =>
         row.querySelector(".truncate")?.textContent?.trim(),
       );
-    expect(rowTitles(botsGroup)).toEqual(["Chief brief"]);
+    expect(rowTitles(botsGroup)).toEqual(["Garden brief"]);
     // The newest run is first, and a bot's lane carries a "Background" tag.
-    expect(rowTitles(devGroup)).toEqual(["Eagle lane two", "Eagle lane one"]);
+    expect(rowTitles(devGroup)).toEqual(["Harbour lane two", "Harbour lane one"]);
     expect(devGroup.textContent).toContain("Background");
     expect(botsGroup.textContent).not.toContain("Background");
     // Per-machine counts.
@@ -187,7 +173,7 @@ describe("running threads pill", () => {
     using stack = new DisposableStack();
     await setup(
       stack,
-      Array.from({ length: 24 }, (_, index) => shell(eagle, `lane ${index}`, { running: true })),
+      Array.from({ length: 24 }, (_, index) => shell(harbour, `lane ${index}`, { running: true })),
     );
     // The narrowest sidebar the desktop app allows beside a Mac window's buttons.
     await using screen = await renderTitleRow(261, 90);
@@ -202,19 +188,19 @@ describe("running threads pill", () => {
   it("opens the clicked thread and closes the popover", async () => {
     using stack = new DisposableStack();
     await setup(stack, [
-      shell(eagle, "Eagle lane one", { running: true }),
-      shell(chief, "Chief brief", { running: true }),
+      shell(harbour, "Harbour lane one", { running: true }),
+      shell(garden, "Garden brief", { running: true }),
     ]);
     await using screen = await renderTitleRow();
     const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
 
     await userEvent.click(screen.getByTestId("running-threads-pill"));
-    await userEvent.click(page.getByRole("button", { name: /Chief brief/ }));
+    await userEvent.click(page.getByRole("button", { name: /Garden brief/ }));
 
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "/$environmentId/$threadId",
-        params: { environmentId: bots, threadId: "Chief brief" },
+        params: { environmentId: bots, threadId: "Garden brief" },
       }),
     );
     await vi.waitFor(() =>

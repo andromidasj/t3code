@@ -1,49 +1,39 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
 } from "@t3tools/client-runtime/state/thread-inbox";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 
-import { useForkSettings } from "./forkSettings";
-import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
-import { isInboxMode } from "./inboxView";
+import { isLiveThread } from "./liveThreads.logic";
 import {
   isInboxLane,
   sidebarThreadKey,
-  threadsInboxPlacements,
   type SidebarHierarchyThread,
-  type SidebarHierarchyView,
   type SidebarPartitionLists,
 } from "./sidebarHierarchy";
-import {
-  resolveLineageScopedThreadKeys,
-  type LauncherEdges,
-  type LineageThread,
-} from "./sidebarLineage";
+import { isDelegatedTaskThread } from "./sidebarLineage";
 import type { SpaceThreadsInbox } from "./spacesView.logic";
 import { useAsksKnown } from "./threadAskStore";
 import { threadsInboxLists, type HeldRow, type ThreadsInboxLists } from "./threadsInbox.logic";
 
-const NO_THREADS: readonly never[] = [];
-
 export interface ForkSidebarHierarchyInput<T> {
-  /** Every loaded thread, so a lane finds its parent through threads the list leaves out. */
-  readonly lineageThreads?: readonly T[];
+  /** Every loaded thread. */
+  readonly lineageThreads: readonly T[];
   /** Live tasks delegated from a listed thread, which upstream lists nowhere. */
-  readonly unlistedChildren?: readonly T[];
-  /** Same-environment launched lanes' launchers. */
-  readonly launcherEdges?: LauncherEdges;
-  /** What needs the user in the shown Space, when its threads are its inbox. */
-  readonly inbox?: SpaceThreadsInbox | null;
+  readonly unlistedChildren: readonly T[];
+  /** What needs the user in the shown Space. */
+  readonly inbox: SpaceThreadsInbox;
   /** The open thread, whose row keeps its place there while it stays open. */
-  readonly openThreadKey?: string | null;
+  readonly openThreadKey: string | null;
 }
 
 /**
- * Upstream's lists as a Space whose threads are its inbox takes them: what works is under Working,
+ * Upstream's lists as a Space takes them: what works is under Working,
  * whatever its group or pin, and no group lists before the ungrouped threads. A pinned thread at
  * work stays among the pins too, for its group's place.
  */
@@ -71,20 +61,16 @@ export function threadsInboxPartition<
   };
 }
 
-/** The lists of a Space whose threads are its inbox, the open thread's row held where it was. */
+/** The shown Space's lists, the open thread's row held where it was. */
 function useThreadsInboxLists<T extends SidebarHierarchyThread>(
-  inbox: SpaceThreadsInbox | null,
+  inbox: SpaceThreadsInbox,
   lists: SidebarPartitionLists<T>,
   lanes: readonly T[],
   openThreadKey: string | null,
-): ThreadsInboxLists<T> | null {
+): ThreadsInboxLists<T> {
   const [held, setHeld] = useState<HeldRow | null>(null);
   // Until its asks are read it has no place to keep: they may lift it.
   const asksKnown = useAsksKnown(openThreadKey);
-  if (inbox === null) {
-    if (held !== null) setHeld(null);
-    return null;
-  }
   const waits = (thread: T) => inbox.waitingKeys.has(sidebarThreadKey(thread));
   const arranged = threadsInboxLists({
     pinned: lists.pinnedThreads,
@@ -107,42 +93,27 @@ function useThreadsInboxLists<T extends SidebarHierarchyThread>(
 }
 
 /**
- * The sidebar's partition with bots' background lanes nested under the thread that spawned
- * them, or in Inbox mode left to its Running; upstream's when the hierarchy is off.
+ * The sidebar's partition without the threads isInboxLane keeps out, except those that need the
+ * user or are open. Settled keeps them, and search still finds them.
  */
 export function useForkSidebarHierarchy<
   T extends SidebarHierarchyThread,
   P extends SidebarPartitionLists<T>,
 >(
   partition: P & SidebarPartitionLists<T>,
-  input: ForkSidebarHierarchyInput<T> = {},
-): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
-  const settings = useForkSettings();
-  const { sidebarHierarchyEnabled } = settings;
-  const inbox = input.inbox ?? null;
-  const placementOverrides =
-    inbox === null
-      ? settings.threadPlacementOverrides
-      : threadsInboxPlacements(settings.threadPlacementOverrides, inbox.readByUser);
-  const partitioned = applyHybridThreads<T, P>(partition, {
-    enabled: sidebarHierarchyEnabled,
-    inboxMode: isInboxMode(settings) || inbox !== null,
-    lineageThreads: input.lineageThreads ?? NO_THREADS,
-    unlistedChildren: input.unlistedChildren ?? NO_THREADS,
-    ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
-    placementOverrides,
-  });
-  // A pin lifts its whole group, whose bots' own threads stay out of the list all the same.
-  const shown =
-    inbox === null
-      ? partitioned
-      : {
-          ...partitioned,
-          pinnedThreads: partitioned.pinnedThreads.filter(
-            (thread) => !isInboxLane(thread, placementOverrides),
-          ),
-        };
-  const lineageThreads = input.lineageThreads ?? NO_THREADS;
+  input: ForkSidebarHierarchyInput<T>,
+): P & { readonly forkHiddenThreads: readonly T[] } {
+  const { inbox, lineageThreads, unlistedChildren } = input;
+  const isListed = (thread: T) => !isInboxLane(thread, inbox.readByUser);
+  const shown = {
+    ...partition,
+    // A pin lifts its whole group, whose bots' own threads stay out of the list all the same.
+    pinnedThreads: partition.pinnedThreads.filter(isListed),
+    activeThreads: [...partition.activeThreads, ...unlistedChildren].filter(isListed),
+    workingThreads: partition.workingThreads.filter(isListed),
+    snoozedThreads: partition.snoozedThreads.filter(isListed),
+    searchableThreads: [...(partition.searchableThreads ?? []), ...unlistedChildren],
+  };
   const listed = new Set(
     [...shown.pinnedThreads, ...shown.activeThreads, ...shown.workingThreads].map(sidebarThreadKey),
   );
@@ -150,33 +121,51 @@ export function useForkSidebarHierarchy<
     inbox,
     shown,
     lineageThreads.filter((thread) => !listed.has(sidebarThreadKey(thread))),
-    input.openThreadKey ?? null,
+    input.openThreadKey,
   );
-  if (lists === null) return shown;
   return {
     ...shown,
     pinnedThreads: lists.pinned,
     activeThreads: lists.listed,
     workingThreads: lists.working,
+    forkHiddenThreads: [
+      ...partition.activeThreads,
+      ...partition.workingThreads,
+      ...partition.snoozedThreads,
+      ...unlistedChildren,
+    ].filter((thread) => !isListed(thread)),
   };
 }
 
 /**
- * Live tasks delegated from a listed thread, which the fork nests under their parent, or lists as
- * any other thread in Inbox mode; none while both are off.
+ * Live tasks delegated from a thread the sidebar lists: from a linked environment's thread
+ * (`delegatedFrom`), or with `delegate_task`. Upstream shows them only inside their parent; here
+ * one is a thread like any other. `delegatedUnderParent` holds upstream's `threadKey`s, not the
+ * sidebar's row keys.
  */
+function selectUnlistedChildren<T extends EnvironmentThreadShell>(
+  threads: readonly T[],
+  delegatedUnderParent: ReadonlySet<string>,
+  now: string,
+): readonly T[] {
+  const isUnderParent = (thread: T) =>
+    delegatedUnderParent.has(
+      threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+    );
+  return threads.filter(
+    (thread) =>
+      thread.deletedAt === null &&
+      (isDelegatedTaskThread(thread) ||
+        (isListedThreadLineage(thread.lineage) && isUnderParent(thread))) &&
+      isLiveThread(thread, now),
+  );
+}
+
 export function useForkUnlistedChildren<T extends EnvironmentThreadShell>(
   threads: readonly T[],
   delegatedUnderParent: ReadonlySet<string>,
-  /** The shown Space's threads are its inbox. */
-  threadsInbox: boolean,
 ): readonly T[] {
-  const settings = useForkSettings();
-  const nowMinute = useNowMinute();
-  if (!settings.sidebarHierarchyEnabled && !isInboxMode(settings) && !threadsInbox) {
-    return NO_THREADS;
-  }
-  return selectUnlistedChildren(threads, delegatedUnderParent, `${nowMinute}:00.000Z`);
+  return selectUnlistedChildren(threads, delegatedUnderParent, `${useNowMinute()}:00.000Z`);
 }
 
 /**
@@ -191,18 +180,4 @@ export function forkRouteRowThreadKey(
   return unlistedChildren.some((thread) => sidebarThreadKey(thread) === routeThreadKey)
     ? routeThreadKey
     : null;
-}
-
-/**
- * The threads a project scope lists once delegated lanes and subagents follow their parent's
- * project; null leaves upstream's own project filter in charge.
- */
-export function useForkLineageScope(
-  threads: ReadonlyArray<LineageThread>,
-  scopedProjectKeys: ReadonlySet<string> | null,
-  launcherEdges?: LauncherEdges,
-): ReadonlySet<string> | null {
-  const { sidebarHierarchyEnabled, spacesEnabled } = useForkSettings();
-  if (!sidebarHierarchyEnabled && !spacesEnabled) return null;
-  return resolveLineageScopedThreadKeys(threads, scopedProjectKeys, launcherEdges);
 }

@@ -21,7 +21,7 @@ export interface WorkflowFile {
 const nameOf = (path: string) => path.split(/[\\/]/u).findLast((part) => part !== "") ?? path;
 
 /** The folder a file is read in: the thread's when it is in there, else its own. */
-export function workflowFileRoot(path: string, folder: string | undefined): string | null {
+function workflowFileRoot(path: string, folder: string | undefined): string | null {
   if (!isHostPath(path)) return folder ?? null;
   if (
     folder !== undefined &&

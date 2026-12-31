@@ -75,7 +75,7 @@ export interface PanelTabLabel {
 }
 
 /** A tab of a page's own right panel, drawn like T3's. */
-export function PanelTab(props: {
+function PanelTab(props: {
   label: PanelTabLabel;
   active: boolean;
   onActivate: () => void;

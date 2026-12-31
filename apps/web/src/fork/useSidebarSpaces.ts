@@ -6,7 +6,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ContextMenuItem, ContextMenuSource, LocalApi } from "@t3tools/contracts/ipc";
+import type { LocalApi } from "@t3tools/contracts/ipc";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
@@ -30,15 +30,12 @@ import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { isLiveThread } from "./liveThreads.logic";
 import {
   addForkSpace,
   readForkSettings,
   updateForkSettings,
   useForkSettings,
 } from "./forkSettings";
-import { useInboxUiStore } from "./inboxUiStore";
-import { isInboxMode, readLastSidebarView, recordSidebarPlace } from "./inboxView";
 import { readSpaceLastThreads, writeSpaceLastThreads } from "./spaceLastThreads";
 import {
   deleteSpace,
@@ -55,17 +52,10 @@ import {
 import type { LauncherEdges } from "./sidebarLineage";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
 import {
-  sharedLauncherEdges,
   sharedWorkLaunchers,
   useForkLauncherSenders,
   useUnresolvedLaneKeys,
 } from "./useLaunchedLanes";
-import {
-  withThreadPlacementItem,
-  type ThreadPlacementMenuInput,
-  type ThreadPlacementMenuId,
-} from "./threadPlacementMenu";
-import { type SidePanelMenuId, withSidePanelItem } from "./sidePanelLanes";
 import { useOpenAsks, useThreadReads } from "./threadAskStore";
 import { toastDeleted } from "./toastDeleted";
 import { useThreadRuns } from "./useSpaceWorkflows";
@@ -82,23 +72,10 @@ const PROJECT_FILTER_MENU_ID = "filter-by-project";
 const followedRouteKeys = new WeakMap<SidebarRouteReveal, string>();
 // Target of an in-flight Space switch navigation, so the old route doesn't snap back before commit.
 const pendingRouteKeys = new WeakMap<SidebarRouteReveal, string>();
-// A thread opened from outside the sidebar on purpose, which the shown Space keeps beside it.
-const keptRouteKeys = new Set<string>();
-
-/**
- * Opens `ref` next without the sidebar following it into its own Space: an Inbox ask shows
- * over the thread its answers go to, which may be another Space's, in the Space that lists it.
- */
-export function keepSpaceForRoute(ref: ScopedThreadRef): void {
-  keptRouteKeys.clear();
-  keptRouteKeys.add(scopedThreadKey(ref));
-}
-
 export interface ForkSidebarSpaces {
-  readonly enabled: boolean;
-  /** The shown Space's project keys, for the sidebar's project scope; null when Spaces are off. */
-  readonly scopeKeys: ReadonlyArray<string> | null;
-  readonly view: ForkSpacesView | null;
+  /** The shown Space's project keys, for the sidebar's project scope. */
+  readonly scopeKeys: ReadonlyArray<string>;
+  readonly view: ForkSpacesView;
   readonly routeThreadKey: string | null;
   readonly state: SidebarSpacesState;
   readonly save: (next: SidebarSpacesState) => void;
@@ -114,31 +91,13 @@ export interface ForkSidebarSpaces {
    * rest may not have rendered yet, and `restingId` is still the Space before it.
    */
   readonly openResting: (id: string) => void;
-  /**
-   * Shows `spaceId` and opens `ref` there, without the Space's last thread taking over and
-   * without the route pulling the sidebar to another Space that also lists the thread.
-   */
-  readonly openThreadInSpace: (ref: ScopedThreadRef, spaceId: string) => void;
   readonly addSpace: () => void;
   /** Deletes a Space, with a toast that offers Undo. */
   readonly deleteSpace: (space: SidebarSpace) => void;
   readonly editorOpen: boolean;
   readonly setEditorOpen: (open: boolean) => void;
-  /**
-   * The thread menu, with Move to main sidebar / Nest under parent added and the project filter
-   * left out when Spaces are on, and Open in side panel first when `sidePanel` offers it (a
-   * background lane a panel can show).
-   */
-  readonly threadMenu: (api: LocalApi) => {
-    readonly show: <T extends string>(
-      items: readonly ContextMenuItem<T>[],
-      position: { x: number; y: number },
-      source: ContextMenuSource,
-      placement: ThreadPlacementMenuInput,
-      sidePanel?: boolean,
-      options?: { minWidth: number },
-    ) => Promise<T | ThreadPlacementMenuId | SidePanelMenuId | null>;
-  };
+  /** The thread menu without its project filter: the Space is that. */
+  readonly threadMenu: (api: LocalApi) => Pick<LocalApi["contextMenu"], "show">;
   /** Starts the toolbar's new thread in the Space's projects; false leaves it to upstream. */
   readonly newThread: (input: {
     readonly event: ReactMouseEvent | undefined;
@@ -176,7 +135,7 @@ function playSpaceSlide(frame: HTMLElement | null, direction: -1 | 1): void {
 export function useSidebarSpaces(input: {
   readonly groups: ReadonlyArray<SpacesGroup>;
   /** Same-environment launched lanes' launchers, whose Spaces list them too. */
-  readonly launcherEdges?: LauncherEdges;
+  readonly launcherEdges: LauncherEdges;
   readonly routeThreadRef: ScopedThreadRef | null;
   readonly routeDraftProject: Pick<ScopedProjectRef, "environmentId" | "projectId"> | null;
   readonly routeReveal: SidebarRouteReveal;
@@ -205,11 +164,7 @@ export function useSidebarSpaces(input: {
     null,
   );
   const { routeReveal } = input;
-  const enabled = settings.spacesEnabled;
-  const unresolvedLanes = useUnresolvedLaneKeys(
-    enabled ? threads : NO_THREADS,
-    `${nowMinute}:00.000Z`,
-  );
+  const unresolvedLanes = useUnresolvedLaneKeys(threads, `${nowMinute}:00.000Z`);
   const state: SidebarSpacesState = {
     spaces: settings.spaces,
     defaultSpaceId: settings.defaultSpaceId,
@@ -225,51 +180,41 @@ export function useSidebarSpaces(input: {
       ? storedSwipe
       : null;
   if (storedSwipe !== null && swipe === null) setSwipe(null);
-  const routeKept =
-    input.routeThreadRef !== null && keptRouteKeys.has(scopedThreadKey(input.routeThreadRef));
-  const inboxMode = isInboxMode(settings);
   const asks = useOpenAsks();
   const readByUser = useThreadsReadByUser(threads);
   const runs = useThreadRuns();
   const reads = useThreadReads();
   const connected = useConnectedEnvironmentIds();
-  const view = enabled
-    ? buildSpacesView({
-        state: withShownSpace(state, swipe?.shown),
-        groups: input.groups,
-        threads,
-        routeThreadKey,
-        routeChanged:
-          routeThreadKey !== null &&
-          followedRouteKeys.get(routeReveal) !== routeThreadKey &&
-          pendingRouteKeys.get(routeReveal) !== routeThreadKey &&
-          !routeKept,
-        routeDraftProject: input.routeDraftProject,
-        ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
-        requestLaunchers: sharedLauncherEdges(threads, launcherSenders),
-        workLaunchers: sharedWorkLaunchers(threads, launcherSenders),
-        unresolvedLanes,
-        now: `${nowMinute}:00.000Z`,
-        localLastVisitedAt,
-        placementOverrides: settings.threadPlacementOverrides,
-        inboxMode,
-        asks,
-        readByUser,
-        outsideWork: { runs, reads, connected },
-      })
-    : null;
-  const routeSpaceId = view?.routeSpaceId ?? null;
-  const routeOwnerKnown = view?.routeOwnerKnown ?? false;
+  const view = buildSpacesView({
+    state: withShownSpace(state, swipe?.shown),
+    groups: input.groups,
+    threads,
+    routeThreadKey,
+    routeChanged:
+      routeThreadKey !== null &&
+      followedRouteKeys.get(routeReveal) !== routeThreadKey &&
+      pendingRouteKeys.get(routeReveal) !== routeThreadKey,
+    routeDraftProject: input.routeDraftProject,
+    launcherEdges: input.launcherEdges,
+    workLaunchers: sharedWorkLaunchers(threads, launcherSenders),
+    unresolvedLanes,
+    now: `${nowMinute}:00.000Z`,
+    localLastVisitedAt,
+    asks,
+    readByUser,
+    outsideWork: { runs, reads, connected },
+  });
+  const { shownSpace, routeSpaceId, routeOwnerKnown } = view;
+  const shownSpaceId = shownSpace.id;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows a route that opened a thread in another Space into this Mac's stored Space, once per route
   useEffect(() => {
-    if (!enabled || routeThreadKey === null) return;
+    if (routeThreadKey === null) return;
     // A thread whose project has not loaded yet is followed once it has.
     if (!routeOwnerKnown) return;
-    if (pendingRouteKeys.get(routeReveal) === routeThreadKey || routeKept) {
+    if (pendingRouteKeys.get(routeReveal) === routeThreadKey) {
       pendingRouteKeys.delete(routeReveal);
       followedRouteKeys.set(routeReveal, routeThreadKey);
-      keptRouteKeys.clear();
       return;
     }
     if (followedRouteKeys.get(routeReveal) !== routeThreadKey) {
@@ -284,27 +229,22 @@ export function useSidebarSpaces(input: {
         activeSpaceId: next.activeSpaceId,
       });
     }
-  }, [enabled, routeKept, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
+  }, [routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
 
-  const shownSpaceIdForRoute = view?.shownSpace.id ?? null;
   const swiping = swipe !== null;
   const routeInShownSpace =
     routeThreadKey !== null &&
-    shownSpaceIdForRoute !== null &&
-    (view?.spaceIdsByThreadKey.get(routeThreadKey) ?? []).includes(shownSpaceIdForRoute);
+    (view.spaceIdsByThreadKey.get(routeThreadKey) ?? []).includes(shownSpaceId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the open thread as the shown Space's last one, which a later switch back to that Space reopens
   useEffect(() => {
-    if (!enabled || !routeInShownSpace || routeThreadKey === null || shownSpaceIdForRoute === null)
-      return;
-    if (swiping) return;
+    if (!routeInShownSpace || routeThreadKey === null || swiping) return;
     const last = readSpaceLastThreads();
-    writeSpaceLastThreads(rememberSpaceThread(last, shownSpaceIdForRoute, routeThreadKey), last);
-  }, [enabled, routeInShownSpace, routeThreadKey, shownSpaceIdForRoute, swiping]);
+    writeSpaceLastThreads(rememberSpaceThread(last, shownSpaceId, routeThreadKey), last);
+  }, [routeInShownSpace, routeThreadKey, shownSpaceId, swiping]);
 
-  const spaceIdsKey = view?.resolved.spaces.map((space) => space.id).join("\n") ?? null;
+  const spaceIdsKey = view.resolved.spaces.map((space) => space.id).join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forgets the last thread of a deleted Space
   useEffect(() => {
-    if (spaceIdsKey === null) return;
     const last = readSpaceLastThreads();
     writeSpaceLastThreads(pruneSpaceLastThreads(last, spaceIdsKey.split("\n")), last);
   }, [spaceIdsKey]);
@@ -315,8 +255,6 @@ export function useSidebarSpaces(input: {
       defaultSpaceId: next.defaultSpaceId,
       activeSpaceId: next.activeSpaceId,
     });
-  const shownSpace = view?.shownSpace ?? null;
-  const shownSpaceId = shownSpace?.id ?? null;
   // The stored Space, or the one the route just moved to, which is stored next.
   const activeSpaceId = routeSpaceId ?? storedSpaceId;
 
@@ -332,35 +270,24 @@ export function useSidebarSpaces(input: {
 
   const switchTo = (id: string, swiped = false) => {
     setSwipe(null);
-    if (view === null || shownSpace === null) return;
     const { spaces } = view.resolved;
     const from = spaces.findIndex((space) => space.id === activeSpaceId);
     const to = spaces.findIndex((space) => space.id === id);
     if (to < 0 || to === from) return;
-    // A Space left on its Inbox comes back there: its sidebar opens the place once it shows.
-    const threadsInbox = spaces[to]!.threadsInbox === true;
-    const inboxReturn = inboxMode && !threadsInbox && readLastSidebarView(id) === "inbox";
-    const returnKey = inboxReturn
-      ? null
-      : resolveSpaceReturnThread({
-          last: readSpaceLastThreads(),
-          spaceId: id,
-          currentThreadKey: routeThreadKey,
-          spaceIdsByThreadKey: view.spaceIdsByThreadKey,
-          isLive: (key) => {
-            const thread = threads.find(
-              (entry) => scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id)) === key,
-            );
-            return (
-              thread !== undefined &&
-              thread.deletedAt === null &&
-              // Where threads are the inbox, a settled one left open comes back too.
-              (threadsInbox
-                ? thread.archivedAt === null
-                : isLiveThread(thread, new Date().toISOString()))
-            );
-          },
-        });
+    const returnKey = resolveSpaceReturnThread({
+      last: readSpaceLastThreads(),
+      spaceId: id,
+      currentThreadKey: routeThreadKey,
+      spaceIdsByThreadKey: view.spaceIdsByThreadKey,
+      // A settled one left open comes back too.
+      isLive: (key) =>
+        threads.some(
+          (thread) =>
+            thread.deletedAt === null &&
+            thread.archivedAt === null &&
+            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === key,
+        ),
+    });
     const returnRef = returnKey === null ? null : parseScopedThreadKey(returnKey);
     // The open chat stays unless the Space has a thread to return to, and the sidebar must not
     // snap back to the Space of the chat it leaves before the async navigation commits.
@@ -372,18 +299,12 @@ export function useSidebarSpaces(input: {
     // A swipe already brought the page in.
     pendingSlideRef.current =
       swiped || id === shownSpaceId ? null : { targetId: id, direction: to > from ? 1 : -1 };
-    if (inboxReturn) useInboxUiStore.setState({ spaceReturn: { spaceId: id, waitingFor: null } });
     save(setActiveSpace(state, id));
-    if (inboxReturn) return;
-    if (returnRef !== null) {
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: { environmentId: returnRef.environmentId, threadId: returnRef.threadId },
-      });
-    } else {
-      // The route stays, so no route change records it as the new Space's place.
-      recordSidebarPlace(router);
-    }
+    if (returnRef === null) return;
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: returnRef.environmentId, threadId: returnRef.threadId },
+    });
   };
   const setSwiped = (shown: string, resting: string) =>
     setSwipe({
@@ -399,29 +320,7 @@ export function useSidebarSpaces(input: {
     else setSwiped(id, id);
     return id !== activeSpaceId;
   };
-  const openThreadInSpace = (ref: ScopedThreadRef, id: string) => {
-    setSwipe(null);
-    if (view === null || shownSpace === null) return;
-    const { spaces } = view.resolved;
-    const from = spaces.indexOf(shownSpace);
-    const to = spaces.findIndex((space) => space.id === id);
-    if (to < 0) return;
-    const key = scopedThreadKey(resolveListedAncestorThreadRef(ref, threads));
-    completeSidebarRouteReveal(routeReveal);
-    if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
-    pendingRouteKeys.set(routeReveal, key);
-    clearSelection();
-    if (id !== shownSpace.id) {
-      pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
-      save(setActiveSpace(state, id));
-    }
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: ref.environmentId, threadId: ref.threadId },
-    });
-  };
   const addSpace = () => {
-    if (view === null) return;
     completeSidebarRouteReveal(routeReveal);
     if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
     clearSelection();
@@ -449,11 +348,9 @@ export function useSidebarSpaces(input: {
     });
   };
   return {
-    enabled,
-    scopeKeys:
-      view === null || shownSpace === null
-        ? null
-        : (view.projects.groupsBySpace.get(shownSpace.id) ?? []).map((group) => group.projectKey),
+    scopeKeys: (view.projects.groupsBySpace.get(shownSpaceId) ?? []).map(
+      (group) => group.projectKey,
+    ),
     view,
     routeThreadKey,
     state,
@@ -469,34 +366,20 @@ export function useSidebarSpaces(input: {
       setSwipe(null);
       save(setActiveSpace(state, id));
     },
-    openThreadInSpace,
     addSpace,
     deleteSpace: removeSpace,
-    editorOpen: enabled && editorOpen,
+    editorOpen,
     setEditorOpen,
     threadMenu: (api) => ({
-      show: (baseItems, position, source, placement, sidePanel = false, options) => {
-        const items = withSidePanelItem(
-          withThreadPlacementItem(baseItems, placement, {
-            toMain: gt`Move to main sidebar`,
-            toBackground: gt`Nest under parent`,
-            toRunning: gt`Move to Running`,
-          }),
-          sidePanel,
-          gt`Open in side panel`,
-        );
-        if (shownSpace === null) return api.contextMenu.show(items, position, source, options);
-        return api.contextMenu.show(
+      show: (items, ...rest) =>
+        api.contextMenu.show(
           items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID),
-          position,
-          source,
-          options,
-        );
-      },
+          ...rest,
+        ),
     }),
     newThread: ({ event, viewed, onProjectRef, onGroup }) => {
-      if (view === null || shownSpace === null || event?.shiftKey) return false;
-      const groups = view.projects.groupsBySpace.get(shownSpace.id) ?? [];
+      if (event?.shiftKey) return false;
+      const groups = view.projects.groupsBySpace.get(shownSpaceId) ?? [];
       const ref = resolveSpaceNewThreadProjectRef(groups, viewed);
       if (ref !== null) {
         onProjectRef(ref);
@@ -530,8 +413,6 @@ export function useSidebarSpaces(input: {
     },
   };
 }
-
-const NO_THREADS: ReadonlyArray<SpacesThread> = [];
 
 const withShownSpace = (
   state: SidebarSpacesState,

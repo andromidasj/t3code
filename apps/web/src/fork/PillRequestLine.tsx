@@ -18,7 +18,6 @@ import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { WorkLogButton } from "~/components/chat/WorkLog";
 
 import { firstLine, type ThreadRequestKind, type RequestCardItem } from "./threadRequest.logic";
-import { useInboxRequestLabels } from "./InboxRequestBar";
 import { KeptFieldsContext } from "./keptFields";
 import { pillKeptFields, PillRequestsContext, usePillRequest } from "./statusPillStore";
 
@@ -38,7 +37,16 @@ export const REQUEST_ICON: Readonly<Record<RequestCardKind, ReactNode>> = {
 export function useRequestLabels(): Readonly<Record<RequestCardKind, string>> {
   const gt = useGT();
   return {
-    ...useInboxRequestLabels(),
+    secret: gt({ context: "a thread waiting on the user to enter a secret" })`Asking for a secret`,
+    link: gt({
+      context: "a thread waiting on the user to link a machine",
+    })`Asking to link a machine`,
+    approval: gt({ context: "a thread waiting on the user's approval" })`Needs approval`,
+    question: gt({
+      context: "a thread waiting on the user's answer to its question",
+    })`Has a question`,
+    plan: gt({ context: "a thread waiting on the user to review its plan" })`Has a plan to review`,
+    action: gt({ context: "a thread waiting on something only the user can do" })`Waiting on you`,
     handoff: gt({ context: "a thread waiting on the user to move it" })`Asking to move this thread`,
     feedback: gt({
       context: "a thread waiting on the user to send its report",

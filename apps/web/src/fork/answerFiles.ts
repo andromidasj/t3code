@@ -41,7 +41,7 @@ export async function saveAnswerImages(target: ComposerThreadTarget): Promise<vo
  * Moves a draft's files and images to another, as many as its message has room for, chips and all;
  * true when some had none. A preview annotation's screenshot stays with it.
  */
-export function moveAttachments(from: DraftId, to: ComposerThreadTarget): boolean {
+function moveAttachments(from: DraftId, to: ComposerThreadTarget): boolean {
   const store = useComposerDraftStore.getState();
   const draft = store.getComposerDraft(from);
   const annotations = new Set(draft?.previewAnnotations.map(({ id }) => id));

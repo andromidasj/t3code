@@ -4,7 +4,6 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useSyncExternalStore } from "react";
 
-import type { ThreadPlacementOverrides } from "./forkSettings";
 import { followsSettledParent } from "./settleCascade";
 import { isThreadRunning, isWaitingOnUser } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
@@ -165,7 +164,6 @@ export function intermediateOwnerKeys(marks: SettleWhenDoneMarks): string[] {
 export type SettleWhenDoneVerdict = "wait" | "settle" | "clear";
 
 export interface SettleWhenDoneContext {
-  readonly placementOverrides: ThreadPlacementOverrides;
   readonly now: string;
   readonly launcherEdges?: LauncherEdges;
 }
@@ -173,8 +171,8 @@ export interface SettleWhenDoneContext {
 /**
  * What to do with a marked lane now. "settle" once it finished cleanly; "clear" (leave it open)
  * when it needs the user, its run ended any other way, it settled some other way, or the user
- * took it over so it no longer follows its parent (wrote in it, pinned it, snoozed it or moved
- * it to the main list). A lane this client cannot see yet waits.
+ * took it over so it no longer follows its parent (wrote in it, pinned it or snoozed it). A lane
+ * this client cannot see yet waits.
  */
 export function settleWhenDoneVerdict(
   thread: EnvironmentThreadShell | null,

@@ -109,9 +109,7 @@ function SpaceEditor({
   const machineByEnvironmentId = useEnvironmentMachines();
   const [name, setName] = useState(space.name);
   const [workflowTag, setWorkflowTag] = useState(space.workflowTag ?? "");
-  const view = spaces.view;
-  if (view === null) return null;
-  const { resolved, projects } = view;
+  const { resolved, projects } = spaces.view;
   const isDefault = resolved.defaultSpace.id === space.id;
   const index = resolved.spaces.findIndex((candidate) => candidate.id === space.id);
   const mine = projects.groupsBySpace.get(space.id) ?? [];
@@ -322,41 +320,23 @@ function SpaceEditor({
           }}
         />
       </label>
-      <label className="flex min-h-7 cursor-pointer items-center justify-between gap-2 px-0.5 text-sm">
-        <span className="flex flex-col">
-          <span>{gt`Threads are the inbox`}</span>
-          <span className="text-muted-foreground text-xs">
-            {gt`What needs you leads the thread list, and you answer in the thread.`}
-          </span>
-        </span>
-        <Switch
-          checked={space.threadsInbox === true}
-          aria-label={gt`Threads are the inbox`}
-          data-testid="space-editor-threads-inbox"
-          onCheckedChange={(checked) =>
-            save(updateSpace(state, space.id, { threadsInbox: checked }))
-          }
+      <label className="flex h-7.5 items-center justify-between gap-2 px-0.5 text-sm">
+        <span className="shrink-0">{gt`Workflow tag`}</span>
+        <Input
+          size="sm"
+          value={workflowTag}
+          maxLength={40}
+          spellCheck={false}
+          aria-label={gt`Tag of this Space's workflow runs`}
+          placeholder={`space:${spaceWorkflowSlug({ name: space.name })}`}
+          className="w-40"
+          onChange={(event) => {
+            const next = event.currentTarget.value;
+            setWorkflowTag(next);
+            save(updateSpace(state, space.id, { workflowTag: next.trim() }));
+          }}
         />
       </label>
-      {space.threadsInbox === true ? (
-        <label className="flex h-7.5 items-center justify-between gap-2 px-0.5 text-sm">
-          <span className="shrink-0">{gt`Workflow tag`}</span>
-          <Input
-            size="sm"
-            value={workflowTag}
-            maxLength={40}
-            spellCheck={false}
-            aria-label={gt`Tag of this Space's workflow runs`}
-            placeholder={`space:${spaceWorkflowSlug({ name: space.name })}`}
-            className="w-40"
-            onChange={(event) => {
-              const next = event.currentTarget.value;
-              setWorkflowTag(next);
-              save(updateSpace(state, space.id, { workflowTag: next.trim() }));
-            }}
-          />
-        </label>
-      ) : null}
       <div className="mt-1 flex items-center gap-1">
         <SharedTooltipTrigger
           label={gt`Move left`}

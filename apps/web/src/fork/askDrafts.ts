@@ -6,10 +6,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { discardComposerDraft } from "~/lib/discardComposerDraft";
 
 import { askPanelKey, discardAskDrafts, readAskDrafts, useAskPanelStore } from "./askPanelStore";
-import { useForkSettings } from "./forkSettings";
-import { useSidebarSpaceId } from "./sidebarSpace";
 import { threadAskCache, useSendingAsksStore } from "./threadAskStore";
-import { threadsInboxSpace } from "./threadsInboxMode";
 
 const draftedThreads = () =>
   Object.keys(useAskPanelStore.getState()).filter((key) => readAskDrafts(key).length > 0);
@@ -34,16 +31,10 @@ useComposerDraftStore.subscribe((next, previous) => {
   if (next.draftsByThreadKey !== previous.draftsByThreadKey) sync();
 });
 
-/**
- * Whether the thread's panel holds an answer to an open ask that hasn't been sent, in a list of a
- * Space that shows the panel.
- */
+/** Whether the thread's panel holds an answer to an open ask that hasn't been sent. */
 export function useThreadHasAskDraft(ref: ScopedThreadRef | null): boolean {
   const key = ref === null ? null : askPanelKey(ref);
-  const held = useDraftedThreads(({ keys }) => key !== null && keys.has(key));
-  const settings = useForkSettings();
-  const spaceId = useSidebarSpaceId();
-  return held && threadsInboxSpace(settings, spaceId) !== null;
+  return useDraftedThreads(({ keys }) => key !== null && keys.has(key));
 }
 
 /** Discards the thread's unsent message, and its answers where the row shows them, with one Undo. */

@@ -81,7 +81,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -128,9 +128,6 @@ import {
 import {
   buildSidebarProjectPickerEntries,
   projectGroupsSpanEnvironments,
-  resolveSidebarProjectScope,
-  filterSidebarProjectScopeKeysByEnvironment,
-  resolveSidebarProjectScopeKey,
   getSidebarProjectSettingsKey,
   type SidebarProjectSnapshot,
 } from "../sidebarProjectGrouping";
@@ -159,11 +156,9 @@ import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
   useEnvironmentMachines,
-  usePrimaryEnvironmentId,
 } from "../state/environments";
 import {
   readThreadShell,
-  useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
   useProjects,
   useServerConfigEnvironmentIds,
@@ -173,7 +168,7 @@ import {
 import { usePagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
+import { projectIconFallbacksByKeyAtom } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
@@ -220,6 +215,7 @@ import {
   orderItemsByPreferredIds,
   planSidebarGroupMove,
   planSidebarThreadDrop,
+  resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
@@ -247,19 +243,13 @@ import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
-import {
-  completeSidebarRouteReveal,
-  resolveSidebarRouteReveal,
-  type SidebarRouteReveal,
-  useActiveRowReveal,
-} from "./sidebar/routeReveal";
+import { type SidebarRouteReveal, useActiveRowReveal } from "./sidebar/routeReveal";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import { Button } from "./ui/button";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
   joinableGroups,
@@ -277,23 +267,14 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
-import { InboxSections } from "~/fork/InboxSidebar";
-import { useForkSettings } from "~/fork/forkSettings";
-import { useInboxShown } from "~/fork/InboxItemScope";
-import { overlayOwnsKey } from "~/fork/overlays";
-import { inboxDigitChordLabels } from "~/fork/inboxShortcuts.logic";
-import { groupNeed } from "~/fork/threadsInbox.logic";
+import { openArtifactTakes } from "~/fork/artifactKeys";
+import { groupNeed, LIST_SORTS_BY_NEED } from "~/fork/threadsInbox.logic";
 import { planThreadsInboxAdvance } from "~/fork/threadsInboxAdvance";
 import { ThreadsInboxNav } from "~/fork/ThreadsInboxNav";
 import { forkRowNeed } from "~/fork/threadsInboxRow";
 import type { SpaceThreadsInbox } from "~/fork/spacesView.logic";
-import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
-import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
-import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
 import {
   forkRouteRowThreadKey,
-  useForkLineageScope,
   threadsInboxPartition,
   useForkSidebarHierarchy,
   useForkUnlistedChildren,
@@ -302,14 +283,10 @@ import { SpaceFrame } from "~/fork/SpaceFrame";
 import { SpacePager } from "~/fork/SpacePager";
 import { SpaceHeader } from "~/fork/SpaceHeader";
 import { SpaceDots } from "~/fork/SpaceDots";
-import type { LauncherEdges } from "~/fork/sidebarLineage";
-import { isSidePanelMenuId } from "~/fork/sidePanelLanes";
-import { useForkLaneSidePanel } from "~/fork/useForkLaneSidePanel";
-import { applyThreadPlacement, isThreadPlacementMenuId } from "~/fork/threadPlacementMenu";
+import { resolveLineageScopedThreadKeys } from "~/fork/sidebarLineage";
 import { useForkLauncherEdges } from "~/fork/useLaunchedLanes";
 import { useSidebarSpaces } from "~/fork/useSidebarSpaces";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -474,9 +451,8 @@ type SidebarOptimisticDrop = {
 
 interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
-  readonly scopedProjectKeys: ReadonlySet<string> | null;
-  /** Fork: the scope's threads with delegated lanes following their parent; null for upstream's. */
-  readonly forkLineageScope: ReadonlySet<string> | null;
+  /** Fork: the Space's threads, where delegated lanes follow their parent. */
+  readonly forkLineageScope: ReadonlySet<string>;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
@@ -535,10 +511,6 @@ function deriveSidebarReorderKeys(input: {
   return { pinnedKeysById, activeKeysById, reorderableKeys };
 }
 
-function scrollSidebarToTop(content: HTMLElement | null) {
-  content?.closest("[data-slot=scroll-area-viewport]")?.scrollTo({ top: 0 });
-}
-
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 }
@@ -572,13 +544,11 @@ function useSidebarThreads(input: {
   /** Fork: a swipe shows another Space for now, so this one's settled rows stay as they were. */
   readonly forkSwiping: boolean;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
-  readonly forkLineageScope: ReadonlySet<string> | null;
-  /** Fork: live tasks delegated from a listed thread, which nest or group under their parent. */
+  readonly forkLineageScope: ReadonlySet<string>;
+  /** Fork: live tasks delegated from a listed thread, which upstream lists nowhere. */
   readonly forkUnlistedChildren: readonly EnvironmentThreadShell[];
-  /** Fork: same-environment launched lanes' launchers, which they nest or group under. */
-  readonly forkLauncherEdges: LauncherEdges;
-  /** Fork: what needs the user, where the shown Space's threads are its inbox. */
-  readonly forkInbox: SpaceThreadsInbox | null;
+  /** Fork: what needs the user in the shown Space. */
+  readonly forkInbox: SpaceThreadsInbox;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -597,7 +567,6 @@ function useSidebarThreads(input: {
     scopedProjectKeys,
     forkLineageScope,
     forkUnlistedChildren,
-    forkLauncherEdges,
     forkInbox,
     serverConfigs,
     connectedEnvironmentIds,
@@ -610,9 +579,8 @@ function useSidebarThreads(input: {
     keepEmptyFolders: keepEmpty,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
-  // Folders already separate the work, so boring mode has no Working shelf.
-  const workingShelfSetting = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
-  const workingShelfEnabled = forkInbox !== null || (workingShelfSetting && folderGroups === null);
+  // Fork: what works leaves the list for its own shelf, whatever the setting.
+  const workingShelfEnabled = true;
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -652,7 +620,6 @@ function useSidebarThreads(input: {
 
   const upstreamPartition = partitionSidebarThreads({
     threads,
-    scopedProjectKeys,
     forkLineageScope,
     delegatedUnderParent,
     serverConfigs,
@@ -662,26 +629,18 @@ function useSidebarThreads(input: {
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
-  const listedPartition =
-    forkInbox === null ? upstreamPartition : threadsInboxPartition(upstreamPartition);
-  const partition = useForkSidebarHierarchy(listedPartition, {
+  const partition = useForkSidebarHierarchy(threadsInboxPartition(upstreamPartition), {
     lineageThreads: threads,
     // The scope the partition used, so a child lists only where its parent can.
     unlistedChildren: forkUnlistedChildren.filter((thread) =>
-      forkLineageScope === null
-        ? scopedProjectKeys === null ||
-          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)
-        : forkLineageScope.has(threadShellKey(thread)),
+      forkLineageScope.has(threadShellKey(thread)),
     ),
-    launcherEdges: forkLauncherEdges,
     inbox: forkInbox,
     openThreadKey: routeRowThreadKey,
   });
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
-  // An open nested lane has no row; the lists hold its parent, which must stay visible.
-  const listedRouteThreadKey = resolveListedRouteKey(partition.forkHierarchy, routeRowThreadKey);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -698,7 +657,7 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
-    workingRouteThreadKey: listedRouteThreadKey,
+    workingRouteThreadKey: routeRowThreadKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
@@ -727,7 +686,7 @@ function useSidebarThreads(input: {
           // A closed folder previews nothing; either way the open thread stays listed.
           const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
           const tail = folder.threads.slice(previewCount);
-          const hidden = tail.filter((thread) => threadShellKey(thread) !== listedRouteThreadKey);
+          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
@@ -736,7 +695,7 @@ function useSidebarThreads(input: {
               ? folder.threads
               : [
                   ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, listedRouteThreadKey),
+                  ...routeThreadOnly(tail, routeRowThreadKey),
                 ],
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
             canShowLess: showAll && hidden.length > 0,
@@ -774,7 +733,7 @@ function useSidebarThreads(input: {
             ...workingThreads,
             ...snoozedThreads,
             ...settledThreads,
-            ...partition.forkHierarchy.hiddenThreads,
+            ...partition.forkHiddenThreads,
           ],
     settledVisibleCount,
     settledCount,
@@ -819,7 +778,6 @@ function useSidebarThreads(input: {
 function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const {
     threads,
-    scopedProjectKeys,
     delegatedUnderParent,
     serverConfigs,
     optimisticDrop,
@@ -832,12 +790,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
     // Fork: the lineage scope lists delegated lanes beside their parent, whatever their project.
-    threads:
-      forkLineageScope === null
-        ? threads
-        : threads.filter((thread) => forkLineageScope.has(threadShellKey(thread))),
+    threads: threads.filter((thread) => forkLineageScope.has(threadShellKey(thread))),
     now: preciseNow,
-    scopedProjectKeys: forkLineageScope === null ? scopedProjectKeys : null,
+    scopedProjectKeys: null,
     delegatedUnderParent,
     workingShelfEnabled,
     sortActiveBySend,
@@ -1003,16 +958,12 @@ function isOptimisticDropReleased(input: {
 }
 
 // Build maps in a hook so the compiler can prove they are frozen and cache them.
-function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
+function useSidebarLookups() {
   const projects = useProjects();
   const environments = useEnvironmentIdentities();
-  const allServerConfigs = useServerConfigEnvironmentIds();
-  const serverConfigs =
-    excludedEnvironmentIds.size === 0
-      ? allServerConfigs
-      : new Set([...allServerConfigs].filter((id) => !excludedEnvironmentIds.has(id)));
+  const serverConfigs = useServerConfigEnvironmentIds();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
-  const projectGroups = useSidebarProjectGroups(excludedEnvironmentIds);
+  const projectGroups = useSidebarProjectGroups();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const projectIconFallbacksByKey = useAtomValue(projectIconFallbacksByKeyAtom(groupingSettings));
   const environmentLabelById = new Map(
@@ -1093,10 +1044,7 @@ function useSidebarRowLayout() {
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const messages = useMessages();
-  const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
-  const excludedEnvironmentIds = new Set(excludedIds);
   const {
-    environments,
     projects,
     serverConfigs,
     projectGroups,
@@ -1105,7 +1053,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectByKey,
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
-  } = useSidebarLookups(excludedEnvironmentIds);
+  } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -1118,7 +1066,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
     settleThread,
-    settleBackgroundLanes,
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
@@ -1181,7 +1128,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const manualProjectOrder = useClientSettings(
     (settings) => settings.sidebarProjectSortOrder === "manual",
   );
@@ -1191,7 +1137,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
@@ -1211,15 +1156,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
-  const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
-  const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
-  const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
-  const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
-  const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
@@ -1227,9 +1167,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchHighlightMoved = useStore(searchHighlight, ({ key }) => key !== null);
   const [lostSearchHighlightKey, setLostSearchHighlightKey] = useState<string | null>(null);
   const clearSearchHighlight = () => searchHighlight.setState({ key: null, scrollIntoView: true });
-  const connectedEnvironmentIds = useConnectedEnvironmentIds().filter(
-    (id) => !excludedEnvironmentIds.has(id),
-  );
+  const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
@@ -1303,59 +1241,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const pagePanelRef = usePagePanelRef();
   const shortcutPanelRef = routeThreadRef ?? pagePanelRef;
 
-  // A selection made under one scope can hold threads the next scope hides.
-  // The viewport outlives the scope and does not anchor, so a new list starts at the top.
-  const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
-    // Fork: a reveal still pending from an earlier route must not widen the scope just picked.
-    completeSidebarRouteReveal(routeReveal);
-    clearSelection();
-    setPersistedProjectScopeKeys(keys);
-    scrollSidebarToTop(sidebarContentRef.current);
-  });
-  // A scope whose project is gone reads as all projects once every snapshot has
-  // loaded. The stored keys are left alone, so the scope returns with its project.
-  // An archived project's scope reads as all projects, matching the menu.
   const scopeGroups = pickableProjectGroups(projectGroups);
-  const resolveProjectScope = (keys: readonly string[]) =>
-    resolveSidebarProjectScope({
-      groups: projectGroups,
-      keys,
-      settings: projectGroupingSettings,
-      canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
-    });
-  // Fork: with Spaces on, the shown Space's projects are the scope.
-  const forkSpaceScopeKeys = forkSpaces.scopeKeys;
-  const forkSpaceGroups =
-    forkSpaceScopeKeys === null
-      ? []
-      : scopeGroups.filter((project) => forkSpaceScopeKeys.includes(project.projectKey));
-  const chosenProjectScope =
-    forkSpaceScopeKeys === null
-      ? resolveProjectScope(persistedProjectScopeKeys)
-      : {
-          projectScopeKeys: forkSpaceScopeKeys,
-          projectGroups: forkSpaceGroups,
-          scopedProjectKeys: new Set(
-            forkSpaceGroups.flatMap((project) =>
-              project.memberProjectRefs.map(
-                (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
-              ),
-            ),
-          ),
-        };
+  // Fork: the shown Space's projects are the scope, in place of upstream's project and machine
+  // filters (`SidebarProjectScopeMenu`).
+  const projectScopeKeys = forkSpaces.scopeKeys;
+  const scopedProjectGroups = scopeGroups.filter((project) =>
+    projectScopeKeys.includes(project.projectKey),
+  );
+  const scopedProjectKeys = new Set(
+    scopedProjectGroups.flatMap((project) =>
+      project.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+    ),
+  );
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  // Fork: the shown Space's Inbox tree sits above its threads; an Inbox place owns the step keys.
-  const forkInbox = forkSpaces.view?.inbox ?? null;
-  const forkInboxSpaceId = forkSpaces.view?.shownSpace.id ?? null;
-  const forkInboxActive = useInboxShown() && showThreadList;
-  const forkInboxShortcuts = useForkSettings().inboxShortcuts;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
-  const threads =
-    excludedEnvironmentIds.size === 0
-      ? allThreads
-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+  const forkInbox = forkSpaces.view.inbox;
+  const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1366,19 +1268,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             : thread,
         );
   // Fork: a delegated task the fork lists is its own row, not its parent's.
-  const forkUnlistedChildren = useForkUnlistedChildren(
-    threads,
-    delegatedUnderParent,
-    forkInbox !== null,
-  );
+  const forkUnlistedChildren = useForkUnlistedChildren(threads, delegatedUnderParent);
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
       : (forkRouteRowThreadKey(routeThreadKey, forkUnlistedChildren) ??
         scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads)));
-  const forkLineageScope = useForkLineageScope(
+  const forkLineageScope = resolveLineageScopedThreadKeys(
     threads,
-    chosenProjectScope.scopedProjectKeys,
+    scopedProjectKeys,
     forkLauncherEdges,
   );
   // The open draft's first send names its thread in place; a finalized draft reached by
@@ -1395,90 +1293,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? null
         : `page:${routeUtilityPathname}`);
 
-  // History, the palette and links can open a thread the scope hides or the list
-  // scrolled away; a remount starts at the top, so each mount scrolls to the open
-  // thread once. Render decides the widening, so the first frame of the new route
-  // already lists the row; the active row's ref callback scrolls to it.
-  const { hiddenThread: revealHiddenThread } = resolveSidebarRouteReveal({
-    reveal: routeReveal,
-    routeKey: routeRevealKey,
-    routeKeyInPlace,
-    isSearching: !showThreadList,
-    scopedProjectKeys: chosenProjectScope.scopedProjectKeys,
-    delegatedUnderParent,
-    // An unsent draft's key names no thread, so it never scans the list.
-    // Fork: a delegated lane the scope lists through its parent needs no widening; with Spaces on,
-    // the sidebar follows the route to its Space instead.
-    findThread: (key) =>
-      key === routeRowThreadKey && !forkSpaces.enabled && !forkLineageScope?.has(key)
-        ? threads.find((candidate) => threadShellKey(candidate) === key)
-        : undefined,
-  });
-  const revealProjectGroup =
-    revealHiddenThread === null
-      ? undefined
-      : scopeGroups.find((group) =>
-          group.memberProjectRefs.some(
-            (ref) =>
-              ref.environmentId === revealHiddenThread.environmentId &&
-              ref.projectId === revealHiddenThread.projectId,
-          ),
-        );
-  // A thread of an archived or missing project has no scope to add, so all projects show.
-  const widenedProjectScopeKeys =
-    revealHiddenThread === null
-      ? null
-      : revealProjectGroup === undefined
-        ? []
-        : [...persistedProjectScopeKeys, revealProjectGroup.projectKey];
-  const {
-    projectScopeKeys,
-    projectGroups: scopedProjectGroups,
-    scopedProjectKeys,
-  } = widenedProjectScopeKeys === null
-    ? chosenProjectScope
-    : resolveProjectScope(widenedProjectScopeKeys);
-  const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
-  const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
-    const keys = filterSidebarProjectScopeKeysByEnvironment({
-      groups: projectGroups,
-      environmentIds: environments.map((environment) => environment.environmentId),
-      keys: persistedProjectScopeKeys,
-      settings: projectGroupingSettings,
-      excludedEnvironmentIds: next,
-    });
-    clearSelection();
-    clearSearchHighlight();
-    scrollSidebarToTop(sidebarContentRef.current);
-    useUiStateStore.setState({
-      sidebarExcludedEnvironmentIds: [...next],
-      sidebarProjectScopeKeys: [...keys],
-    });
-  });
-  const toggleProjectScopeKey = useStableCallback((key: string) =>
-    setProjectScopeKeys(
-      projectScopeKeys.includes(key)
-        ? persistedProjectScopeKeys.filter(
-            (candidate) =>
-              resolveSidebarProjectScopeKey({
-                groups: projectGroups,
-                key: candidate,
-                settings: projectGroupingSettings,
-              }) !== key,
-          )
-        : [...persistedProjectScopeKeys, key],
-    ),
-  );
-  // The widened scope outlives the reveal, so it is written back to the persisted
-  // scope. Route changes arrive from history, links and the palette, and only this
-  // component holds the project groups that decide a widening, so no single
-  // navigation handler can make the write.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope back to the persisted sidebar scope and clears selection
-  useEffect(() => {
-    if (widenedProjectScopeKeys === null) return;
-    clearSelection();
-    setPersistedProjectScopeKeys(widenedProjectScopeKeys);
-  }, [clearSelection, widenedProjectScopeKeys, setPersistedProjectScopeKeys]);
+  const projectScopeKey = JSON.stringify(projectScopeKeys);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
   // Fork: scrolling to a row a swipe is bringing in would pull its whole Space into view.
   const forkRevealActiveRow = forkSpaces.restingId === null ? revealActiveRow : skipReveal;
@@ -1642,14 +1457,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     sectionByThreadKey,
     pinnedKeys,
     activeKeys,
-    forkHierarchy,
   } = useSidebarThreads({
     projectScopeKey,
     forkSwiping: forkSpaces.restingId !== null,
     scopedProjectKeys,
-    forkLineageScope: widenedProjectScopeKeys === null ? forkLineageScope : null,
+    forkLineageScope,
     forkUnlistedChildren,
-    forkLauncherEdges,
     forkInbox,
     serverConfigs,
     connectedEnvironmentIds,
@@ -1658,14 +1471,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    // Fork: one flat list where threads are the inbox.
-    folderGroups:
-      boringSidebarEnabled && forkInbox === null
-        ? scopedProjectGroups.length === 0
-          ? // An archived project keeps a folder for its active threads, below the rest.
-            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-          : scopedProjectGroups
-        : null,
+    // Fork: one flat list, what needs the user first, so no project folders.
+    folderGroups: null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
@@ -1824,7 +1631,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
-    excludedEnvironmentIds,
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
@@ -1834,17 +1640,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
-  // Fork: no hint for a jump whose chord the shown Inbox takes for its own asks.
-  const forkInboxDigitLabels = forkInboxActive
-    ? inboxDigitChordLabels(forkInboxShortcuts, navigator.platform)
-    : null;
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
     for (const [index, rowKey] of orderedRowKeys.entries()) {
       const jumpCommand = threadJumpCommandForIndex(index);
       if (!jumpCommand) break;
       const label = shortcutLabelForCommand(keybindings, jumpCommand);
-      if (label && !forkInboxDigitLabels?.has(label)) mapping.set(rowKey, label);
+      if (label) mapping.set(rowKey, label);
     }
     return mapping;
   })();
@@ -2151,29 +1953,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
   // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
   // Fork: folded groups' threads too, so none that waits is passed over.
-  const readForkShown = useStableCallback(() =>
-    forkInbox === null || forkInboxSpaceId === null
-      ? null
-      : {
-          spaceId: forkInboxSpaceId,
-          order: [...draftIdByRowKey.keys(), ...allOrderedThreadKeys],
-          needs: forkInbox.needs,
-        },
-  );
+  const readForkShown = useStableCallback(() => ({
+    spaceId: forkSpaces.view.shownSpace.id,
+    order: [...draftIdByRowKey.keys(), ...allOrderedThreadKeys],
+    needs: forkInbox.needs,
+  }));
   const openForkNext = useStableCallback((ref: ScopedThreadRef) => {
     const outline = outlines.get(scopedThreadKey(ref));
     if (outline?.collapsed) toggleGroup(outline.section, outline.group.id);
     void navigateToThread(ref);
   });
+  // Fork: on to the next thread that needs the user.
   const planNextThreadStable = useStableCallback((threadRef: ScopedThreadRef) =>
-    forkInbox === null
-      ? (planForwardNavigation(scopedThreadKey(threadRef), undefined, false) ?? (() => {}))
-      : // Fork: on to the next thread that needs the user, where threads are the inbox.
-        planThreadsInboxAdvance({
-          ref: threadRef,
-          readShown: readForkShown,
-          open: openForkNext,
-        }),
+    planThreadsInboxAdvance({ ref: threadRef, readShown: readForkShown, open: openForkNext }),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's list order in the module-level advanceToNextThread registry
   useEffect(() => registerAdvanceToNextThread(planNextThreadStable), [planNextThreadStable]);
@@ -2259,8 +2051,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // order, so nothing sorts in the list.
   const isContextDrag =
     projectFolders !== null ||
-    // Fork: what needs the user orders the list there.
-    forkInbox !== null ||
+    LIST_SORTS_BY_NEED ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
   const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
@@ -2674,9 +2465,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       !Object.entries(store.draftThreadsByThreadKey).some(
         ([draftKey, session]) =>
           session.promotedTo == null &&
-          !excludedEnvironmentIds.has(session.environmentId) &&
-          (scopedProjectKeys === null ||
-            scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
+          scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`) &&
           (draftTerminalLabel(session, draftTerminalLabels) !== null ||
             composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
       ),
@@ -2720,8 +2509,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeThreads.length +
         workingThreads.length +
         snoozedThreads.length +
-        settledCount +
-        forkHierarchy.hiddenParents.length ===
+        settledCount ===
         0
     ) {
       return [];
@@ -2943,8 +2731,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activationY: dragActivationY ?? null,
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    // Fork: nor does anything move by hand where what needs the user orders the list.
-    if (projectFolders !== null || forkInbox !== null) return;
+    if (projectFolders !== null || LIST_SORTS_BY_NEED) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
     const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
@@ -3548,12 +3335,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
-  // Fork: nested lanes open beside the open thread from their row and the thread menu.
-  const forkLaneSidePanel = useForkLaneSidePanel({
-    hierarchy: forkHierarchy,
-    routeRef: routeThreadRef,
-    onOpenThread: navigateToThread,
-  });
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -3645,28 +3426,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
             position,
             source,
-            {
-              thread,
-              eligible:
-                forkHierarchy.enabled &&
-                !isSettled &&
-                !isSnoozed &&
-                !isPinned &&
-                !forkHierarchy.unlistedChildKeys.has(threadKey),
-            },
-            !fromSearch && forkLaneSidePanel.offers(threadRef),
             { minWidth: 176 },
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
-        if (isSidePanelMenuId(clicked.value)) {
-          forkLaneSidePanel.open(threadRef);
-          return;
-        }
-        if (isThreadPlacementMenuId(clicked.value)) {
-          applyThreadPlacement(thread);
-          return;
-        }
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
@@ -3860,8 +3623,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (isInsideKeybindingCapture(event.target)) return;
-      // Fork: the Inbox steps through its own rows on these keys.
-      if (capture && forkInboxActive) return;
       const command = resolveShortcutCommand(event, keybindings, {
         platform: navigator.platform,
         matchCommand: (candidate) =>
@@ -3887,25 +3648,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const traversalDirection = capture ? threadTraversalDirectionFromCommand(command) : null;
       const jumpIndex = capture ? null : threadJumpIndexFromCommand(command ?? "");
       if (traversalDirection === null && jumpIndex === null) return;
+      if (traversalDirection !== null && openArtifactTakes(event)) return;
       if (blockConfirmationShortcut(event)) return;
       if (traversalDirection !== null) {
         navigateToRowKey(
-          adjacentRowKey({
-            rowKeys: orderedRowKeys,
-            hierarchy: forkHierarchy,
-            currentKey: routeRowKey,
+          resolveAdjacentThreadId({
+            threadIds: orderedRowKeys,
+            currentThreadId: routeRowKey,
             direction: traversalDirection,
-            rowsAfterActive:
-              visibleWorkingThreads.length +
-              visibleSnoozedThreads.length +
-              renderedSettledThreads.length,
           }),
         );
         return;
       }
       if (jumpIndex === null) return;
-      // Fork: from the Inbox, not while a menu, dialog or overlay of its own has the keyboard.
-      if (forkInboxActive && overlayOwnsKey(event)) return;
       navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
     };
     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);
@@ -3918,18 +3673,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   }, [
     draftIdByRowKey,
-    forkHierarchy,
-    forkInboxActive,
     keybindings,
     navigateToDraft,
     navigateToThread,
     orderedRowKeys,
-    renderedSettledThreads.length,
     routeRowKey,
     shortcutPanelRef,
     threadByKey,
-    visibleSnoozedThreads.length,
-    visibleWorkingThreads.length,
   ]);
 
   const showJumpHints = useThreadJumpHintsVisible(keybindings, shortcutPanelRef);
@@ -3943,9 +3693,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
-  const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
   const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
-    hasEnvironmentFilter,
+    false,
     scopeGroups.length,
     projectGroups.length,
   );
@@ -3962,12 +3711,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (startedInSpace) return;
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
-      scopedProjectGroups:
-        hasEnvironmentFilter && scopeGroups.length === 1
-          ? scopeGroups
-          : boringSidebarEnabled
-            ? []
-            : scopedProjectGroups,
+      scopedProjectGroups,
       viewed,
     });
     if (scopedProjectRef) {
@@ -3996,26 +3740,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
-  const forkNesting = useForkSidebarNesting({
-    hierarchy: forkHierarchy,
-    threads,
-    unlistedChildren: forkUnlistedChildren,
-    launcherEdges: forkLauncherEdges,
-    renderedRowKeys: orderedThreadKeys,
-    spaces: forkSpaces,
-    routeThreadKey,
-    routeRowThreadKey,
-    rowToggleHidden: rowLayout.hidden.some((token) => token.id === "subagents"),
-    revealActiveRow: forkRevealActiveRow,
-    projectByKey,
-    environmentLabelById,
-    showEnvironments: showProjectEnvironments,
-    isSearching: isSearchingThreads,
-    onOpenThread: navigateToThread,
-    onThreadContextMenu: handleThreadContextMenu,
-    onSettleBackgroundLanes: (parent) => void settleBackgroundLanes(parent),
-    sidePanel: forkLaneSidePanel,
-  });
   const leaveSearch = (event: ReactFocusEvent<HTMLElement>) => {
     const next = event.relatedTarget;
     if (next && (event.currentTarget.contains(next) || next === clearSearchHistoryRef.current)) {
@@ -4027,26 +3751,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const threadHeader = (
     <SidebarThreadHeader
       // Fork: Spaces replace the project menu.
-      hasProjects={(projects.length > 0 || excludedIds.length > 0) && !forkSpaces.enabled}
-      projectScope={
-        <SidebarProjectScopeMenu
-          triggerRef={projectScopeTriggerRef}
-          environments={environments}
-          excludedEnvironmentIds={excludedEnvironmentIds}
-          onChangeEnvironmentFilter={changeEnvironmentFilter}
-          scopeGroups={scopeGroups}
-          scopedProjectGroups={scopedProjectGroups}
-          projectScopeKeys={projectScopeKeys}
-          showProjectEnvironments={showProjectEnvironments}
-          primaryEnvironmentId={primaryEnvironmentId}
-          environmentMachineById={environmentMachineById}
-          keybindings={keybindings}
-          onSetProjectScopeKeys={setProjectScopeKeys}
-          onToggleProjectScopeKey={toggleProjectScopeKey}
-          onOpenProjectSettings={openProjectSettings}
-          onOpenAddProject={openAddProjectCommandPalette}
-        />
-      }
+      hasProjects={false}
+      projectScope={null}
       onNewThread={handleNewThreadClick}
       newThreadDisabled={projects.length === 0}
       newThreadShortcutLabel={newThreadShortcutLabel}
@@ -4064,31 +3770,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     />
   );
   return (
-    <SidebarFolderDrop className={forkSpaces.enabled ? "isolate overflow-x-clip" : undefined}>
+    <SidebarFolderDrop className="isolate overflow-x-clip">
       <SpaceFrame spaces={forkSpaces} />
       <SidebarChromeHeader isElectron={isElectron} />
-      {/* Fork: with Spaces on, the search stays put above the pages a swipe moves. */}
+      {/* Fork: the search stays put above the pages a swipe moves. */}
       <SpacePager
         spaces={forkSpaces}
         dragging={dragState !== null}
         searching={!showThreadList}
         top={
-          forkSpaces.enabled ? (
-            <div
-              className="px-(--sidebar-content-inset) pt-(--sidebar-content-inset)"
-              onBlur={leaveSearch}
-            >
-              {threadHeader}
-            </div>
-          ) : null
+          <div
+            className="px-(--sidebar-content-inset) pt-(--sidebar-content-inset)"
+            onBlur={leaveSearch}
+          >
+            {threadHeader}
+          </div>
         }
         bottom={<SpaceDots spaces={forkSpaces} />}
       >
         <SidebarContent
           ref={sidebarContentRef}
           className={cn(
-            "min-h-full",
-            forkSpaces.enabled && "overflow-x-clip",
+            "min-h-full overflow-x-clip",
             // dnd-kit scrolls by the labels that open above the lifted row; a short list must have that room.
             dragState !== null &&
               !isContextDrag &&
@@ -4098,59 +3801,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 : "min-h-[calc(100%+3rem)]"),
           )}
           fixedHeader={
-            <SidebarGroup
-              className={cn("z-[1]", forkSpaces.enabled && "-mt-(--sidebar-content-inset)")}
-              onBlur={leaveSearch}
-            >
-              {forkSpaces.enabled ? null : threadHeader}
-              {/* Fork: a Space's projects are no filter to clear. */}
-              {scopedProjectGroups.length > 0 && !showEmptyState && !forkSpaces.enabled ? (
-                <div className="mt-1 flex px-2">
-                  <SharedTooltipTrigger
-                    label={<T>Show all projects</T>}
-                    render={
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        className="max-w-full"
-                        onClick={(event) => {
-                          setProjectScopeKeys([]);
-                          // Clearing unmounts this button; keyboard clicks (detail 0) keep focus in the header.
-                          if (event.detail === 0) projectScopeTriggerRef.current?.focus();
-                        }}
-                      />
-                    }
-                  >
-                    <span className="sr-only">
-                      <T>Show all projects</T>
-                    </span>
-                    <ListFilterIcon aria-hidden />
-                    <span className="truncate" dir="auto">
-                      {scopedProjectGroups.map((project) => project.displayName).join(", ")}
-                    </span>
-                    <XIcon aria-hidden />
-                  </SharedTooltipTrigger>
-                </div>
-              ) : null}
+            <SidebarGroup className="z-[1] -mt-(--sidebar-content-inset)">
               <SpaceHeader spaces={forkSpaces} showEnvironments={showProjectEnvironments} />
-              {forkInbox === null ? (
-                <>
-                  <InboxSections
-                    spaceId={forkInboxSpaceId}
-                    hidden={!showThreadList}
-                    onNewThread={handleNewThreadClick}
-                  />
-                  <SidebarPagesNav />
-                </>
-              ) : (
-                <ThreadsInboxNav hidden={!showThreadList} />
-              )}
-              <SidebarFilterBar
-                hidden={isSearchingThreads}
-                projectScopeKeys={projectScopeKeys}
-                onProjectScopeChange={setProjectScopeKeys}
-              />
-              {forkNesting.strip}
+              <ThreadsInboxNav hidden={!showThreadList} />
             </SidebarGroup>
           }
         >
@@ -4260,28 +3913,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? gt`No threads in these projects yet`
                           : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
                     </span>
-                    <button
-                      type="button"
-                      // Fork: a Space has no "all projects" to show.
-                      hidden={forkSpaces.enabled}
-                      onClick={() => setProjectScopeKeys([])}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                    >
-                      <T>Show all projects</T>
-                    </button>
-                  </>
-                ) : hasEnvironmentFilter ? (
-                  <>
-                    <span>
-                      <T>No threads in the selected environments</T>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => changeEnvironmentFilter(new Set())}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                    >
-                      <T>Show all environments</T>
-                    </button>
                   </>
                 ) : (
                   <T>No threads yet</T>
@@ -4472,10 +4103,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onUnpin={attemptUnpin}
                             onAcknowledgeWoke={acknowledgeWoke}
                             onFileDropThreads={handleFileDrop}
-                            forkChildPill={forkNesting.rowPill(threadKey)}
                             forkNeed={forkRowNeed(
-                              forkInbox?.needs.get(threadKey),
-                              forkInbox?.waitingKeys.has(threadKey) === true,
+                              forkInbox.needs.get(threadKey),
+                              forkInbox.waitingKeys.has(threadKey),
                             )}
                           />
                         );
@@ -4499,8 +4129,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onFileDropDraft={handleFileDrop}
                         />,
                       ];
-                      // Fork: dimmed rows for hidden parents, ranked among the active rows.
-                      let forkTrailingParentsShown = projectFolders !== null;
                       for (const item of sidebarListItems) {
                         if (item.kind === "group") {
                           const outline = groupOutlines.get(item.key);
@@ -4510,11 +4138,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarThreadGroup
                               key={outline.id}
                               outline={outline}
-                              forkNeed={
-                                forkInbox === null
-                                  ? null
-                                  : groupNeed(outline.members.map(threadShellKey), forkInbox.needs)
-                              }
+                              forkNeed={groupNeed(
+                                outline.members.map(threadShellKey),
+                                forkInbox.needs,
+                              )}
                               tint={
                                 groupTintEnabled ? groupIconColor(outline.group.icon) : undefined
                               }
@@ -4601,14 +4228,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         if (item.kind === "thread") {
                           // Folders draw active rows in their own place below.
                           if (projectFolders !== null && item.section === "active") continue;
-                          if (item.section === "active") {
-                            items.push(...forkNesting.hiddenParentRows(item.key));
-                          }
-                          if (!item.hidden) {
-                            const thread = threadByKey.get(item.key)!;
-                            items.push(renderThreadRow(thread, item.section));
-                            items.push(forkNesting.rowChildren(thread));
-                          }
+                          if (!item.hidden)
+                            items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                           continue;
                         }
                         if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -4632,10 +4253,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               />,
                             );
                             for (const thread of folder.threads) {
-                              items.push(
-                                renderThreadRow(thread, "active", folderRow),
-                                forkNesting.rowChildren(thread),
-                              );
+                              items.push(renderThreadRow(thread, "active", folderRow));
                             }
                             if (showMore || folder.canShowLess) {
                               items.push(
@@ -4670,18 +4288,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               );
                             }
                           }
-                          // Fork: folders sort by project, so hidden parents follow them.
-                          items.push(...forkNesting.hiddenParentRows("all"));
                           continue;
-                        }
-                        if (
-                          !forkTrailingParentsShown &&
-                          (item.marker === "working-header" ||
-                            item.marker === "snoozed-header" ||
-                            item.marker === "settled-header")
-                        ) {
-                          forkTrailingParentsShown = true;
-                          items.push(...forkNesting.hiddenParentRows(null));
                         }
                         switch (item.marker) {
                           case "pinned-header":

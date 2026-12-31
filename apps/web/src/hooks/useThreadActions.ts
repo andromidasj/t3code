@@ -1179,13 +1179,6 @@ export function useThreadActions() {
     return result;
   };
 
-  /** Settles a parent's background lanes but not the parent, e.g. for a hidden parent's row. */
-  const settleBackgroundLanes = (parent: ScopedThreadRef) =>
-    settleLanes(parent, [], readSettleCascade(parent), {
-      settledParent: null,
-      quiet: false,
-    });
-
   /**
    * Settles a lane marked to settle when done, now that it has, with no toast or Undo; its own
    * background lanes follow it the same way. `ownerKeys` are its mark's.
@@ -1436,7 +1429,6 @@ export function useThreadActions() {
     deleteThread,
     confirmAndDeleteThread,
     settleThread,
-    settleBackgroundLanes,
     settleFinishedLane,
     unsettleThread,
     snoozeThread,

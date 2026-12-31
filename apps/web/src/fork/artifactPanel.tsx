@@ -1,15 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
-import { LayoutGridIcon, XIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useEffectEvent } from "react";
+import { XIcon } from "lucide-react";
+import { useEffect, useEffectEvent } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
 import { resolveShortcutCommand } from "~/keybindings";
 import {
+  ARTIFACT_PANEL_THREAD_ID,
   selectThreadRightPanelState,
   useRightPanelStore,
   type RightPanelSurface,
@@ -27,24 +27,16 @@ import {
   PanelPullRequestTab,
 } from "./panelTabs";
 
-const BoardRightPanelTab = lazy(() =>
-  import("./BoardRightPanelTab").then((module) => ({ default: module.BoardRightPanelTab })),
-);
-
-// The entry the Inbox page's links use too, so what either left open is there.
-const PANEL_THREAD_ID = ThreadId.make("fork-board:links");
 const NO_TERMINALS: ReadonlyMap<string, string> = new Map();
 
-type LinkSurface = Extract<RightPanelSurface, { kind: "pull-request" | "file" | "board" }>;
+type LinkSurface = Extract<RightPanelSurface, { kind: "pull-request" | "file" }>;
 const isLinkSurface = (surface: RightPanelSurface): surface is LinkSurface =>
-  surface.kind === "pull-request" ||
-  surface.kind === "file" ||
-  (surface.kind === "board" && (surface.itemKey ?? null) !== null);
+  surface.kind === "pull-request" || surface.kind === "file";
 
 /** The page's own right panel entry, where a document's links open; null with nothing connected. */
 export function useArtifactPanelRef(): ScopedThreadRef | null {
   const primary = useConnectedEnvironmentIds()[0];
-  return primary === undefined ? null : scopeThreadRef(primary, PANEL_THREAD_ID);
+  return primary === undefined ? null : scopeThreadRef(primary, ARTIFACT_PANEL_THREAD_ID);
 }
 
 /**
@@ -108,10 +100,7 @@ export function ArtifactPanel(props: { readonly hostRef: ScopedThreadRef }) {
       tabsLabel={gt`Side panel tabs`}
       tabs={surfaces.map((surface) => ({
         id: surface.id,
-        label:
-          surface.kind === "board"
-            ? { title: gt`Board`, icon: <LayoutGridIcon /> }
-            : linkTabLabel(surface),
+        label: linkTabLabel(surface),
         closable: true,
       }))}
       activeTabId={active.id}
@@ -128,7 +117,7 @@ export function ArtifactPanel(props: { readonly hostRef: ScopedThreadRef }) {
     >
       {active.kind === "pull-request" ? (
         <PanelPullRequestTab surface={active} hostRef={hostRef} />
-      ) : active.kind === "file" ? (
+      ) : (
         <OwnedFileTab
           hostRef={hostRef}
           surface={active}
@@ -136,10 +125,6 @@ export function ArtifactPanel(props: { readonly hostRef: ScopedThreadRef }) {
           composerDraftTarget={hostRef}
           onQuote={null}
         />
-      ) : (
-        <Suspense fallback={null}>
-          <BoardRightPanelTab threadRef={hostRef} surface={active} />
-        </Suspense>
       )}
     </PagePanel>
   );

@@ -76,8 +76,6 @@ interface RightPanelActionsInput {
   readonly gitCwd: string | null;
   readonly activeProjectCwd: string | null;
   readonly onDiffPanelOpen: (() => void) | undefined;
-  /** Fork: tabs the panel doesn't show here (the Board beside the Inbox), skipped by its keys. */
-  readonly hiddenSurface?: ((surface: RightPanelSurface) => boolean) | undefined;
 }
 
 export function needsDeviceSetup(
@@ -118,7 +116,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
-    hiddenSurface,
   } = input;
 
   // The window that shows this chat, whose panel and focus these actions move.
@@ -280,7 +277,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useRightPanelStore.getState().byThreadKey,
       activeThreadRef,
       step,
-      hiddenSurface,
     );
     if (!surface) return false;
     activateRightPanelSurface(surface);
@@ -293,7 +289,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useRightPanelStore.getState().byThreadKey,
       activeThreadRef,
       position,
-      hiddenSurface,
     );
     if (!surface) return false;
     activateRightPanelSurface(surface);
@@ -311,7 +306,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       closePreviewPanel();
       return;
     }
-    useRightPanelStore.getState().toggleVisibility(activeThreadRef, view !== window, hiddenSurface);
+    useRightPanelStore.getState().toggleVisibility(activeThreadRef, view !== window);
     dockFloatingPreviewInPanel(activeThreadRef);
     focusActivePanelTerminal(activeThreadRef);
   };

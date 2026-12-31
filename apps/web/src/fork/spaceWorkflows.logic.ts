@@ -77,7 +77,7 @@ export const spaceWorkflowSlug = (space: Pick<SidebarSpace, "name" | "workflowTa
  * The Space each of `runs` belongs to: the one its tag names, or the run that invoked it. One
  * without a tag, or with one no Space has, is the default Space's, so none goes unseen.
  */
-export function workflowRunSpaces(
+function workflowRunSpaces(
   runs: readonly ListedRun[],
   resolved: Pick<ResolvedSpaces, "spaces" | "defaultSpace">,
 ): (runId: string) => string {

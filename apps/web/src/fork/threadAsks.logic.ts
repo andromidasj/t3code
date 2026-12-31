@@ -5,7 +5,7 @@
  */
 
 /** What an answer that is only attachments says, so it still names the item. */
-export const ATTACHED_ANSWER = "(see attached)";
+const ATTACHED_ANSWER = "(see attached)";
 
 export interface AskChoice {
   readonly label: string;

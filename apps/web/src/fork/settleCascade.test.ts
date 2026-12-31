@@ -84,8 +84,8 @@ describe("backgroundDescendants", () => {
       relationshipToParent: "subagent",
     },
   });
-  const settle = (threads: readonly EnvironmentThreadShell[], overrides = {}) =>
-    ids(backgroundDescendants(key(parent), threads, { placementOverrides: overrides, now: NOW }));
+  const settle = (threads: readonly EnvironmentThreadShell[]) =>
+    ids(backgroundDescendants(key(parent), threads, { now: NOW }));
 
   it("stops at a native group, including a delegated task or its descendants", () => {
     const group = { id: "keep", name: "Keep" };
@@ -111,11 +111,10 @@ describe("backgroundDescendants", () => {
     ]);
   });
 
-  it("leaves children the user pinned, wrote in or moved to the main list, and their lanes", () => {
+  it("leaves children the user pinned or wrote in, and their lanes", () => {
     const pinned = shell("pinned", { from: "parent", pinnedAt: AT });
     const wrote = shell("wrote", { from: "parent", latestUserAuthoredMessageAt: AT });
-    const moved = shell("moved", { from: "parent" });
-    const underMoved = shell("under-moved", { from: "moved" });
+    const underWrote = shell("under-wrote", { from: "wrote" });
     const wroteTask = shell("thread:delegated-task:2", {
       lineage: {
         rootThreadId: parent.id,
@@ -124,15 +123,7 @@ describe("backgroundDescendants", () => {
       },
       latestUserAuthoredMessageAt: AT,
     });
-    expect(
-      settle([parent, pinned, wrote, moved, underMoved, wroteTask], { [key(moved)]: "main" }),
-    ).toEqual([]);
-  });
-
-  it("leaves a lane the user wrote in even with a saved background override, and its lanes", () => {
-    const wrote = shell("wrote", { from: "parent", latestUserAuthoredMessageAt: AT });
-    const underWrote = shell("under-wrote", { from: "wrote" });
-    expect(settle([parent, wrote, underWrote], { [key(wrote)]: "background" })).toEqual([]);
+    expect(settle([parent, pinned, wrote, underWrote, wroteTask])).toEqual([]);
   });
 
   it("leaves a lane snoozed until later, and its lanes, but not one whose snooze expired", () => {
@@ -146,7 +137,6 @@ describe("backgroundDescendants", () => {
       snoozedUntil: DateTime.makeUnsafe("2026-12-03T11:00:00.000Z"),
     });
     const result = backgroundDescendants(key(parent), [parent, snoozed, underSnoozed, expired], {
-      placementOverrides: {},
       now: NOW,
     });
     expect(ids(result)).toEqual(["expired"]);
@@ -183,7 +173,6 @@ describe("backgroundDescendants", () => {
   it("follows a lane's launcher when nothing else names its parent", () => {
     const launched = shell("mcp:launch:1", { worktreePath: "/worktrees/one" });
     const result = backgroundDescendants(key(parent), [parent, launched], {
-      placementOverrides: {},
       now: NOW,
       launcherEdges: new Map([[key(launched), key(parent)]]),
     });
@@ -192,7 +181,7 @@ describe("backgroundDescendants", () => {
 
   it("follows the launcher of a lane launched into the project root", () => {
     const launched = shell("mcp:launch:root");
-    const options = { placementOverrides: {}, now: NOW };
+    const options = { now: NOW };
     expect(backgroundDescendants(key(parent), [parent, launched], options)).toEqual([]);
     const result = backgroundDescendants(key(parent), [parent, launched], {
       ...options,

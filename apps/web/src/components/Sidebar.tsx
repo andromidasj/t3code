@@ -158,6 +158,7 @@ import {
   useEnvironmentMachines,
 } from "../state/environments";
 import {
+  useAllEnvironmentShellsBootstrapped,
   readThreadShell,
   useDelegatedUnderParent,
   useProjects,
@@ -272,6 +273,7 @@ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { openArtifactTakes } from "~/fork/artifactKeys";
 import { groupNeed, LIST_SORTS_BY_NEED } from "~/fork/threadsInbox.logic";
 import { planThreadsInboxAdvance } from "~/fork/threadsInboxAdvance";
+import { SidebarInboxZero } from "~/fork/SidebarInboxZero";
 import { ThreadsInboxNav } from "~/fork/ThreadsInboxNav";
 import { forkRowNeed } from "~/fork/threadsInboxRow";
 import type { SpaceThreadsInbox } from "~/fork/spacesView.logic";
@@ -2495,14 +2497,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
-    pinnedThreads.length +
-      activeThreads.length +
-      waitingThreads.length +
-      workingThreads.length +
-      snoozedThreads.length ===
-      0 &&
-    (settledCount === 0 || scopedProjectGroups.length > 0);
-  const showEmptyState = useComposerDraftStore(
+    pinnedThreads.length + activeThreads.length === 0;
+  const nothingListed = useComposerDraftStore(
     (store) =>
       canShowEmptyState &&
       !Object.entries(store.draftThreadsByThreadKey).some(
@@ -2513,6 +2509,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
       ),
   );
+  // Fork: with every thread in a shelf the inbox is clear; upstream's note is for a list with none.
+  const hasShelvedThreads =
+    waitingThreads.length + workingThreads.length + snoozedThreads.length + settledCount > 0;
+  const shellsBootstrapped = useAllEnvironmentShellsBootstrapped();
+  const showInboxZero = nothingListed && hasShelvedThreads && shellsBootstrapped;
+  const showEmptyState = nothingListed && !hasShelvedThreads;
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
@@ -2636,6 +2638,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
+    showInboxZero,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
@@ -3952,22 +3955,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     </button>
                   </>
                 ) : scopedProjectGroups.length > 0 ? (
-                  <>
-                    <span>
-                      {settledCount > 0
-                        ? scopedProjectGroups.length > 1
-                          ? gt`No active threads in these projects`
-                          : gt`No active threads in ${{ project: scopedProjectGroups[0]!.displayName }}`
-                        : scopedProjectGroups.length > 1
-                          ? gt`No threads in these projects yet`
-                          : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
-                    </span>
-                  </>
+                  <span>
+                    {scopedProjectGroups.length > 1
+                      ? gt`No threads in these projects yet`
+                      : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
+                  </span>
                 ) : (
                   <T>No threads yet</T>
                 )}
               </div>
             ) : null}
+            {showInboxZero ? <SidebarInboxZero /> : null}
             {showThreadList ? (
               <DndContext
                 sensors={dndSensors}
@@ -3995,7 +3993,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     role="presentation"
                     className={cn(
                       "relative flex flex-col gap-px",
-                      sidebarListItems.length > 0 && "flex-1",
+                      sidebarListItems.length > 0 && !showInboxZero && "flex-1",
                       actionSweep !== null && "**:pointer-events-none",
                       // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                       // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.

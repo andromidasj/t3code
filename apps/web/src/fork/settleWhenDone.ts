@@ -80,15 +80,42 @@ function writeMarks(next: SettleWhenDoneMarks) {
   for (const listener of listeners) listener();
 }
 
+/** The thread the user settled, which a mark follows from. */
+const rootOwnerOf = (mark: SettleWhenDoneMark) => mark.ownerKeys[0];
+
+export function rootOwnerKeys(marks: SettleWhenDoneMarks): string[] {
+  return [...new Set(Object.values(marks).flatMap((mark) => rootOwnerOf(mark) ?? []))];
+}
+
+// Roots seen settled since they were marked: right after a settle the shell may still show the
+// thread open. Marks from before this start were made on a settle that had landed.
+const settledRoots = new Set(rootOwnerKeys(readSettleWhenDoneMarks()));
+
+/** Another client unsettled `rootKey`, whose own unsettle can't reach the marks kept here. */
+export function observeSettledRoot(
+  rootKey: string,
+  { settledOverride }: Pick<EnvironmentThreadShell, "settledOverride">,
+): void {
+  if (settledOverride === "settled") settledRoots.add(rootKey);
+  // Only the user's own unsettle sets "active"; new activity in the thread clears it instead.
+  else if (settledOverride === "active" && settledRoots.delete(rootKey)) {
+    clearSettleWhenDoneFor(rootKey);
+  }
+}
+
 export function markSettleWhenDone(
   lanes: ReadonlyArray<Pick<EnvironmentThreadShell, "environmentId" | "id">>,
   ownerKeys: (lane: Pick<EnvironmentThreadShell, "environmentId" | "id">) => readonly string[],
 ): void {
   if (lanes.length === 0) return;
   const next: Record<string, SettleWhenDoneMark> = { ...readSettleWhenDoneMarks() };
+  const observed = rootOwnerKeys(next);
   for (const lane of lanes) {
     const ref = scopeThreadRef(lane.environmentId, lane.id);
-    next[scopedThreadKey(ref)] = { ...ref, ownerKeys: ownerKeys(lane) };
+    const mark = { ...ref, ownerKeys: ownerKeys(lane) };
+    const root = rootOwnerOf(mark);
+    if (root !== undefined && !observed.includes(root)) settledRoots.delete(root);
+    next[scopedThreadKey(ref)] = mark;
   }
   writeMarks(next);
 }

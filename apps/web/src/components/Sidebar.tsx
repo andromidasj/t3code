@@ -1274,11 +1274,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? null
       : (forkRouteRowThreadKey(routeThreadKey, forkUnlistedChildren) ??
         scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads)));
-  const forkLineageScope = resolveLineageScopedThreadKeys(
-    threads,
-    scopedProjectKeys,
-    forkLauncherEdges,
-  );
+  const forkLineageScope = new Set([
+    ...resolveLineageScopedThreadKeys(threads, scopedProjectKeys, forkLauncherEdges),
+    ...forkInbox.archivedProjectKeys,
+  ]);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1305,7 +1304,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const stayOnRouteThread = (threadKey: string) =>
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
-  const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
+  // Fork: the Space's archived projects too, whose threads it still lists.
+  const { archivedSpaceByRefKey } = forkSpaces.view.projects;
+  const searchedProjectRefs = projectGroups
+    .flatMap((project) => project.memberProjectRefs)
+    .filter((ref) => {
+      const key = `${ref.environmentId}:${ref.projectId}`;
+      return (
+        scopedProjectKeys.has(key) ||
+        archivedSpaceByRefKey.get(key) === forkSpaces.view.shownSpace.id
+      );
+    });
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1316,9 +1325,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         )
       : undefined;
   const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
-    ...(scopedProjectGroups.length === 0
+    ...(searchedProjectRefs.length === 0
       ? {}
-      : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
+      : { projectIdsByEnvironment: groupProjectIdsByEnvironment(searchedProjectRefs) }),
     ...(searchEnvironmentLabels === undefined
       ? {}
       : { environmentLabels: searchEnvironmentLabels }),

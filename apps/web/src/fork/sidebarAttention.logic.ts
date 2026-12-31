@@ -33,7 +33,8 @@ const NO_ASKS: readonly ThreadAsk[] = [];
 
 /**
  * What a closed sidebar hides: the threads its Spaces say need the user (threadNeed), and those
- * where a guest waits. The open thread never counts.
+ * where a guest waits. A side chat counts only for its own request, which its parent's row shows.
+ * The open thread never counts.
  */
 export function countSidebarAttention(input: {
   readonly threads: readonly EnvironmentThreadShell[];
@@ -47,20 +48,22 @@ export function countSidebarAttention(input: {
   const counts = { approval: 0, input: 0, request: 0, failed: 0, done: 0 };
   for (const thread of input.threads) {
     const key = sidebarThreadKey(thread);
-    if (key === input.openThreadKey || thread.lineage.sideChat === true) continue;
+    if (key === input.openThreadKey) continue;
+    const sideChat = thread.lineage.sideChat === true;
     const kind = threadNeed({
       thread,
-      asks: input.asks.get(key) ?? NO_ASKS,
+      asks: (sideChat ? undefined : input.asks.get(key)) ?? NO_ASKS,
       lastVisitedAt: resolveThreadLastVisitedAt(
         thread.lastVisitedAt,
         input.localLastVisitedAt[key],
       ),
-      lane: !isForkListedLineage(thread) || isInboxLane(thread, input.readByUser),
+      lane: sideChat || !isForkListedLineage(thread) || isInboxLane(thread, input.readByUser),
       readByUser: input.readByUser.has(key),
       now: input.now,
     })?.kind;
     const need = kind === undefined ? null : KIND_OF_NEED[kind];
-    const guest = (thread.pendingGuestMessageCount ?? 0) > 0 && isLiveThread(thread, input.now);
+    const guest =
+      !sideChat && (thread.pendingGuestMessageCount ?? 0) > 0 && isLiveThread(thread, input.now);
     if (guest && need !== "approval" && need !== "input") counts.request += 1;
     else if (need !== null) counts[need] += 1;
   }

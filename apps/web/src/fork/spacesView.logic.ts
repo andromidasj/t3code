@@ -42,6 +42,8 @@ export interface SpaceProjectIndex<G extends SpacesGroup> {
   /** Open project groups by Space, in the project menu's order. */
   readonly groupsBySpace: ReadonlyMap<string, ReadonlyArray<G>>;
   readonly spaceByRefKey: ReadonlyMap<string, string>;
+  /** The same for archived projects, which leave the pickers but keep their threads. */
+  readonly archivedSpaceByRefKey: ReadonlyMap<string, string>;
 }
 
 function indexSpaceProjects<G extends SpacesGroup>(
@@ -50,13 +52,14 @@ function indexSpaceProjects<G extends SpacesGroup>(
 ): SpaceProjectIndex<G> {
   const groupsBySpace = new Map<string, G[]>(resolved.spaces.map((space) => [space.id, []]));
   const spaceByRefKey = new Map<string, string>();
+  const archivedSpaceByRefKey = new Map<string, string>();
   for (const group of groups) {
-    if (group.archived) continue;
     const spaceId = spaceIdForProject(resolved, group.projectKey);
-    groupsBySpace.get(spaceId)!.push(group);
-    for (const ref of group.memberProjectRefs) spaceByRefKey.set(refKey(ref), spaceId);
+    if (!group.archived) groupsBySpace.get(spaceId)!.push(group);
+    const byRefKey = group.archived ? archivedSpaceByRefKey : spaceByRefKey;
+    for (const ref of group.memberProjectRefs) byRefKey.set(refKey(ref), spaceId);
   }
-  return { groupsBySpace, spaceByRefKey };
+  return { groupsBySpace, spaceByRefKey, archivedSpaceByRefKey };
 }
 
 /**
@@ -99,6 +102,8 @@ export interface SpacesView<G extends SpacesGroup> {
 }
 
 export interface SpaceThreadsInbox {
+  /** Threads this Space lists for their archived project, as no open one places them. */
+  readonly archivedProjectKeys: ReadonlySet<string>;
   /** Every thread that needs the user, whatever its Space. */
   readonly needs: ThreadNeeds;
   /** Lanes this Space's list otherwise leaves out, that need the user or are open. */
@@ -204,6 +209,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const readByUser = input.readByUser ?? new Set<string>();
   const spaceIdsByThreadKey = new Map<string, ReadonlyArray<string>>();
   const shownByWork = new Set<string>();
+  const placedByArchived = new Set<string>();
   for (const [key, thread] of lineage) {
     const idsBy = (launchers: LauncherEdges | undefined) =>
       threadSpaceIds(thread, lineage, projects.spaceByRefKey, launchers);
@@ -214,8 +220,14 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       own.length === 0 && (isInboxLane(thread) || input.asks?.has(key) === true)
         ? idsBy(input.workLaunchers)
         : [];
-    spaceIdsByThreadKey.set(key, [...own, ...byWork]);
+    const placed = [...own, ...byWork];
     if (byWork.length > 0) shownByWork.add(key);
+    if (placed.length === 0) {
+      const { archivedSpaceByRefKey } = projects;
+      placed.push(...threadSpaceIds(thread, lineage, archivedSpaceByRefKey, input.launcherEdges));
+      placedByArchived.add(key);
+    }
+    spaceIdsByThreadKey.set(key, placed);
   }
 
   const routeOwners =
@@ -288,6 +300,11 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     stats,
     spaceIdsByThreadKey,
     inbox: {
+      archivedProjectKeys: new Set(
+        [...placedByArchived].filter((key) =>
+          spaceIdsByThreadKey.get(key)!.includes(shownSpace.id),
+        ),
+      ),
       needs,
       laneKeys,
       readByUser,

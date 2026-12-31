@@ -35,6 +35,8 @@ function shell(id: string, options: { lane?: boolean; approval?: boolean; seen?:
 
 it("counts what a closed sidebar hides", () => {
   const open = shell("open");
+  const side = shell("side");
+  const sideChat = { ...side, lineage: { ...side.lineage, sideChat: true } };
   const threads = [
     shell("finished"),
     shell("seen", { seen: true }),
@@ -51,6 +53,8 @@ it("counts what a closed sidebar hides", () => {
         workflowStep: true,
       },
     },
+    { ...sideChat, hasPendingApprovals: true },
+    sideChat,
     { ...shell("settled"), settledOverride: "settled" as const },
     { ...shell("snoozed"), snoozedUntil: "2026-11-29T00:00:00.000Z", snoozedAt: NOW },
     { ...shell("archived"), archivedAt: NOW },
@@ -65,7 +69,7 @@ it("counts what a closed sidebar hides", () => {
       asks: new Map([["env-1:x", []]]),
       readByUser: new Set(),
     }),
-  ).toEqual({ approval: 3, input: 0, request: 0, failed: 0, done: 1 });
+  ).toEqual({ approval: 4, input: 0, request: 0, failed: 0, done: 1 });
 });
 
 it("counts a bot's report the user never opened, though its thread is a lane", () => {

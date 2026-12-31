@@ -192,8 +192,7 @@ export function decodeThreadSurface(
 }
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
-// Fork: upstream's 17, raised once so saved Board tabs, which this build can't show, are dropped.
-const RIGHT_PANEL_STORAGE_VERSION = 1017;
+const RIGHT_PANEL_STORAGE_VERSION = 17;
 
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
   EnvironmentId.make("pull-requests-panel"),
@@ -2000,6 +1999,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       }),
       migrate: migratePersistedRightPanelState,
+      // Fork: an older fork build saves Board tabs under this same version. Raising it would stop
+      // two tabs on different builds from merging what they save.
+      merge: (saved, current) => ({
+        ...current,
+        ...(saved as Partial<RightPanelStoreState> | undefined),
+        byThreadKey: migratePersistedRightPanelState(saved).byThreadKey,
+      }),
       onRehydrateStorage: () => (state) => {
         for (const thread of Object.values(state?.byThreadKey ?? {})) {
           for (const surface of thread.surfaces) {

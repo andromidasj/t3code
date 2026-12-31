@@ -170,7 +170,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
      clears all. A bot's thread hides by who reads it: one that another thread launched, delegated or runs
      as a workflow step lists only while it has an ask or a request, in its launcher's
-     Space; pin it or write in it to keep it. One no thread reads is yours once its run ends, unread or failed first, and
+     Space, or in its own project's once it is in a thread group (the server may group it with its launcher), pinned or written in;
+     pin it or write in it to keep it. One no thread reads is yours once its run ends, unread or failed first, and
      stays until settled (`threadsReadByUser.logic.ts`): a schedule opened it, or a script over MCP or a jobs thread
      launched it (titled `<desk> · scheduled jobs` or `<desk> · automations (<area>)`, or opened by a schedule and never
      written in) and it has no worktree of its own, which only builders get. Such reports don't settle with their jobs thread.

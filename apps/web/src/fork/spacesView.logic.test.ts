@@ -153,6 +153,26 @@ describe("Space membership", () => {
     expect(needing(parent, chat)).toEqual([0, 0, 0]);
   });
 
+  it("keeps an archived project's open threads in the Space the project was in", () => {
+    const own = thread("own", "old", { approval: true });
+    const filed = state();
+    const spaces = filed.spaces.map((space) =>
+      space.id === "work" ? { ...space, projectKeys: [...space.projectKeys, "key:old"] } : space,
+    );
+    const shown = (activeSpaceId: string, saved = filed.spaces) => {
+      const { stats, inbox, projects } = view([own], {
+        state: state({ activeSpaceId, spaces: saved }),
+      });
+      const listed = inbox.archivedProjectKeys.has(key(own));
+      const picked = [...projects.groupsBySpace.values()].flat().map((entry) => entry.projectKey);
+      return [stats.get(activeSpaceId)?.needsCount, listed, picked.includes("key:old")];
+    };
+    expect(shown("home")).toEqual([1, true, false]);
+    expect(shown("work")).toEqual([0, false, false]);
+    expect(shown("home", spaces)).toEqual([0, false, false]);
+    expect(shown("work", spaces)).toEqual([1, true, false]);
+  });
+
   it("shows a grouped lane's ask in its launcher's Space when its own project has none", () => {
     const parent = thread("parent", "chief");
     const shown = (lane: Thread) => {

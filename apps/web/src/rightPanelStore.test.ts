@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -134,6 +134,27 @@ describe("rightPanelStore", () => {
     stop();
     store.openFile(refA, "src/after.ts");
     expect(shown).toBe(3);
+  });
+
+  it("drops an older fork build's Board tab and keeps the rest it saved", async () => {
+    const { storage, name } = useRightPanelStore.persist.getOptions();
+    useRightPanelStore.getState().openFile(refA, "src/a.ts");
+    useRightPanelStore.getState().openTerminal(refA, "one");
+    useRightPanelStore.getState().reconcileTerminalSurfaces(refA, ["one"], "manager");
+    const saved = (await storage!.getItem(name!))!;
+    const key = scopedThreadKey(refA);
+    const text = JSON.stringify(saved).replace(
+      '"surfaces":[',
+      '"surfaces":[{"id":"board","kind":"board"},',
+    );
+    await storage!.setItem(name!, JSON.parse(text));
+    await useRightPanelStore.persist.rehydrate();
+    const kinds = () =>
+      useRightPanelStore.getState().byThreadKey[key]!.surfaces.map((surface) => surface.kind);
+    expect(kinds()).toEqual(["file", "terminal"]);
+    // The terminal closed elsewhere meanwhile.
+    useRightPanelStore.getState().reconcileTerminalSurfaces(refA, [], "manager");
+    expect(kinds()).toEqual(["file"]);
   });
 
   it("keeps the panels another browser tab saved, closed or removed after this tab loaded", async () => {

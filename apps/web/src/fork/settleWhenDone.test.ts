@@ -14,6 +14,7 @@ import {
   createSettleWhenDoneRunner,
   intermediateOwnerKeys,
   markSettleWhenDone,
+  observeSettledRoot,
   readSettleWhenDoneMarks,
   settleWhenDoneVerdict,
 } from "./settleWhenDone";
@@ -203,5 +204,20 @@ describe("settle-when-done marks", () => {
 
     clearSettleWhenDoneFor(PARENT_KEY);
     expect(Object.keys(readSettleWhenDoneMarks())).toEqual([keyOf("other")]);
+  });
+
+  it("are cancelled once another client unsettles the thread they follow from", () => {
+    const marked = () => Object.keys(readSettleWhenDoneMarks()).length;
+    for (let time = 0; time < 2; time += 1) {
+      markSettleWhenDone([shell("child")], () => [PARENT_KEY]);
+      // Its settle has not reached the shell yet.
+      observeSettledRoot(PARENT_KEY, { settledOverride: "active" });
+      observeSettledRoot(PARENT_KEY, { settledOverride: "settled" });
+      // New work woke it, which is not the user's doing.
+      observeSettledRoot(PARENT_KEY, { settledOverride: null });
+      expect(marked()).toBe(1);
+      observeSettledRoot(PARENT_KEY, { settledOverride: "active" });
+      expect(marked()).toBe(0);
+    }
   });
 });

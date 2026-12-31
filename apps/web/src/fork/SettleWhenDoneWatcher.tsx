@@ -2,14 +2,17 @@ import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/en
 import { useEffect } from "react";
 
 import { useThreadActions } from "~/hooks/useThreadActions";
-import { useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
+import { readThreadShell, useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
 
 import { followsSettledParent } from "./settleCascade";
 import {
   clearSettleWhenDoneFor,
   createSettleWhenDoneRunner,
   intermediateOwnerKeys,
+  observeSettledRoot,
   readSettleWhenDoneMarks,
+  rootOwnerKeys,
+  settleWhenDoneVerdict,
   useSettleWhenDoneMarks,
   type SettleWhenDoneMark,
 } from "./settleWhenDone";
@@ -44,11 +47,26 @@ function MarkedLanes({ marks }: { readonly marks: Readonly<Record<string, Settle
           launcherEdges={launcherEdges}
         />
       ))}
+      {rootOwnerKeys(marks).map((key) => (
+        <MarkRoot key={key} rootKey={key} />
+      ))}
       {intermediateOwnerKeys(marks).map((key) => (
         <MarkOwner key={key} ownerKey={key} launcherEdges={launcherEdges} />
       ))}
     </>
   );
+}
+
+/** The thread the user settled; once they unsettle it on any client, its marks are dropped. */
+function MarkRoot({ rootKey }: { readonly rootKey: string }) {
+  const thread = useQuietThreadShell(parseScopedThreadKey(rootKey));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the stored marks under a thread once another client unsettles it
+  useEffect(() => {
+    if (thread !== null) observeSettledRoot(rootKey, thread);
+  }, [thread, rootKey]);
+
+  return null;
 }
 
 /** A lane marks depend on; once the user takes it over (even after it settled) they're dropped. */
@@ -96,10 +114,18 @@ function MarkedLane({
       context: { now: new Date().toISOString(), launcherEdges },
       settle: async (ref, ownerKeys) => {
         const hold = thread === null ? null : await readAskHold(thread);
-        if (hold === "asks") clearSettleWhenDoneFor(laneKey);
-        // The user may have taken the mark back during the read.
+        // The user may have taken the lane or its mark back during the read.
+        const latest = readThreadShell(ref);
+        const verdict = settleWhenDoneVerdict(latest, {
+          now: new Date().toISOString(),
+          launcherEdges,
+        });
+        if (hold === "asks" || verdict === "clear") clearSettleWhenDoneFor(laneKey);
         const marked = readSettleWhenDoneMarks()[laneKey] !== undefined;
-        return hold === null && marked ? settle(ref, ownerKeys) : { _tag: "Held" };
+        const sameRun = latest?.latestRun?.runId === thread?.latestRun?.runId;
+        return hold === null && verdict === "settle" && sameRun && marked
+          ? settle(ref, ownerKeys)
+          : { _tag: "Held" };
       },
     });
   }, [laneKey, mark, thread, settle, launcherEdges]);

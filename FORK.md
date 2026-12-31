@@ -834,5 +834,6 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Ask before discarding a recording of 10 s or more           | Better T3 (MIT)            | upstream confirms a long cancel         |
 | Closed sidebar's button counts what needs you               | Better T3 (MIT)            | upstream shows a count there            |
 | Usage page, limit views and meters from Better T3           | better-t3 `6563db03`       | upstream ships limit forecasts          |
+| Limits: a chosen computer shows only accounts it can use    | none (fork-only)           | upstream filters hub accounts           |
 | Backport: rows no longer crash the desktop window           | PR #64462                  | the stable contains #64462              |
 | Paste the clipboard as a text file (⌘⌥V, attach menu)       | none (fork-only)           | upstream attaches a short paste         |

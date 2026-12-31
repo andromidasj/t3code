@@ -11,6 +11,7 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
   CircleAlertIcon,
+  ClipboardPasteIcon,
   FileIcon,
   FolderIcon,
   ImageIcon,
@@ -857,17 +858,20 @@ export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
   onAddSecret,
+  onPasteAsFile,
 }: {
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
   /** Present when the environment can keep a key out of chat; the button then opens a menu. */
   readonly onAddSecret?: (() => void) | undefined;
+  /** Present when the clipboard's text can be attached; the button then opens a menu. */
+  readonly onPasteAsFile?: (() => void) | undefined;
 }) {
   const gt = useGT();
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined && onAddSecret === undefined) {
+  if (onPickFolder === undefined && onAddSecret === undefined && onPasteAsFile === undefined) {
     return (
       <SharedTooltipTrigger
         render={
@@ -891,10 +895,12 @@ export function ComposerAttachButton({
     );
   }
   const label =
-    onAddSecret === undefined
-      ? gt`Attach files or a folder`
-      : onPickFolder === undefined
-        ? gt`Attach files or a secret`
+    onPickFolder === undefined
+      ? onAddSecret === undefined
+        ? gt`Attach files`
+        : gt`Attach files or a secret`
+      : onAddSecret === undefined
+        ? gt`Attach files or a folder`
         : gt`Attach`;
   return (
     <Menu>
@@ -917,6 +923,14 @@ export function ComposerAttachButton({
           <MenuItem onClick={onPickFolder}>
             <FolderIcon />
             <T context="attach menu item, opens a folder picker">Folder…</T>
+          </MenuItem>
+        ) : null}
+        {onPasteAsFile ? (
+          <MenuItem onClick={onPasteAsFile}>
+            <ClipboardPasteIcon />
+            <T context="attach menu item, attaches the clipboard's text as a .txt file">
+              Paste text as file
+            </T>
           </MenuItem>
         ) : null}
         {onAddSecret ? (

@@ -9,11 +9,14 @@ import {
   BearerConnectionRegistration,
   BearerConnectionTarget,
 } from "@t3tools/client-runtime/connection";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
   EventId,
   MessageId,
+  RuntimeRequestId,
+  NodeId,
   ProjectId,
   ProviderThreadId,
   RunId,
@@ -62,6 +65,8 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { toastManager } from "~/components/ui/toast";
+import { isMacPlatform } from "~/lib/utils";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -1795,4 +1800,333 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
     expect(document.querySelector('[data-mobile="true"][data-open]')).not.toBeNull(),
   );
   await expect.element(search).not.toBeInTheDocument();
+});
+
+// Fork: paste the clipboard as a text file.
+const pasteMod = () => (isMacPlatform(navigator.platform) ? "Meta" : "Control");
+const pressPasteAsFile = () => userEvent.keyboard(`{${pasteMod()}>}{Alt>}v{/Alt}{/${pasteMod()}}`);
+const draftFilesOf = (threadRef: ScopedThreadRef) =>
+  useComposerDraftStore.getState().getComposerDraft(threadRef)?.files ?? [];
+const pasteEvent = (text: string) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  return new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });
+};
+
+it("attaches short clipboard text as a file, from the shortcut and the attach menu", async () => {
+  const thread = threadWithHistory("paste-as-file", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  using read = vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("a short note");
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("see ");
+
+  await pressPasteAsFile();
+  await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
+  await expect.element(page.getByText("Pasted text attached as pasted-text.txt")).toBeVisible();
+  const [attached] = draftFilesOf(threadRef);
+  expect(attached).toMatchObject({ name: "pasted-text.txt", source: { _tag: "pasted-text" } });
+  expect(await attached!.file!.text()).toBe("a short note");
+  expect(editor.element().textContent).not.toContain("a short note");
+  await userEvent.keyboard("after");
+  await expect
+    .poll(() => readComposerDraftPrompt(threadRef))
+    .toMatch(/^see \[pasted-text\.txt\]\([^)]+\) *after$/);
+
+  await userEvent.click(page.getByRole("button", { name: /^Attach/ }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Paste text as file" }));
+  await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("holds a send until the clipboard is read, and says when the chat was left meanwhile", async () => {
+  const thread = threadWithHistory("paste-as-file-slow", 1);
+  const other = threadWithHistory("paste-as-file-slow-other", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread, other], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  let finishRead = (_text: string) => {};
+  using _read = vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+    () =>
+      new Promise<string>((resolve) => {
+        finishRead = resolve;
+      }),
+  );
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("see this");
+
+  await pressPasteAsFile();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByText("Still bringing attached context into this message."))
+    .toBeVisible();
+  expect(dispatchedCommands().map((sent) => sent.type)).not.toContain("message.dispatch");
+  await act(async () => finishRead("late text"));
+  await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
+
+  // Typing during the read moves the place the file was asked for.
+  using notify = vi.spyOn(toastManager, "add");
+  const changed = () =>
+    notify.mock.calls.filter(
+      ([toast]) =>
+        toast.title === "The message changed while reading the clipboard, so nothing was attached.",
+    ).length;
+  await pressPasteAsFile();
+  await insertText(" now");
+  await act(async () => finishRead("too late"));
+  await expect.poll(changed).toBe(1);
+  await expect.element(editor).toMatchTextContent("now");
+
+  await pressPasteAsFile();
+  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+  await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+  await act(async () => finishRead("for the first chat"));
+  await expect.poll(changed).toBe(2);
+  expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]);
+  expect(draftFilesOf(scopeThreadRef(ENVIRONMENT_ID, other.id))).toEqual([]);
+});
+
+it("leaves the keyboard where it went during a slow clipboard read", async () => {
+  const thread = threadWithHistory("paste-as-file-focus", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  let finishRead = (_text: string) => {};
+  using _read = vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+    () =>
+      new Promise<string>((resolve) => {
+        finishRead = resolve;
+      }),
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await pressPasteAsFile();
+
+  // Stands in for another chat's menu or editor, or the terminal.
+  const menu = document.body.appendChild(document.createElement("div"));
+  menu.setAttribute("role", "menu");
+  using _menu = { [Symbol.dispose]: () => menu.remove() };
+  const elsewhere = menu.appendChild(document.createElement("textarea"));
+  elsewhere.focus();
+  await act(async () => finishRead("late text"));
+  await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
+  await expect.element(page.getByText("Pasted text attached as pasted-text.txt")).toBeVisible();
+  await userEvent.keyboard("still typing");
+  expect(elsewhere.value).toBe("still typing");
+  expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]);
+
+  // Moving on within the composer counts too: Enter belongs to the control, not to Send.
+  await userEvent.click(editor);
+  await pressPasteAsFile();
+  const attach = page.getByRole("button", { name: /^Attach/ }).element() as HTMLButtonElement;
+  attach.focus();
+  await act(async () => finishRead("second log"));
+  await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  const menuItem = page.getByRole("menuitem", { name: "Paste text as file" });
+  await expect.element(menuItem).toBeVisible();
+
+  // From the menu the keyboard is back on the message before the read ends.
+  await userEvent.click(menuItem);
+  await expect.element(menuItem).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(editor.element());
+  await act(async () => finishRead("third log"));
+  await expect.element(editor.getByText("pasted-text-3.txt")).toBeVisible();
+  await userEvent.keyboard("abc");
+  await expect.poll(() => readComposerDraftPrompt(threadRef)).toMatch(/abc$/);
+});
+
+it("keeps a slow paste out of a question answered with an option meanwhile", async () => {
+  const history = threadWithHistory("paste-as-file-question", 1);
+  const at = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+  const requestId = RuntimeRequestId.make("paste-question");
+  const nodeId = NodeId.make("paste-question-node");
+  const thread: typeof history = {
+    ...history,
+    items: [
+      ...history.items,
+      {
+        id: TurnItemId.make("paste-question-item"),
+        threadId: history.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "completed",
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        type: "user_input_request",
+        requestId,
+        responseMode: "message",
+        questions: [
+          {
+            id: "next",
+            header: "Next",
+            question: "Which region first?",
+            required: true,
+            allowCustomAnswer: true,
+            options: [
+              { label: "East", value: "east", description: "" },
+              { label: "West", value: "west", description: "" },
+            ],
+          },
+        ],
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  let finishRead = (_text: string) => {};
+  using _read = vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+    () =>
+      new Promise<string>((resolve) => {
+        finishRead = resolve;
+      }),
+  );
+  using notify = vi.spyOn(toastManager, "add");
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  // Drafts from earlier cases in this file are still stored.
+  const attachedFiles = () =>
+    Object.values(useComposerDraftStore.getState().draftsByThreadKey).flatMap((draft) =>
+      draft.files.map((file) => file.id),
+    );
+  const filesBefore = attachedFiles();
+  await pressPasteAsFile();
+
+  await userEvent.click(page.getByRole("button", { name: /East/ }));
+  await act(async () => finishRead("late text"));
+  await expect
+    .poll(() => notify.mock.calls.map(([toast]) => toast.title))
+    .toContain("The message changed while reading the clipboard, so nothing was attached.");
+  expect(attachedFiles()).toEqual(filesBefore);
+});
+
+it("says why nothing was attached when the clipboard is empty or unreadable", async () => {
+  const thread = threadWithHistory("paste-as-file-empty", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using read = vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("");
+  using _log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+
+  await pressPasteAsFile();
+  await expect.element(page.getByText("The clipboard has no text to attach.")).toBeVisible();
+
+  read.mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+  await pressPasteAsFile();
+  await expect.element(page.getByText("Couldn't read the clipboard")).toBeVisible();
+  expect(draftFilesOf(threadRef)).toEqual([]);
+});
+
+it("leaves ordinary pastes inline and the shortcut to whatever else has focus", async () => {
+  const thread = threadWithHistory("paste-as-file-scope", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using read = vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("not for here");
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+
+  await act(async () => void editor.element().dispatchEvent(pasteEvent("typed short text")));
+  await expect.element(editor).toHaveTextContent("typed short text");
+  await act(async () => {
+    editor.element().dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "V",
+        code: "KeyV",
+        shiftKey: true,
+        ctrlKey: !isMacPlatform(navigator.platform),
+        metaKey: isMacPlatform(navigator.platform),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    // Words, since one 33 KiB token takes the editor seconds to lay out.
+    editor.element().dispatchEvent(pasteEvent(` kept inline ${"word ".repeat(7_000)}`));
+  });
+  await expect.poll(() => readComposerDraftPrompt(threadRef)).toContain("kept inline word");
+
+  // Stands in for the terminal, which takes Ctrl+Alt+V itself on Windows.
+  const terminal = document.body.appendChild(document.createElement("textarea"));
+  using _terminal = { [Symbol.dispose]: () => terminal.remove() };
+  let prevented: boolean | undefined;
+  terminal.addEventListener("keydown", (event) => {
+    if (event.code === "KeyV") prevented = event.defaultPrevented;
+  });
+  terminal.focus();
+  await pressPasteAsFile();
+  expect(prevented).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  expect(draftFilesOf(threadRef)).toEqual([]);
+});
+
+it("attaches the clipboard as a file from a thread's own window", async () => {
+  const thread = threadWithHistory("paste-as-file-popout", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  expect(await openThreadPopout(threadRef, () => import("./threadPopoutChat"))).toBe(true);
+  const popoutWindow = threadPopoutWindow(threadRef)! as typeof window;
+  const editor = await vi.waitFor(() => {
+    const element = popoutWindow.document.querySelector('[data-testid="composer-editor"]');
+    expect(element).not.toBeNull();
+    return element!;
+  });
+  // Only the window with the keyboard may read its clipboard.
+  using _focus = vi.spyOn(popoutWindow.document, "hasFocus").mockReturnValue(true);
+  using read = vi
+    .spyOn(popoutWindow.navigator.clipboard, "readText")
+    .mockResolvedValue("from the pop-out");
+  await act(async () => {
+    editor.dispatchEvent(
+      new popoutWindow.KeyboardEvent("keydown", {
+        key: "v",
+        code: "KeyV",
+        altKey: true,
+        ctrlKey: !isMacPlatform(navigator.platform),
+        metaKey: isMacPlatform(navigator.platform),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+
+  await vi.waitFor(() =>
+    expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]),
+  );
+  expect(read).toHaveBeenCalledOnce();
 });

@@ -24,6 +24,21 @@ export function isPasteAsTextShortcut(
   );
 }
 
+/** Attaches the clipboard as a text file, whatever its length. */
+export function isPasteAsFileShortcut(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & {
+    readonly code?: string;
+    readonly getModifierState?: (key: "AltGraph") => boolean;
+  },
+  macPlatform: boolean,
+): boolean {
+  if (!isVKey(event) || !event.altKey || event.shiftKey) return false;
+  if (macPlatform) return event.metaKey && !event.ctrlKey;
+  // Windows reports AltGr as Ctrl+Alt, and AltGr+V types "@" on Czech layouts, "œ" on Colemak.
+  if (event.getModifierState?.("AltGraph") && !/^[a-z]$/i.test(event.key)) return false;
+  return event.ctrlKey && !event.metaKey && /^\p{L}$/u.test(event.key);
+}
+
 /**
  * The threshold is byte-based: character counts substantially understate the
  * context cost of some Unicode-heavy clipboard contents.
@@ -33,10 +48,12 @@ export function pastedTextDisposition(input: {
   readonly canAttach: boolean;
   readonly bypassAutoAttachment?: boolean;
   readonly wouldExceedInputLimit?: boolean;
+  /** The user asked for a file, so length no longer matters. */
+  readonly forceAttachment?: boolean;
 }): PastedTextDisposition {
-  if (input.bypassAutoAttachment || !input.canAttach || input.text.length === 0) {
-    return "inline";
-  }
+  if (!input.canAttach || input.text.length === 0) return "inline";
+  if (input.forceAttachment) return "attachment";
+  if (input.bypassAutoAttachment) return "inline";
   return input.wouldExceedInputLimit ||
     input.text.length >= PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES ||
     textEncoder.encode(input.text).byteLength >= PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES

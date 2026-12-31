@@ -29,6 +29,7 @@ import {
   readPastedPlainText,
 } from "../composerInlineTokenPaste";
 import {
+  holdQuestionAttachmentPreparation,
   createPendingUserInputVoicePersistentDraft,
   hasActiveVoiceInputForQuestionRequest,
   questionAttachmentDraftId,
@@ -87,7 +88,7 @@ import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
-import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import { isPasteAsFileShortcut, isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import {
   detectPastedSecrets,
   pastedSecretReference,
@@ -199,6 +200,7 @@ import {
   clipboardImageNotReady,
 } from "./composerAttachmentFiles";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
+import { ClipboardReadUnavailableError, readTextFromClipboard } from "~/hooks/useCopyToClipboard";
 import { prepareImageForAttachment } from "../../lib/imageCompression";
 import {
   releaseAttachmentUpload,
@@ -416,6 +418,8 @@ import { composerCommandKeyHandler } from "./composerCommandKey";
 import { composerProjectMentionText } from "~/fork/composerProjectMentions";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
+
+const isClipboardReadUnavailable = Schema.is(ClipboardReadUnavailableError);
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -4422,6 +4426,96 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // The editor is memoized; fresh closures here re-render it on every parent
   // render, which during a stream is every delta.
   const onComposerPasteStable = useStableCallback(onComposerPaste);
+  /** True once the clipboard's text is in the draft as a file. */
+  const attachClipboardText = useStableCallback(
+    (text: string, selection: { start: number; end: number }): boolean => {
+      if (text.length === 0) {
+        toastManager.add({
+          type: "info",
+          title: m(msg("The clipboard has no text to attach.")),
+          data: { hideCopyButton: true },
+        });
+        return false;
+      }
+      const filesBefore = getComposerDraft(attachmentDraftTarget)?.files.length ?? 0;
+      // Never move focus here: after a slow read the keyboard may be anywhere, and the next
+      // Enter belongs to it.
+      foldPastedText(text, false, selection, { forceAttachment: true, focus: false });
+      return (getComposerDraft(attachmentDraftTarget)?.files.length ?? 0) > filesBefore;
+    },
+  );
+  // Changed text moves the offsets, and a changed target is another message.
+  const isPasteTargetCurrent = useStableCallback(
+    (draftKey: string, promptAtRead: string) =>
+      composerMountedRef.current &&
+      attachmentTargetKeyRef.current === draftKey &&
+      promptRef.current === promptAtRead &&
+      !speechInput.freezesEditor,
+  );
+  const pasteTextAsFile = useStableCallback(() => {
+    if (speechInput.freezesEditor || isRevertingCheckpointRef.current || !activeThreadId) return;
+    const draftKey = attachmentTargetKeyRef.current;
+    const promptAtRead = promptRef.current;
+    const selection = readLiveComposerSelection();
+    // An option picked during the read replaces the answer, which ends this hold.
+    const answer = questionAttachmentTarget
+      ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
+      : null;
+    // Released before attaching, since the hold counts as an attachment slot.
+    const endAnswerHold = () => {
+      const kept = answer?.owns() ?? true;
+      answer?.release();
+      return kept;
+    };
+    // Claimed until the read ends, so a send cannot leave the file behind. The read itself starts
+    // in the same tick as the key or click: some browsers require the gesture.
+    void pendingDraftWork.stageAttachment(draftKey, () =>
+      readTextFromClipboard().then(
+        (text) => {
+          const answerKept = endAnswerHold();
+          if (answerKept && isPasteTargetCurrent(draftKey, promptAtRead)) {
+            return attachClipboardText(text, selection);
+          }
+          toastManager.add({
+            type: "error",
+            title: m(
+              msg("The message changed while reading the clipboard, so nothing was attached."),
+            ),
+            data: { hideCopyButton: true },
+          });
+          return false;
+        },
+        (error: unknown) => {
+          endAnswerHold();
+          console.error(error);
+          toastManager.add({
+            type: "error",
+            title: m(msg("Couldn't read the clipboard")),
+            description: isClipboardReadUnavailable(error)
+              ? m(msg("Open T3 Code over HTTPS or on this computer to use the clipboard."))
+              : m(msg("Allow clipboard access, then try again.")),
+            data: { hideCopyButton: true },
+          });
+          return false;
+        },
+      ),
+    );
+  });
+  // The menu took the keyboard, so give it back now, while the user is still asking.
+  const pasteTextAsFileFromMenu = () => {
+    pasteTextAsFile();
+    // A frame later: the closing menu still focuses its item, then its button.
+    composerFormRef.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
+      composerEditorRef.current?.focus(),
+    );
+  };
+  const onPasteAsFileKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {
+    // React also bubbles keys from portals, which sit outside the form on screen.
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+    if (!isPasteAsFileShortcut(event, isMacPlatform(navigator.platform))) return;
+    event.preventDefault();
+    if (!event.repeat) pasteTextAsFile();
+  };
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
   ): boolean =>
@@ -5082,6 +5176,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onAddSecret={
           canStorePastedSecrets && !requiresSelections ? () => openAddSecret() : undefined
         }
+        onPasteAsFile={isLiteralPendingAnswer ? undefined : pasteTextAsFileFromMenu}
       />
     ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
@@ -5107,6 +5202,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <form
       ref={composerFormRef}
       onSubmit={submitComposerStable}
+      onKeyDownCapture={onPasteAsFileKeyDown}
       onKeyDown={(event) => {
         if (
           event.key === "Escape" &&

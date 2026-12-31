@@ -30,12 +30,15 @@ describe("asks in the chat", () => {
     });
 
   it("shows an open ask as its question while the panel has it, an answered one with its answer", () => {
-    expect(shrink(true)).toBe(
-      "Two things are left.\n\n- **Ship \\*it\\*?**\n- **Rename it?** ✓ No\n\nThanks!",
-    );
+    expect(shrink(true)).toEqual({
+      text: "Two things are left.\n\n- **Ship \\*it\\*?**\n- **Rename it?** ✓ No\n\nThanks!",
+      holdsOpen: true,
+    });
+    // With the panel folded the open ask is whole, so only the answered one is shortened.
     const folded = shrink(false)!;
-    expect(folded).toContain(block("ship", "Ship *it*?"));
-    expect(folded).toContain("**Rename it?** ✓ No");
+    expect(folded.text).toContain(block("ship", "Ship *it*?"));
+    expect(folded.text).toContain("**Rename it?** ✓ No");
+    expect(folded.holdsOpen).toBe(false);
     // Another thread's copy of the message, such as a side chat's, keeps all its text.
     expect(shrink(true, "copy")).toBeNull();
   });

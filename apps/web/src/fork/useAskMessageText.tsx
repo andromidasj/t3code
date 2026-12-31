@@ -49,7 +49,7 @@ export function useAskMessageText(input: {
       : null;
   if (shrunk === null) return { text, whole: true, toggle: null };
   return {
-    text: expanded ? text : shrunk,
+    text: expanded ? text : shrunk.text,
     whole: expanded,
     toggle: (
       <Button
@@ -58,10 +58,14 @@ export function useAskMessageText(input: {
         aria-expanded={expanded}
         data-testid="ask-message-toggle"
         data-scroll-anchor-ignore
-        className="-ms-2 mt-0.5"
+        className="mt-0.5"
         onClick={() => setExpanded((value) => !value)}
       >
-        {expanded ? gt`Show less` : gt`Show full text`}
+        {expanded
+          ? gt`Show less`
+          : shrunk.holdsOpen
+            ? gt`Show reason and choices`
+            : gt`Show full text`}
       </Button>
     ),
   };

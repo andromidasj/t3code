@@ -15,6 +15,7 @@ const plainAsMarkdown = (line: string) => line.replace(/[\\`*_[\]<>#|~$&!]/gu, "
 /**
  * A bot's message with each ask the panel holds as its question alone, and each answered one as
  * the question with its answer. Any other keeps all its text; null when that is every one.
+ * `holdsOpen`: an open ask is among the shortened ones.
  */
 export function shrinkAsks(input: {
   readonly text: string;
@@ -22,8 +23,9 @@ export function shrinkAsks(input: {
   readonly outcomes: ReadonlyMap<string, AskOutcome>;
   /** The panel shows the open asks in full. */
   readonly panelOpen: boolean;
-}): string | null {
+}): { readonly text: string; readonly holdsOpen: boolean } | null {
   const { text, messageId, outcomes, panelOpen } = input;
+  let holdsOpen = false;
   const lineOf = ({ event }: AskBlock): string | null => {
     if (event.type !== "asked") return null;
     const outcome = outcomes.get(askVersion({ id: event.ask.id, messageId }));
@@ -33,7 +35,9 @@ export function shrinkAsks(input: {
         ? question
         : `${question} ✓ ${plainAsMarkdown(outcome.answer)}`;
     }
-    return outcome?.state === "open" && panelOpen ? question : null;
+    if (outcome?.state !== "open" || !panelOpen) return null;
+    holdsOpen = true;
+    return question;
   };
   const lines = askBlocks(text).flatMap((block) => {
     const line = lineOf(block);
@@ -51,7 +55,10 @@ export function shrinkAsks(input: {
     from = end;
   }
   const rest = text.slice(from);
-  return `${shown}${rest.trim() === "" ? "" : `\n\n${rest.trimStart()}`}`.trimStart();
+  return {
+    text: `${shown}${rest.trim() === "" ? "" : `\n\n${rest.trimStart()}`}`.trimStart(),
+    holdsOpen,
+  };
 }
 
 /** What Explain sends to a side chat, before the question itself. */

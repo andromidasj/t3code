@@ -371,10 +371,12 @@ export function useSidebarSpaces(input: {
     editorOpen,
     setEditorOpen,
     threadMenu: (api) => ({
-      show: (items, ...rest) =>
+      show: (items, position, source, options) =>
         api.contextMenu.show(
           items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID),
-          ...rest,
+          position,
+          source,
+          options,
         ),
     }),
     newThread: ({ event, viewed, onProjectRef, onGroup }) => {

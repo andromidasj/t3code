@@ -387,7 +387,7 @@ describe("Space membership", () => {
       });
 
       it("waits for a pull request it watches, its checks still running or done", () => {
-        const watching = (state: "open" | "merged", checks: boolean): Thread => {
+        const watching = (state: "open" | "merged", checks: boolean, watcher = parent): Thread => {
           const link = {
             host: "github.com",
             repository: "o/r",
@@ -401,7 +401,7 @@ describe("Space membership", () => {
             kind: "monitor" as const,
             ...(checks ? { awaited: true as const } : {}),
           };
-          return { ...parent, pullRequests: [link], pendingBackgroundTasks: [task] };
+          return { ...watcher, pullRequests: [link], pendingBackgroundTasks: [task] };
         };
         const wait = {
           id: "pull-request-watch:github.com/o/r#7",
@@ -414,6 +414,13 @@ describe("Space membership", () => {
         expect(waitsOf(watching("open", false), {})?.waits).toEqual([wait]);
         // Merged, it holds the thread at work until its bot is told.
         expect(waitsOf(watching("merged", true), {})).toBeUndefined();
+        // So it is for the one that launched the watcher, whose own marks count on.
+        const lane = watching("open", true, ran(thread("lane", "repo", { bot: true })));
+        const launched = { launched: true, others: [lane], worksFor: "parent" };
+        expect(waits(parent, launched)).toBe(false);
+        expect(waitsOf(parent, launched)).toEqual({ waits: [wait], past: false });
+        const due = [{ ...mark, until: "2026-11-24" }];
+        expect(waitsOf(parent, { ...launched, marks: due })?.past).toBe(true);
         const mine = {
           ...watching("open", true),
           lastVisitedAt: "2026-11-25T09:00:00.000Z",

@@ -27,6 +27,7 @@ import {
   askOutcomes,
   askVersion,
   openAsks,
+  openWaits,
   type AskOutcome,
   type ThreadAsk,
 } from "./threadAsks.logic";
@@ -61,13 +62,13 @@ const savedKeys = (storage: Storage, prefix = SAVED_PREFIX) =>
     (key): key is string => key?.startsWith(prefix) === true,
   );
 
-/** Drops what is saved past `max`: logs with no open ask first, the oldest of them first. */
+/** Drops what is saved past `max`: logs with nothing open in them first, the oldest of them first. */
 export function trimSavedAskLogs(storage: Storage, max: number): void {
   const extra = savedKeys(storage).map((key) => {
     const saved = readSaved(storage, key);
     return {
       key,
-      open: saved !== null && openAsks(saved.log).length > 0,
+      open: saved !== null && (openAsks(saved.log).length > 0 || openWaits(saved.log).length > 0),
       at: saved?.log.at(-1)?.at ?? 0,
     };
   });

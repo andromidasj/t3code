@@ -97,6 +97,15 @@ describe("threadsReadByUser", () => {
     expect(shown([scheduled({ run: "failed" })], { readAt: NOW })).toBe("failed");
     expect(shown([scheduled({ run: "running" })])).toBe("hidden");
     expect(shown([scheduled({ quiet: true })])).toBe("hidden");
+    // A pull request it goes on watching doesn't hold the report back.
+    const link = { host: "github.com", repository: "o/r", number: 7, snapshot: { state: "open" } };
+    const watching = scheduled({
+      pullRequests: [{ ...link, watch: { startedAt: STARTED } } as never],
+      pendingBackgroundTasks: [
+        { taskId: "pull-request-watch:github.com/o/r#7", kind: "monitor", awaited: true },
+      ],
+    });
+    expect(shown([watching])).toBe("reply");
   });
 
   it("needs nobody for a scheduled thread that settled itself or is snoozed", () => {

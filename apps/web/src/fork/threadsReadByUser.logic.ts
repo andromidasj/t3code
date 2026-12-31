@@ -12,6 +12,7 @@ import {
 import { parseScheduledDeliveryMode } from "./scheduledDelivery";
 import { isThreadRunning, sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
+import { withoutWatches } from "./threadWaits.logic";
 
 const JOBS_TITLE = /·\s*(?:scheduled jobs\b|automations\s*\()/i;
 
@@ -66,7 +67,7 @@ const mayReport = (thread: EnvironmentThreadShell): boolean =>
   (isAgentLaunched(thread) || isScheduleOpened(thread)) &&
   thread.latestUserAuthoredMessageAt == null &&
   thread.latestRun?.completedAt != null &&
-  !isThreadRunning(thread) &&
+  !isThreadRunning(withoutWatches(thread)) &&
   // A scheduled run that ended without a reply has nothing to read.
   thread.source.latestRunQuiet !== true;
 

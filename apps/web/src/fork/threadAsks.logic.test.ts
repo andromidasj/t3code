@@ -11,6 +11,7 @@ import {
   openAsks,
   openWaits,
   parseAskEvents,
+  parseWaitEvents,
   withoutAnswerMarkers,
   type AskMessage,
 } from "./threadAsks.logic";
@@ -133,7 +134,9 @@ describe("asks in a conversation", () => {
     expect(openAsks([bot(loose)])).toMatchObject([
       { question: "What should it be called?", reason: "It shows in the sidebar.", choices: [] },
     ]);
-    expect(parseAskEvents(`The format is:\n\`\`\`\n${MERGE}\n\`\`\``)).toEqual([]);
+    const example = `The format is:\n\`\`\`\n${MERGE}\n\`\`\``;
+    expect(parseAskEvents(example)).toEqual([]);
+    expect(parseAskEvents(example.replaceAll("\n", "\r\n"))).toEqual([]);
   });
 
   it("reads what the bot marks its thread as waiting for, until the bot closes it", () => {
@@ -157,6 +160,12 @@ describe("asks in a conversation", () => {
     expect(openWaits(log)).toEqual([
       { id: "review", what: "Robin again", since: first, at: again.at },
     ]);
+  });
+
+  it("reads a mark left open above a long code block without freezing", () => {
+    // Backtracking over the blanked code would run this test out of its time.
+    const code = `\`\`\`\n${"x".repeat(3_000)}\n\`\`\``;
+    expect(parseWaitEvents(`It starts with <!-- wait:review\n${code}`)).toEqual([]);
   });
 
   it("joins a later read of the newest messages, dropping what was undone", () => {

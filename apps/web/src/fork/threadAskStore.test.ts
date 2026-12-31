@@ -17,7 +17,7 @@ function storage(entries: ReadonlyArray<readonly [string, string]>): Storage {
   };
 }
 
-it("drops the oldest saved logs past the limit, and one with an open ask last", () => {
+it("drops the oldest saved logs past the limit, and one with an open ask or wait last", () => {
   const saved = (id: string, at: number, text: string) =>
     [
       `t3code:fork:asks:3:mac:${id}`,
@@ -30,11 +30,13 @@ it("drops the oldest saved logs past the limit, and one with an open ask last", 
   const kept = storage([
     ["theme", "dark"],
     saved("asks", 1, "<!-- ask:ship -->\n**Ship it?**\n<!-- /ask -->"),
+    saved("waits", 1, "<!-- wait:review the review -->"),
     saved("old", 2, "Done."),
     saved("new", 3, "Done."),
     ["t3code:fork:asks:3:mac:broken", "{"],
   ]);
-  trimSavedAskLogs(kept, 2);
+  trimSavedAskLogs(kept, 3);
   const keys = Array.from({ length: kept.length }, (_, index) => kept.key(index));
-  expect(keys).toEqual(["theme", "t3code:fork:asks:3:mac:asks", "t3code:fork:asks:3:mac:new"]);
+  const saves = ["asks", "waits", "new"].map((id) => `t3code:fork:asks:3:mac:${id}`);
+  expect(keys).toEqual(["theme", ...saves]);
 });

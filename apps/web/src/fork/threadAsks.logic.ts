@@ -83,12 +83,12 @@ const ANSWER = new RegExp(
   `^(.*?)[ \\t]*(?:<!--\\s*ask:(${ASK_ID})\\s+answered(?::(\\S+))?\\s*-->|\\(ask:(${ASK_ID})\\))[ \\t]*$`,
   "gmu",
 );
-const WAIT = new RegExp(`<!--\\s*wait:(${ASK_ID})\\s+([\\s\\S]*?)\\s*-->`, "gu");
+const WAIT = new RegExp(`<!--\\s*wait:(${ASK_ID})(?=\\s)([\\s\\S]*?)-->`, "gu");
 // A mark's link is for the script that watches for the reply.
 const SLACK_LINK =
   /https:\/\/[\w-]+\.slack\.com\/archives\/\w+\/p\d{16}(?:\?[^\s>]*?thread_ts=[\d.]+)?[^\s>]*/gu;
 const UNTIL = /\buntil:(\d{4}-\d{2}-\d{2})\b/gu;
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)\r?$/u;
 const NUMBERED = /^\s{0,3}\d{1,2}[.)]\s+(.*)$/u;
 const RECOMMENDED = /\s*[([]recommended[)\]]\s*[.!]?\s*$/iu;
 
@@ -204,7 +204,11 @@ export const parseAskEvents = (text: string): readonly AskEvent[] =>
 /** The same for its waits; the script that watches for replies reads the marks by these rules too. */
 export function parseWaitEvents(text: string): readonly AskEvent[] {
   if (!text.includes("wait:")) return [];
-  return [...withoutFencedCode(text).matchAll(WAIT)].map(([, id = "", rest = ""]): AskEvent => {
+  const source = withoutFencedCode(text);
+  // Past the last end no mark can match, and looking for one from each start there would take long.
+  const marks = source.slice(0, source.lastIndexOf("-->") + 3).matchAll(WAIT);
+  return [...marks].map(([, id = "", body = ""]): AskEvent => {
+    const rest = body.trim();
     if (rest === "closed") return { type: "waited", id };
     const until = [...rest.matchAll(UNTIL)][0]?.[1];
     const what = rest

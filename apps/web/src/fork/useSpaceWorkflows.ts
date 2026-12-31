@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
@@ -57,23 +58,35 @@ const workflowsOffAtom = Atom.make((get) => {
   );
 });
 
-/** The runs of connected machines' threads, by the thread's sidebar key. */
+type ListsByMachine = ReadonlyMap<EnvironmentId, WorkflowRunsSnapshot>;
+
+/** Every machine's list as last read this session: one out of reach ends none of its runs. */
+const lastListsAtom = Atom.make((get): ListsByMachine => {
+  const machines = get(environmentSummaries.environmentIdsAtom);
+  const off = get(workflowsOffAtom);
+  const before = Option.getOrElse(get.self<ListsByMachine>(), (): ListsByMachine => new Map());
+  const lists = new Map([...before].filter(([id]) => machines.includes(id) && !off.includes(id)));
+  for (const { environmentId, snapshot } of get(liveWorkflowsAtom)) {
+    if (snapshot !== null) lists.set(environmentId, snapshot);
+  }
+  return lists;
+});
+
+/** The runs of every machine's threads as last known, by the thread's sidebar key. */
 export type RunsByThread = ReadonlyMap<string, ThreadRuns>;
 
 const sharedRuns = sharedResult(
-  (live: Atom.Type<typeof liveWorkflowsAtom>): RunsByThread =>
+  (lists: ListsByMachine): RunsByThread =>
     new Map(
-      live.flatMap(({ environmentId, snapshot }) =>
-        snapshot === null
-          ? []
-          : [...threadRuns(snapshot)].map(
-              ([id, runs]) =>
-                [sidebarThreadKey({ environmentId, id: ThreadId.make(id) }), runs] as const,
-            ),
+      [...lists].flatMap(([environmentId, snapshot]) =>
+        [...threadRuns(snapshot)].map(
+          ([id, runs]) =>
+            [sidebarThreadKey({ environmentId, id: ThreadId.make(id) }), runs] as const,
+        ),
       ),
     ),
 );
-const threadRunsAtom = Atom.make((get) => sharedRuns(get(liveWorkflowsAtom)));
+const threadRunsAtom = Atom.make((get) => sharedRuns(get(lastListsAtom)));
 
 /** How each thread's workflow runs stand. */
 export const useThreadRuns = (): RunsByThread => useAtomValue(threadRunsAtom);

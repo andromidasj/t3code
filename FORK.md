@@ -185,7 +185,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      new reply from it, while someone else has one of its lanes at work, and whenever that can't be told, such as while its machine is away (`outsideWork.logic.ts`).
      A thread you have read, with nothing for you, that waits on someone else sits under Waiting: a folded section with a
      count, above Working, each row saying what it waits on and since when. A wait is a watched pull request still open (its
-     checks at work or done), a run tagged `waiting` and `thread:<its id>`, whose title says what for, or a mark in a message:
+     checks at work or done, the thread's own or one a lane of its watches), a run tagged `waiting` and `thread:<its id>`, whose title says what for, or a mark in a message:
 
      ```
      <!-- wait:beaconRules slack:<link> until:2026-01-09 Robin, the beacon rules -->
@@ -195,7 +195,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `<!-- wait:beaconRules closed -->` ends it; only the thread's own bot counts, fenced code doesn't. The wait to check first shows on the row
      and all of them in its hover card. A wait holds through its `until` day, or 2 working days (weekends skipped, holidays not)
      from the run's start, the latest mark, or the later of a watch's start and the thread's last reply. Past it the thread lists
-     again as Overdue, which "next" and the counts pass over. A reply, ask or failed run lists it again too, and its
+     again as Overdue, which "next" and the counts pass over. T3 Code settles a thread quiet for 7 days (a setting of its
+     own) and knows no waits, so one with a later `until` is under Settled by then. A reply, ask or failed run lists it again too, and its
      own work at once puts it under Working (`threadWaits.logic.ts`, `threadAsks.logic.ts`).
      A background command that waits on you, such as a sign-in, counts until you write after it was marked
      and a run starts after that; then it reads as plain background work (`spentUserActions.ts`). A thread's row doesn't say which run took which message, so one still

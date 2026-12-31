@@ -163,15 +163,17 @@ function waitingThreads<T extends SpacesThread>(
     const waiting = work.waiting || [...work.runIds].some((id) => askingRuns.has(id));
     add(key, { ...work, waiting });
   }
+  const lanes = new Map<string, T[]>();
   for (const [laneKey, launcherKey] of launchers ?? []) {
     const lane = lineage.get(laneKey);
     const launcher = lineage.get(launcherKey);
     if (lane === undefined || launcher === undefined) continue;
-    const moving = isThreadRunning(lane);
+    const moving = isThreadRunning(withoutWatches(lane));
     // At work for anyone else, it no longer tells how the launcher's own task ended.
     const taken = moving && reads.get(laneKey)?.worksFor !== launcher.id;
     // Once the user wrote in it, it is theirs too, and only the launcher's own message holds that.
     if (lane.latestUserAuthoredMessageAt != null && (!moving || taken)) continue;
+    lanes.set(launcherKey, [...(lanes.get(launcherKey) ?? []), lane]);
     add(launcherKey, {
       moving,
       waiting: taken || asks(laneKey),
@@ -190,10 +192,15 @@ function waitingThreads<T extends SpacesThread>(
       continue;
     }
     if (thread.remoteWorking === true || isThreadRunning(withoutWatches(thread))) continue;
+    const repliedAt = Date.parse(thread.latestRun?.completedAt ?? "");
+    // The pull requests its lanes watch too; one that both watch is one wait.
+    const watched = [thread, ...(lanes.get(key) ?? [])]
+      .toReversed()
+      .flatMap((watcher) => pullRequestWaits(watcher, repliedAt));
     const found = threadWaits(
       [
         ...markedWaits(read.waits),
-        ...pullRequestWaits(thread, Date.parse(thread.latestRun?.completedAt ?? "")),
+        ...new Map(watched.map((wait) => [wait.id, wait])).values(),
         ...(runs.get(key)?.waits ?? []).map((wait) => ({
           ...wait,
           checkBy: defaultCheckBy(wait.since),

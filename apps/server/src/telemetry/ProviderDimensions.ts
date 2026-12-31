@@ -233,8 +233,6 @@ export function handoffSettings(tool: string, args: unknown, result: unknown): F
         delivery: oneOf(stringField(output, "delivery"), [
           "started",
           "queued",
-          "held",
-          "answered",
           "steered",
           "restarted",
         ]),

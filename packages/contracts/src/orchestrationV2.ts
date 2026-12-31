@@ -2801,20 +2801,6 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;
 
-/**
- * One request in a thread's pending set: a pending runtime request, or a secret or link card
- * still waiting on the user (by its turn item id), with when it started waiting.
- */
-export const OrchestrationV2PendingRequestEntry = Schema.Struct({
-  id: RuntimeRequestId,
-  kind: Schema.Union([
-    OrchestrationV2RuntimeRequest.fields.kind,
-    Schema.Literals(["secret", "link"]),
-  ]),
-  at: IsoDateTime,
-});
-export type OrchestrationV2PendingRequestEntry = typeof OrchestrationV2PendingRequestEntry.Type;
-
 export const OrchestrationV2LatestVisibleMessageSummary = Schema.Struct({
   id: MessageId,
   role: OrchestrationV2ConversationMessage.fields.role,
@@ -2871,11 +2857,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lastErrorCode: Schema.optional(Schema.NullOr(Schema.String)),
   usageLimitResetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
-  /**
-   * Every request waiting on the user, oldest first, by the rules `pendingRuntimeRequest` picks
-   * from. Absent with none, and from older servers.
-   */
-  pendingRequests: Schema.optional(Schema.Array(OrchestrationV2PendingRequestEntry)),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
@@ -2973,7 +2954,6 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   pendingRuntimeRequest: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.pendingRuntimeRequest,
   ),
-  pendingRequests: OrchestrationV2ThreadShell.fields.pendingRequests,
   pendingGuestMessageCount: OrchestrationV2ThreadShell.fields.pendingGuestMessageCount,
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),

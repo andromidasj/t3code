@@ -4,7 +4,7 @@ name: Fork checks
 # Every pull request into josh/patches runs them all. For any pushed branch:
 #   gh workflow run fork-checks.yml -R andromidasj/t3code -f ref=<branch>
 # or only some tests, as arguments to `vp test run` in apps/web:
-#   ... -f ref=<branch> -f tests='src/fork/Inbox.browser.test.tsx -t "typed reply"'
+#   ... -f ref=<branch> -f tests='src/fork/Spaces.browser.test.tsx -t "every Space"'
 on:
   pull_request:
     branches: [josh/patches]
@@ -44,14 +44,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The Inbox's tests are one long file, which sharding can't split.
         include: >-
           ${{ fromJSON(inputs.tests && '[{"name":"Picked tests"}]' || '[
-            {"name":"Inbox","tests":"src/fork/Inbox.browser.test.tsx"},
-            {"name":"Web 1 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 1/4"},
-            {"name":"Web 2 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 2/4"},
-            {"name":"Web 3 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 3/4"},
-            {"name":"Web 4 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 4/4"}
+            {"name":"Web 1 of 4","tests":"--shard 1/4"},
+            {"name":"Web 2 of 4","tests":"--shard 2/4"},
+            {"name":"Web 3 of 4","tests":"--shard 3/4"},
+            {"name":"Web 4 of 4","tests":"--shard 4/4"}
           ]') }}
     steps:
       - uses: actions/checkout@v6

@@ -269,9 +269,6 @@ export const makeScriptedProviderAdapter = (options: {
   readonly onInterrupt?: (
     input: ProviderAdapter.ProviderAdapterInterruptInput,
   ) => Effect.Effect<void>;
-  readonly onRespond?: (
-    input: ProviderAdapter.ProviderAdapterRuntimeRequestResponseInput,
-  ) => Effect.Effect<void>;
 }): ProviderAdapter.ProviderAdapter["Service"] => ({
   instanceId: options.instanceId,
   driver: options.driver,
@@ -332,8 +329,7 @@ export const makeScriptedProviderAdapter = (options: {
           }),
         steerTurn: () => Effect.die("steerTurn is not exercised by this scripted adapter"),
         interruptTurn: (interrupt) => options.onInterrupt?.(interrupt) ?? Effect.void,
-        respondToRuntimeRequest: (response) =>
-          options.onRespond?.(response) ??
+        respondToRuntimeRequest: () =>
           Effect.die("respondToRuntimeRequest is not exercised by this scripted adapter"),
         readThreadSnapshot: () =>
           Effect.die("readThreadSnapshot is not exercised by this scripted adapter"),

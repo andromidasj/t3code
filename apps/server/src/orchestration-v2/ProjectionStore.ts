@@ -56,7 +56,6 @@ import {
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2PendingRequestEntry,
   type OrchestrationV2PendingRuntimeRequestSummary,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ContextHandoff,
@@ -1897,10 +1896,9 @@ type ShellThreadRow = {
   readonly blocking_run_stop_requested: number;
   readonly blocking_run_background_wake: number;
   readonly blocking_failure_payload_json: string | null;
-  /** JSON arrays of payloads, in the order each subquery names. */
-  readonly pending_request_payloads_json: string;
-  readonly pending_secret_request_payloads_json: string;
-  readonly pending_link_request_payloads_json: string;
+  readonly pending_request_payload_json: string | null;
+  readonly pending_secret_request_payload_json: string | null;
+  readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
@@ -2156,9 +2154,6 @@ const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
 );
 const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
-);
-const decodePayloadList = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 const decodeMessagePayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
@@ -2505,10 +2500,6 @@ function buildVisibleTurnItems(input: {
   );
 }
 
-const optionalPendingRequests = (
-  pendingRequests: ReadonlyArray<OrchestrationV2PendingRequestEntry> | undefined,
-) => (pendingRequests === undefined ? {} : { pendingRequests });
-
 function pendingRuntimeRequestSummary(
   request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
@@ -2533,51 +2524,6 @@ function secretRequestAsPendingInput(
     blocking: true,
     userOnly: true,
   };
-}
-
-/** The shell's pending request order: approvals before questions, then the newest. */
-const byShellPendingOrder = (
-  left: OrchestrationV2ThreadProjection["runtimeRequests"][number],
-  right: OrchestrationV2ThreadProjection["runtimeRequests"][number],
-) =>
-  Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
-  DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt) ||
-  (left.id < right.id ? 1 : left.id > right.id ? -1 : 0);
-
-/**
- * The thread's pending set, oldest first (ties by id): its pending runtime requests and the
- * secret and link cards that still wait on the user. Undefined with none, so the shell omits it.
- */
-function pendingRequestSet(
-  requests: ReadonlyArray<OrchestrationV2ThreadProjection["runtimeRequests"][number]>,
-  waitingCards: ReadonlyArray<OrchestrationV2TurnItem>,
-): ReadonlyArray<OrchestrationV2PendingRequestEntry> | undefined {
-  const entries = [
-    ...requests.map((request) => ({
-      id: request.id,
-      kind: request.kind,
-      at: request.createdAt,
-    })),
-    ...waitingCards.flatMap((item) =>
-      (item.type === "secret_request" || item.type === "link_request") && item.nodeId !== null
-        ? [
-            {
-              id: RuntimeRequestId.make(item.id),
-              kind: item.type === "secret_request" ? ("secret" as const) : ("link" as const),
-              at: item.startedAt ?? item.updatedAt,
-            },
-          ]
-        : [],
-    ),
-  ];
-  if (entries.length === 0) return undefined;
-  return entries
-    .toSorted(
-      (left, right) =>
-        DateTime.toEpochMillis(left.at) - DateTime.toEpochMillis(right.at) ||
-        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
-    )
-    .map((entry) => ({ id: entry.id, kind: entry.kind, at: DateTime.formatIso(entry.at) }));
 }
 
 /**
@@ -2642,11 +2588,14 @@ export function threadShellFromProjection(
         null)
       : null;
   const runlessWorkStatus = runlessWorkActivityStatus(runlessWork?.status ?? null);
-  const pendingRequests = projection.runtimeRequests.filter(
-    (request) => request.status === "pending",
-  );
   let pendingRuntimeRequest = pendingRuntimeRequestSummary(
-    pendingRequests.toSorted(byShellPendingOrder)[0] ?? null,
+    projection.runtimeRequests
+      .filter((request) => request.status === "pending")
+      .toSorted(
+        (left, right) =>
+          Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
+          DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+      )[0] ?? null,
   );
 
   const userMessages = projection.messages
@@ -2666,17 +2615,23 @@ export function threadShellFromProjection(
         (left, right) =>
           DateTime.toEpochMillis(right.requestedAt) - DateTime.toEpochMillis(left.requestedAt),
       )[0]?.requestedAt ?? null;
-  const waitingCards = projection.turnItems.filter(
-    (item) =>
-      item.status === "waiting" &&
-      waitsOnUser(item, liveRunIds, latestUserAuthoredMessageAt, latestCompletedRunRequestedAt),
-  );
   if (pendingRuntimeRequest === null || pendingRuntimeRequest.kind === "user_input") {
     const waitingCard = secretRequestAsPendingInput(
-      waitingCards.toSorted(
-        (left, right) =>
-          DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
-      )[0] ?? null,
+      projection.turnItems
+        .filter(
+          (item) =>
+            item.status === "waiting" &&
+            waitsOnUser(
+              item,
+              liveRunIds,
+              latestUserAuthoredMessageAt,
+              latestCompletedRunRequestedAt,
+            ),
+        )
+        .toSorted(
+          (left, right) =>
+            DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
+        )[0] ?? null,
     );
     if (
       waitingCard !== null &&
@@ -2781,7 +2736,6 @@ export function threadShellFromProjection(
       providerSession?.lastError ?? null,
     ),
     pendingRuntimeRequest,
-    ...optionalPendingRequests(pendingRequestSet(pendingRequests, waitingCards)),
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2979,7 +2933,6 @@ type ShellThreadState = {
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
-  readonly pendingRequests?: ReadonlyArray<OrchestrationV2PendingRequestEntry>;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -3075,7 +3028,6 @@ function shellFromState(input: {
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
-    ...optionalPendingRequests(input.state.pendingRequests),
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
@@ -13406,54 +13358,49 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY item.updated_at DESC, item.ordinal DESC, item.turn_item_id DESC
                 LIMIT 1
               ) AS blocking_failure_payload_json,
-              -- Every pending request and waiting card, for the shell's pending set; the
-              -- summary takes the first of each by the same order.
               (
-                SELECT json_group_array(pending.payload_json) FROM (
-                  SELECT request.payload_json
-                  FROM orchestration_v2_projection_runtime_requests request
-                  WHERE request.thread_id = t.thread_id
-                    AND request.status = 'pending'
-                  ORDER BY (request.kind = 'user_input') ASC,
-                    request.created_at DESC, request.runtime_request_id DESC
-                ) pending
-              ) AS pending_request_payloads_json,
+                SELECT request.payload_json
+                FROM orchestration_v2_projection_runtime_requests request
+                WHERE request.thread_id = t.thread_id
+                  AND request.status = 'pending'
+                ORDER BY (request.kind = 'user_input') ASC,
+                  request.created_at DESC, request.runtime_request_id DESC
+                LIMIT 1
+              ) AS pending_request_payload_json,
               (
-                SELECT json_group_array(waiting.payload_json) FROM (
-                  SELECT secret.payload_json
-                  -- Keep runs outermost and read only live items, so a running run's settled
-                  -- history is never fetched. The status IN term must match active_run_idx exactly.
-                  FROM orchestration_v2_projection_runs r
-                    INDEXED BY orchestration_v2_projection_runs_thread_status_idx
-                  CROSS JOIN orchestration_v2_projection_turn_items secret
-                    INDEXED BY orchestration_v2_projection_turn_items_active_run_idx
-                  WHERE r.thread_id = t.thread_id
-                    AND r.status IN ('preparing', 'starting', 'running', 'waiting')
-                    AND secret.thread_id = t.thread_id AND secret.run_id = r.run_id
-                    AND secret.status IN ('pending', 'running', 'waiting')
-                    AND secret.type = 'secret_request' AND secret.status = 'waiting'
-                  ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
-                ) waiting
-              ) AS pending_secret_request_payloads_json,
+                SELECT secret.payload_json
+                -- Keep runs outermost and read only live items, so a running run's settled
+                -- history is never fetched. The status IN term must match active_run_idx exactly.
+                FROM orchestration_v2_projection_runs r
+                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                CROSS JOIN orchestration_v2_projection_turn_items secret
+                  INDEXED BY orchestration_v2_projection_turn_items_active_run_idx
+                WHERE r.thread_id = t.thread_id
+                  AND r.status IN ('preparing', 'starting', 'running', 'waiting')
+                  AND secret.thread_id = t.thread_id AND secret.run_id = r.run_id
+                  AND secret.status IN ('pending', 'running', 'waiting')
+                  AND secret.type = 'secret_request' AND secret.status = 'waiting'
+                ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
+                LIMIT 1
+              ) AS pending_secret_request_payload_json,
               (
-                SELECT json_group_array(waiting.payload_json) FROM (
-                  SELECT link.payload_json
-                  FROM orchestration_v2_projection_turn_items link
-                    INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
-                  WHERE link.thread_id = t.thread_id
-                    AND link.type = 'link_request' AND link.status = 'waiting'
-                    -- linkCardStillAsks: a later completed run has moved past the card.
-                    AND NOT EXISTS (
-                      SELECT 1 FROM orchestration_v2_projection_runs later
-                      WHERE later.thread_id = t.thread_id AND later.status = 'completed'
-                        AND later.requested_at > COALESCE(
-                          json_extract(link.payload_json, '$.startedAt'), link.updated_at
-                        )
-                        AND NOT ${isSilentShellRun("later")}
-                    )
-                  ORDER BY link.updated_at DESC, link.turn_item_id DESC
-                ) waiting
-              ) AS pending_link_request_payloads_json,
+                SELECT link.payload_json
+                FROM orchestration_v2_projection_turn_items link
+                  INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
+                WHERE link.thread_id = t.thread_id
+                  AND link.type = 'link_request' AND link.status = 'waiting'
+                  -- linkCardStillAsks: a later completed run has moved past the card.
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runs later
+                    WHERE later.thread_id = t.thread_id AND later.status = 'completed'
+                      AND later.requested_at > COALESCE(
+                        json_extract(link.payload_json, '$.startedAt'), link.updated_at
+                      )
+                      AND NOT ${isSilentShellRun("later")}
+                  )
+                ORDER BY link.updated_at DESC, link.turn_item_id DESC
+                LIMIT 1
+              ) AS pending_link_request_payload_json,
               ${awarenessOnly ? sql`NULL` : latestUserMessageAt} AS latest_user_message_at,
               ${awarenessOnly ? linkReplyAt : latestUserAuthoredMessageAt} AS latest_user_authored_message_at,
               EXISTS (
@@ -14125,33 +14072,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           row.latest_user_authored_message_at === null
             ? null
             : DateTime.makeUnsafe(row.latest_user_authored_message_at);
-        const decodeItems = (json: string) =>
-          decodePayloadList(json).pipe(
-            Effect.flatMap((payloads) =>
-              Effect.forEach(payloads, (payload) => decodeTurnItemPayload(payload)),
-            ),
+        const waitingCards = [
+          row.pending_secret_request_payload_json === null
+            ? null
+            : yield* decodeTurnItemPayload(row.pending_secret_request_payload_json),
+          row.pending_link_request_payload_json === null
+            ? null
+            : yield* decodeTurnItemPayload(row.pending_link_request_payload_json),
+        ]
+          .filter((item) => item !== null)
+          .filter(
+            (item) =>
+              item.type !== "link_request" || linkCardStillAsks(item, latestUserAuthoredMessageAt),
           );
-        const stillAsks = (item: OrchestrationV2TurnItem) =>
-          item.type !== "link_request" || linkCardStillAsks(item, latestUserAuthoredMessageAt);
-        const newestFirst = (left: OrchestrationV2TurnItem, right: OrchestrationV2TurnItem) =>
-          DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt) ||
-          (left.id < right.id ? 1 : left.id > right.id ? -1 : 0);
-        const secretCards = (yield* decodeItems(row.pending_secret_request_payloads_json)).toSorted(
-          newestFirst,
-        );
-        const linkCards = (yield* decodeItems(row.pending_link_request_payloads_json))
-          .filter(stillAsks)
-          .toSorted(newestFirst);
-        // The summary weighs each kind's newest card, as it always has.
-        const waitingCards = [secretCards[0], linkCards[0]].filter((item) => item !== undefined);
-        const pendingRequests = yield* decodePayloadList(row.pending_request_payloads_json).pipe(
-          Effect.flatMap((payloads) =>
-            Effect.forEach(payloads, (payload) => decodeRuntimeRequestPayload(payload)),
-          ),
-        );
-        let pendingRuntimeRequest = pendingRuntimeRequestSummary(
-          pendingRequests.toSorted(byShellPendingOrder)[0] ?? null,
-        );
+        let pendingRuntimeRequest =
+          row.pending_request_payload_json !== null
+            ? pendingRuntimeRequestSummary(
+                yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
+              )
+            : null;
         if (
           (pendingRuntimeRequest === null || pendingRuntimeRequest.kind === "user_input") &&
           waitingCards.length > 0
@@ -14273,9 +14212,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           ),
           pendingRuntimeRequest,
-          ...optionalPendingRequests(
-            pendingRequestSet(pendingRequests, [...secretCards, ...linkCards]),
-          ),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

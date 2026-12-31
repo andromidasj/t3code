@@ -14,7 +14,7 @@ import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestration
 import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
-  OrchestratorMcpThreadSentResult,
+  OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadReadPage,
 } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -82,7 +82,7 @@ const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDeleg
 const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
 );
-const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSentResult);
+const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 
 const codexSelection = {
   instanceId: codexInstanceId,

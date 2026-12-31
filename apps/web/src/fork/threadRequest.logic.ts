@@ -17,43 +17,6 @@ export interface ThreadRequest {
   /** What this request is among the thread's: its request id, or the run whose plan it is. */
   readonly id: string;
   readonly at: string | null;
-  /** How many more of the thread's requests wait behind it. */
-  readonly more: number;
-}
-
-export type PendingEntry = NonNullable<EnvironmentThreadShell["source"]["pendingRequests"]>[number];
-
-const pendingKind = (kind: PendingEntry["kind"]): ThreadRequestKind | null => {
-  switch (kind) {
-    case "secret":
-    case "link":
-      return kind;
-    case "user_input":
-      return "question";
-    case "auth_refresh":
-    case "dynamic_tool_call":
-      return null;
-    default:
-      return "approval";
-  }
-};
-
-/**
- * A thread's current request as its sidebar badges read it, or null: the oldest of the shell's
- * `pendingRequests`, the rest `more`, else the one request a server without that set names. A
- * subagent's roll-up doesn't count; provider-native subagents ask on their parent.
- */
-export function threadRequest(thread: EnvironmentThreadShell): ThreadRequest | null {
-  const named = shellThreadRequest(thread);
-  if (named === null) return null;
-  const queue =
-    named.requestId === null || named.kind === "action"
-      ? []
-      : (thread.source.pendingRequests ?? []).flatMap((entry) => {
-          const kind = pendingKind(entry.kind);
-          return kind === null ? [] : [{ kind, requestId: entry.id, id: entry.id, at: entry.at }];
-        });
-  return { ...(queue[0] ?? named), more: Math.max(0, queue.length - 1) };
 }
 
 const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
@@ -89,8 +52,11 @@ export function requestCardWaits(
   );
 }
 
-/** The request a thread's shell names: an approval first, else its newest (threadRequest). */
-function shellThreadRequest(thread: EnvironmentThreadShell): Omit<ThreadRequest, "more"> | null {
+/**
+ * A thread's current request as its shell names it, or null: an approval first, else its newest. A
+ * subagent's roll-up doesn't count; provider-native subagents ask on their parent.
+ */
+export function threadRequest(thread: EnvironmentThreadShell): ThreadRequest | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   if (thread.settledOverride === "settled") return null;
   const { source } = thread;

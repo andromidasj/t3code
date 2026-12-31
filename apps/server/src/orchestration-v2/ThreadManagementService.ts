@@ -614,7 +614,6 @@ export interface ThreadManagementServiceShape {
   }) => Effect.Effect<boolean>;
   /** Receipt replays start no work; skip enablement checks with the same command id so settings cannot reject accepted retries. */
   readonly hasReceipt: (commandId: CommandId) => Effect.Effect<boolean>;
-  readonly getReceipt: CommandReceiptStore.CommandReceiptStoreV2["Service"]["getByCommandId"];
   /** Only accepted commands made a message and a run; dispatch replays a rejected one. */
   readonly hasAcceptedReceipt: (commandId: CommandId) => Effect.Effect<boolean>;
   readonly waitForThread: (
@@ -2735,7 +2734,6 @@ const make = Effect.gen(function* () {
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
     hasReceipt,
-    getReceipt: receipts.getByCommandId,
     hasAcceptedReceipt,
     waitForThread,
     closeAfterRun,

@@ -19,7 +19,6 @@ import {
   liveQuestionRequestIds,
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
-  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
@@ -187,7 +186,6 @@ import {
   DEFAULT_WAIT_TIMEOUT_MS,
   MAX_WAIT_TIMEOUT_MS,
   assertTargetWithinLimits,
-  dispatchFailure,
   isLiveCallerShell,
   launchCommandId,
   readableDelegatedTaskId,
@@ -351,56 +349,6 @@ function agentStopReason(reason: string | undefined): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-type PendingQuestion = Extract<
-  OrchestrationV2TurnItem,
-  { readonly type: "user_input_request" }
->["questions"][number];
-
-/**
- * A fixed choice or checkbox named by the message, or the original text when custom answers
- * are allowed. A checkbox must be sent as a list so ACP forms don't treat it as "Other".
- */
-export function messageAnswer(
-  question: Pick<
-    PendingQuestion,
-    "options" | "multiSelect" | "minSelections" | "allowCustomAnswer"
-  >,
-  message: string,
-) {
-  if (message.trim().length === 0) return null;
-  if (question.multiSelect === true && (question.minSelections ?? 1) > 1) return null;
-  const allowsCustomAnswer = question.allowCustomAnswer !== false;
-  if (allowsCustomAnswer && question.multiSelect !== true) return message;
-  const options = question.options.map(({ label, value }) => ({ label, value: value ?? label }));
-  // Provider values are exact: two options can differ only in whitespace.
-  const exact = options.some(({ value }) => value === message);
-  const text = message.trim();
-  const named = exact
-    ? [message]
-    : [
-        ...new Set(
-          options
-            .filter(({ label, value }) => label.trim() === text || value.trim() === text)
-            .map(({ value }) => value),
-        ),
-      ];
-  const [value, ...others] = named;
-  if (value === undefined || others.length > 0) return allowsCustomAnswer ? message : null;
-  return question.multiSelect === true ? [value] : value;
-}
-
-/**
- * The answer in a message that starts with the request id, then `:`, whitespace or nothing.
- * An id anywhere else, as in quoted JSON, or again in the answer, names nothing.
- */
-export function markedAnswer(message: string, requestId: string) {
-  if (!message.startsWith(requestId)) return undefined;
-  const rest = message.slice(requestId.length);
-  if (rest.length > 0 && !/^[:\s]/u.test(rest)) return undefined;
-  if (rest.includes(requestId)) return undefined;
-  return rest.replace(/^:/u, "").trim();
 }
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
@@ -2402,177 +2350,6 @@ const make = Effect.gen(function* () {
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
-
-  /**
-   * A send answers a pending question only when it names it, by `answer` or by starting with its
-   * request id, so a status update never answers a question meant for the user.
-   */
-  const answerPendingQuestion = Effect.fn("OrchestratorMcpService.answerPendingQuestion")(
-    function* (
-      scope: McpInvocationScope,
-      input: OrchestratorMcpThreadSendInput,
-      title: string,
-      key: string,
-    ) {
-      const { threadId } = input;
-      const commandId = stableCommandId({
-        scope,
-        requestKey: key,
-        operation: "thread-send-answer",
-      });
-      const bodyFor = (requestId: string) =>
-        input.answer === undefined
-          ? markedAnswer(input.message, requestId)
-          : input.answer === requestId
-            ? input.message
-            : undefined;
-      const answers = (request: OrchestrationV2RuntimeRequest) =>
-        request.kind === "user_input" && bodyFor(request.id) !== undefined;
-      const { runtimeRequests, turnItems, runs } = yield* threadManagement
-        .getThreadRecords(threadId, ["runtimeRequests", "turnItems", "runs"], {
-          runtimeRequestStatuses: ["pending"],
-          turnItemTypes: ["secret_request"],
-          turnItemStatuses: ["waiting"],
-          runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
-        })
-        .pipe(Effect.mapError(threadManagementFailure));
-      const liveRunIds = new Set(
-        runs.filter(ThreadManagementService.isActiveRun).map((run) => run.id),
-      );
-      // A secret card waits on the user while its run is live, as the shell's pending input shows it.
-      const waiting = [
-        ...runtimeRequests
-          .filter((request) => request.status === "pending")
-          .map((request) => ({
-            id: request.id as string,
-            kind: request.kind === "user_input" ? ("question" as const) : ("request" as const),
-            // A message-mode question outlives its run, so the run ending can't hold a message behind it.
-            holds: request.responseCapability.type !== "message",
-          })),
-        ...turnItems.flatMap((item) =>
-          item.type === "secret_request" &&
-          item.secretStatus === "pending" &&
-          item.runId !== null &&
-          liveRunIds.has(item.runId)
-            ? [{ id: item.id as string, kind: "secret card" as const, holds: true }]
-            : [],
-        ),
-      ];
-      const respond = Effect.fn("OrchestratorMcpService.respondToQuestion")(function* (
-        request: OrchestrationV2RuntimeRequest,
-      ) {
-        const { turnItems: items } = yield* threadManagement
-          .getThreadRecords(threadId, ["turnItems"], {
-            turnItemRequestIds: [request.id],
-            turnItemTypes: ["user_input_request"],
-          })
-          .pipe(Effect.mapError(threadManagementFailure));
-        const item = items.find(
-          (candidate) =>
-            candidate.type === "user_input_request" && candidate.requestId === request.id,
-        );
-        const questions = item?.type === "user_input_request" ? item.questions : [];
-        const [question, ...more] = questions;
-        if (question === undefined || more.length > 0) {
-          return yield* failure(
-            "invalid_request",
-            `Nothing was sent: question ${request.id} on thread ${threadId} asks ${questions.length} things at once. Answer it in T3 Code.`,
-          );
-        }
-        const answer = messageAnswer(question, bodyFor(request.id) ?? "");
-        if (answer === null) {
-          return yield* failure(
-            "invalid_request",
-            `Nothing was sent: the message does not answer question ${request.id} on thread ${threadId}. Answer it in T3 Code.`,
-          );
-        }
-        yield* threadManagement
-          .dispatch({
-            type: "runtime-request.respond",
-            threadId,
-            commandId,
-            requestId: request.id,
-            answers: { [question.id]: answer },
-            createdBy: "agent",
-            creationSource: "mcp",
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "OrchestratorCommandPreviouslyRejectedError"
-                ? failure("orchestration_error", error.detail)
-                : dispatchFailure(error),
-            ),
-          );
-        // A live answer goes to the run that asked; a message-mode answer is sent as this message.
-        const receivingRunId =
-          request.responseCapability.type === "message"
-            ? ((yield* threadManagement
-                .getThreadRecords(threadId, ["messages"], {
-                  messageIds: [MessageId.make(`async-answer:${request.id}`)],
-                })
-                .pipe(Effect.mapError(threadManagementFailure))).messages[0]?.runId ?? null)
-            : (item?.runId ?? null);
-        return {
-          type: "answered" as const,
-          result: {
-            threadId,
-            link: threadLinkFor(scope, threadId, title),
-            requestId: request.id,
-            runId: receivingRunId,
-            delivery: "answered" as const,
-          } satisfies OrchestratorMcpThreadSendResult,
-        };
-      });
-
-      const named = waiting.find((entry) => entry.id === input.answer);
-      if (named !== undefined && named.kind !== "question") {
-        return yield* failure(
-          "invalid_request",
-          `Nothing was sent: ${named.kind} ${named.id} on thread ${threadId} is not a question, so a message cannot answer it. Answer it in T3 Code.`,
-        );
-      }
-      const [request, ...others] = runtimeRequests.filter(answers);
-      if (others.length > 0) {
-        return yield* failure(
-          "invalid_request",
-          `Nothing was sent: the message starts with ${others.length + 1} pending question ids on thread ${threadId}. Answer one at a time with \`answer\`.`,
-        );
-      }
-      if (request !== undefined) return yield* respond(request);
-      if (input.clientRequestId !== undefined) {
-        const receipt = yield* threadManagement
-          .getReceipt(commandId)
-          .pipe(Effect.mapError(threadManagementFailure));
-        if (Option.isSome(receipt)) {
-          // A retry replays the answer's receipt: a rejected answer fails again, never becomes a send.
-          const { runtimeRequests: all } = yield* threadManagement
-            .getThreadRecords(threadId, ["runtimeRequests"])
-            .pipe(Effect.mapError(threadManagementFailure));
-          const answered = all.find(answers);
-          if (answered === undefined) {
-            return yield* failure(
-              "invalid_request",
-              `clientRequestId ${input.clientRequestId} already answered another request on thread ${threadId}.`,
-            );
-          }
-          const replayed = yield* respond(answered);
-          if (answered.status !== "resolved") {
-            return yield* failure(
-              "orchestration_error",
-              `Question ${answered.id} on thread ${threadId} was not answered (${answered.status}).`,
-            );
-          }
-          return replayed;
-        }
-      }
-      const unheld = waiting.find((entry) => !entry.holds);
-      return {
-        type: "send" as const,
-        waiting: unheld ?? waiting[0],
-        holds: liveRunIds.size > 0 && unheld === undefined,
-      };
-    },
-  );
 
   const taskNotFound = Effect.fn("OrchestratorMcpService.taskNotFound")(function* (
     scope: McpThreadInvocationScope,
@@ -4779,22 +4556,8 @@ const make = Effect.gen(function* () {
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
+      const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
-      const asked = yield* answerPendingQuestion(scope, input, target.thread.title, key);
-      if (asked.type === "answered") return asked.result;
-      // Anything but an answer waits behind a pending request; only an explicit steer or restart interrupts.
-      const mode =
-        input.answer !== undefined ||
-        (asked.waiting !== undefined && input.mode !== "steer" && input.mode !== "restart")
-          ? "queue"
-          : (input.mode ?? "auto");
-      if (mode === "queue" && asked.waiting !== undefined && !asked.holds) {
-        const { id, kind } = asked.waiting;
-        return yield* failure(
-          "thread_not_sendable",
-          `Nothing was sent: thread ${input.threadId} is waiting on you (${kind} ${id}), and no run would hold this message until that is answered. Answer it in T3 Code${kind === "question" ? `, or send with \`answer: ${id}\` (\`--answer ${id}\`) to answer it` : ""}.`,
-        );
-      }
       const messageId = stableOperationMessageId({
         scope,
         requestKey: key,
@@ -4859,8 +4622,7 @@ const make = Effect.gen(function* () {
         runId: result.run.id,
         ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
         status: result.run.status,
-        delivery:
-          result.delivery === "queued" && asked.waiting !== undefined ? "held" : result.delivery,
+        delivery: result.delivery,
         ...(result.read === undefined ? {} : { read: result.read }),
       } satisfies OrchestratorMcpThreadSendResult;
     }),

@@ -6,7 +6,7 @@ import { makeThreadFixture } from "~/test-fixtures";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { SidebarSpacesState } from "./spaces.logic";
 import type { ThreadRuns } from "./spaceWorkflows.logic";
-import { threadState } from "./threadAskCache";
+import { threadState, type ThreadRead } from "./threadAskCache";
 import type { ThreadAsk } from "./threadAsks.logic";
 import { buildSpacesView, resolveSpaceScope, type SpacesGroup } from "./spacesView.logic";
 
@@ -221,8 +221,9 @@ describe("Space membership", () => {
       waiting: false,
       endedAt: 0,
       runIds: new Set(["flow"]),
+      waits: [],
     };
-    const waits = (
+    const inboxOf = (
       entry: Thread,
       input: {
         readonly runs?: ThreadRuns;
@@ -234,6 +235,8 @@ describe("Space membership", () => {
         readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
         readonly offline?: boolean;
         readonly unread?: boolean;
+        readonly marks?: ThreadRead["waits"];
+        readonly now?: string;
       },
     ) => {
       const threads = [entry, ...(input.others ?? [])];
@@ -244,7 +247,7 @@ describe("Space membership", () => {
         routeThreadKey: null,
         routeChanged: false,
         routeDraftProject: null,
-        now: NOW,
+        now: input.now ?? NOW,
         localLastVisitedAt: {},
         ...(input.asks ? { asks: input.asks } : {}),
         workLaunchers: new Map(
@@ -260,13 +263,16 @@ describe("Space membership", () => {
                 state: input.unread && read === entry ? "older" : threadState(read),
                 worksFor:
                   read === entry ? null : (input.taken?.get(key(read)) ?? input.worksFor ?? null),
+                waits: read === entry ? (input.marks ?? []) : [],
               },
             ]),
           ),
         },
       });
-      return inbox.waitingKeys.has(key(entry));
+      return inbox;
     };
+    const waits = (...[entry, input]: Parameters<typeof inboxOf>) =>
+      inboxOf(entry, input).waitingKeys.has(key(entry));
 
     it("leaves the list while its workflow goes on by itself, and is back whenever that can't be told", () => {
       expect(waits(parent, { runs: moving })).toBe(true);
@@ -333,6 +339,94 @@ describe("Space membership", () => {
       expect(waits(parent, { ...shared, taken })).toBe(true);
       expect(waits(parent, { ...shared, others: theirs.slice(1) })).toBe(true);
       expect(waits(parent, { ...shared, others: theirs.slice(1), taken })).toBe(false);
+    });
+
+    describe("outside the app", () => {
+      const MARKED = Date.parse(REPLIED);
+      const mark = { id: "review", what: "Robin", since: MARKED, at: MARKED };
+      const marks = [mark];
+      const FRIDAY = "2026-11-27";
+      const SATURDAY = "2026-11-28T15:00:00.000Z";
+      const waitsOf = (...[entry, input]: Parameters<typeof inboxOf>) =>
+        inboxOf(entry, input).waits.get(key(entry));
+
+      it("waits once read, to the end of its second working day or the one it names", () => {
+        const wait = { id: "mark:review", what: "Robin", since: MARKED, checkBy: FRIDAY };
+        expect(waitsOf(parent, { marks })).toEqual({ waits: [wait], past: false });
+        expect(waitsOf(parent, { marks, now: "2026-11-27T20:00:00.000Z" })?.past).toBe(false);
+        expect(waitsOf(parent, { marks, now: SATURDAY })?.past).toBe(true);
+        // Marked again on that Friday, it has until Tuesday.
+        const again = [{ ...mark, at: Date.parse("2026-11-27T15:00:00.000Z") }];
+        expect(waitsOf(parent, { marks: again })?.waits[0].checkBy).toBe("2026-12-01");
+        const later = { ...mark, id: "dns", until: "2026-12-09" };
+        const unreal = { ...mark, id: "typo", until: "2026-02-31" };
+        const all = waitsOf(parent, { marks: [later, unreal], now: SATURDAY });
+        expect(all?.waits.map(({ checkBy }) => checkBy)).toEqual([FRIDAY, "2026-12-09"]);
+        expect(all?.past).toBe(true);
+        expect(waitsOf(parent, { marks: [later], now: SATURDAY })?.past).toBe(false);
+      });
+
+      it("is no wait while the thread has anything for the user, or works", () => {
+        expect(waitsOf({ ...parent, lastVisitedAt: null }, { marks })).toBeUndefined();
+        expect(waitsOf(ran(parent, { completedAt: LATER }), { marks })).toBeUndefined();
+        expect(waitsOf(ran(parent, { status: "failed" }), { marks })).toBeUndefined();
+        expect(waitsOf(ran(parent, { status: "running" }), { marks })).toBeUndefined();
+        expect(waitsOf({ ...parent, hasPendingApprovals: true }, { marks })).toBeUndefined();
+        expect(waitsOf(parent, { marks, unread: true })).toBeUndefined();
+        const asks = new Map([[key(parent), [ask]]]);
+        expect(waitsOf(parent, { marks, asks })).toBeUndefined();
+        // Its own work goes first, and what that left for the user too.
+        expect(waitsOf(parent, { marks, runs: moving })).toBeUndefined();
+        expect(waits(parent, { marks, runs: moving })).toBe(true);
+        const paused = { ...moving, moving: false, waiting: true };
+        expect(waitsOf(parent, { marks, runs: paused })).toBeUndefined();
+        const subagent = { taskId: "s", kind: "subagent" as const };
+        const busy = { ...parent, pendingBackgroundTasks: [subagent] };
+        expect(waitsOf(busy, { marks })).toBeUndefined();
+        expect(waitsOf(parent, { marks, offline: true })).toBeDefined();
+      });
+
+      it("waits for a pull request it watches, its checks still running or done", () => {
+        const watching = (state: "open" | "merged", checks: boolean): Thread => {
+          const link = {
+            host: "github.com",
+            repository: "o/r",
+            number: 7,
+            source: "agent",
+            snapshot: { state },
+            watch: { startedAt: "2026-11-23T10:00:00.000Z" },
+          } as unknown as Thread["pullRequests"][number];
+          const task = {
+            taskId: "pull-request-watch:github.com/o/r#7",
+            kind: "monitor" as const,
+            ...(checks ? { awaited: true as const } : {}),
+          };
+          return { ...parent, pullRequests: [link], pendingBackgroundTasks: [task] };
+        };
+        const wait = {
+          id: "pull-request-watch:github.com/o/r#7",
+          what: "PR #7",
+          since: Date.parse("2026-11-23T10:00:00.000Z"),
+          // Two days from its latest reply, as a watch has none of its own.
+          checkBy: FRIDAY,
+        };
+        expect(waitsOf(watching("open", true), {})?.waits).toEqual([wait]);
+        expect(waitsOf(watching("open", false), {})?.waits).toEqual([wait]);
+        // Merged, it holds the thread at work until its bot is told.
+        expect(waitsOf(watching("merged", true), {})).toBeUndefined();
+        const mine = {
+          ...watching("open", true),
+          lastVisitedAt: "2026-11-25T09:00:00.000Z",
+          latestUserAuthoredMessageAt: REPLIED,
+        };
+        expect(inboxOf(mine, {}).needs.get(key(mine))?.kind).toBe("reply");
+      });
+
+      it("shows the run that only waits as what its thread waits for", () => {
+        const run = { id: "run:w", what: "The launch date", since: MARKED };
+        const runs = { ...moving, moving: false, waits: [run] };
+        expect(waitsOf(parent, { runs })?.waits).toEqual([{ ...run, checkBy: FRIDAY }]);
+      });
     });
   });
 

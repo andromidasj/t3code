@@ -38,9 +38,22 @@ export type AskEvent =
       /** The message whose ask it answers; absent for a marker the user typed. */
       readonly askedBy?: string;
       readonly answer?: string;
-    };
+    }
+  | { readonly type: "waits"; readonly wait: Pick<OpenWait, "id" | "what" | "until"> }
+  | { readonly type: "waited"; readonly id: string };
 
-/** One message of the conversation, with what it did to the thread's asks. */
+/** A person or thing outside the app that the bot marked its thread as waiting for. */
+export interface OpenWait {
+  readonly id: string;
+  readonly what: string;
+  /** The day to check by, `YYYY-MM-DD`, if the mark has one. */
+  readonly until?: string;
+  /** When it was first marked, in epoch milliseconds, and when last. */
+  readonly since: number;
+  readonly at: number;
+}
+
+/** One message of the conversation, with what it did to the thread's asks and waits. */
 export interface AskLogEntry {
   readonly messageId: string;
   readonly at: number;
@@ -70,6 +83,11 @@ const ANSWER = new RegExp(
   `^(.*?)[ \\t]*(?:<!--\\s*ask:(${ASK_ID})\\s+answered(?::(\\S+))?\\s*-->|\\(ask:(${ASK_ID})\\))[ \\t]*$`,
   "gmu",
 );
+const WAIT = new RegExp(`<!--\\s*wait:(${ASK_ID})\\s+([\\s\\S]*?)\\s*-->`, "gu");
+// A mark's link is for the script that watches for the reply.
+const SLACK_LINK =
+  /https:\/\/[\w-]+\.slack\.com\/archives\/\w+\/p\d{16}(?:\?[^\s>]*?thread_ts=[\d.]+)?[^\s>]*/gu;
+const UNTIL = /\buntil:(\d{4}-\d{2}-\d{2})\b/gu;
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
 const NUMBERED = /^\s{0,3}\d{1,2}[.)]\s+(.*)$/u;
 const RECOMMENDED = /\s*[([]recommended[)\]]\s*[.!]?\s*$/iu;
@@ -183,6 +201,22 @@ export function askBlocks(text: string): readonly AskBlock[] {
 export const parseAskEvents = (text: string): readonly AskEvent[] =>
   askBlocks(text).map(({ event }) => event);
 
+/** The same for its waits; the script that watches for replies reads the marks by these rules too. */
+export function parseWaitEvents(text: string): readonly AskEvent[] {
+  if (!text.includes("wait:")) return [];
+  return [...withoutFencedCode(text).matchAll(WAIT)].map(([, id = "", rest = ""]): AskEvent => {
+    if (rest === "closed") return { type: "waited", id };
+    const until = [...rest.matchAll(UNTIL)][0]?.[1];
+    const what = rest
+      .replace(SLACK_LINK, "")
+      .replace(UNTIL, "")
+      .replaceAll("slack:", "")
+      .replace(/\s+/gu, " ")
+      .replace(/^[\s,;]+|[\s,;]+$/gu, "");
+    return { type: "waits", wait: { id, what: what || id, ...(until ? { until } : {}) } };
+  });
+}
+
 const ANSWERED_QUESTION = /^\*\*.*\*\*\n/mu;
 const ANSWER_LENGTH = 200;
 
@@ -227,7 +261,7 @@ export const answersAsk = (text: string): boolean => withoutAnswerMarkers(text) 
 export function askLogEntry(message: AskMessage): AskLogEntry {
   const events: readonly AskEvent[] =
     message.role === "assistant"
-      ? parseAskEvents(message.text)
+      ? [...parseAskEvents(message.text), ...parseWaitEvents(message.text)]
       : message.fromUser
         ? parseAnswers(message)
         : [];
@@ -287,6 +321,7 @@ function playAskLog(log: readonly AskLogEntry[]) {
         outcomes.set(askVersion(ask), { state: "open" });
         continue;
       }
+      if (event.type !== "answered" && event.type !== "closed") continue;
       const ask = open.get(event.id);
       if (ask === undefined) continue;
       if (event.type === "answered") {
@@ -306,6 +341,20 @@ function playAskLog(log: readonly AskLogEntry[]) {
 /** The asks still open after `log`. */
 export const openAsks = (log: readonly AskLogEntry[]): readonly ThreadAsk[] => playAskLog(log).open;
 
+/** The waits still open after `log`: a later mark with the id replaces one, or closes it. */
+export function openWaits(log: readonly AskLogEntry[]): readonly OpenWait[] {
+  const open = new Map<string, OpenWait>();
+  for (const { at, events = [] } of log) {
+    for (const event of events) {
+      if (event.type === "waited") open.delete(event.id);
+      if (event.type !== "waits") continue;
+      const since = open.get(event.wait.id)?.since ?? at;
+      open.set(event.wait.id, { ...event.wait, since, at });
+    }
+  }
+  return [...open.values()];
+}
+
 /** What became of every ask in `log`, by askVersion. */
 export const askOutcomes = (log: readonly AskLogEntry[]): ReadonlyMap<string, AskOutcome> =>
   playAskLog(log).outcomes;
@@ -313,7 +362,7 @@ export const askOutcomes = (log: readonly AskLogEntry[]): ReadonlyMap<string, As
 /** How many of the newest messages without asks a log keeps, to find where a later read joins it. */
 export const ASK_LOG_TAIL = 60;
 
-/** The log without the older messages that did nothing to its asks, but for who it works for. */
+/** The log without the older messages that did nothing to asks or waits, but for who it works for. */
 export function compactAskLog(log: readonly AskLogEntry[]): readonly AskLogEntry[] {
   const tail = log.length - ASK_LOG_TAIL;
   const asked = askedLast(log);

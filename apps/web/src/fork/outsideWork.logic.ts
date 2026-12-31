@@ -18,11 +18,11 @@ export const mergeWork = (works: readonly OutsideWork[]): OutsideWork => ({
 });
 
 /**
- * Whether nothing is left for the user in a thread but to wait for its work: they read its latest
- * reply, and its return from a snooze, and what it started goes on by itself. Anything unknown says no, which leaves it listed;
- * so does work that ended after that reply, until the thread replies again.
+ * Whether nothing is left for the user in a thread but to wait: they read its latest reply, and
+ * its return from a snooze, and nothing it started needs a person. Anything unknown says no, which
+ * leaves it listed; so does work that ended after that reply, until the thread replies again.
  */
-export function waitsForItsWork(
+export function leavesNothingToDo(
   thread: EnvironmentThreadShell,
   lastVisitedAt: string | undefined,
   work: OutsideWork,
@@ -40,7 +40,6 @@ export function waitsForItsWork(
   return (
     visitedAt >= repliedAt &&
     (wokeAt === null || visitedAt >= Date.parse(wokeAt)) &&
-    work.moving &&
     !work.waiting &&
     work.endedAt <= repliedAt
   );

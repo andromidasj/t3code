@@ -3724,6 +3724,7 @@
   "a23adc330fb9a3a3": "Afficher moins",
   "1c8202dc72ed807c": "Épinglés",
   "3b9253caa570fffe": "Actifs",
+  "67beaee3e0d2bddd": "En attente",
   "abfca5724188e907": "En cours",
   "738ac7479292dfc6": "Reportés",
   "663f4b255cfd45d7": "Clos",
@@ -12019,6 +12020,7 @@
   "e2d530b6975f1016": "Ignorer l’avis de mise à jour du fournisseur",
   "3cef7762c22f5fb1": "Ignorer jusqu’au prochain changement de statut du fournisseur",
   "0d3c18666db35887": ["Actions du groupe ", ["name"]],
+  "1481a78c2d35ac93": "En retard",
   "e63f39d2dec63ede": "Désépingler le groupe",
   "9f574222c0dc9b59": "Épingler le groupe",
   "d13b02f1d40e3334": "Rouvrir le groupe",
@@ -13429,6 +13431,11 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " attend votre réponse"], "other": [["count"], " attendent votre réponse"] }]],
   "d950438abd441d19": [["count"], " avec une demande d’invité"],
   "82c284fcc8b3ffcb": [["count"], " avec un travail terminé"],
+  "1c21e658b9df4290": ["À vérifier d’ici le ", ["day"]],
+  "727cfdb979ae4b90": [
+    { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },
+    { "t": "span", "i": 3, "c": [", depuis ", { "i": 4, "v": "v" }] }
+  ],
   "a13a737776bff47f": "Asking to move this thread",
   "7132046f155d4b75": "Asking to send feedback",
   "3b67fdc361c21a8c": [["count"], " running across ", ["machines"], " machines (", ["breakdown"], ")"],

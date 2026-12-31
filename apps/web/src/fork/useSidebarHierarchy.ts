@@ -19,6 +19,7 @@ import {
 import { isDelegatedTaskThread } from "./sidebarLineage";
 import type { SpaceThreadsInbox } from "./spacesView.logic";
 import { useAsksKnown } from "./threadAskStore";
+import { byCheckDay, onlyWatches } from "./threadWaits.logic";
 import { threadsInboxLists, type HeldRow, type ThreadsInboxLists } from "./threadsInbox.logic";
 
 export interface ForkSidebarHierarchyInput<T> {
@@ -45,16 +46,21 @@ export function threadsInboxPartition<
     readonly isWorking: (thread: T) => boolean;
   },
 >(partition: P): P {
-  const { pinnedThreads, activeThreads, workingThreads, isWorking } = partition;
+  const { pinnedThreads, activeThreads, workingThreads } = partition;
+  // Checks it watches are something to wait for (threadWaits), not work.
+  const isWorking = (thread: T) => partition.isWorking(thread) && !onlyWatches(thread);
   return {
     ...partition,
     activeThreads: sortInboxThreadsByReturn(
-      activeThreads.filter((thread) => !isWorking(thread)),
+      [
+        ...activeThreads.filter((thread) => !isWorking(thread)),
+        ...workingThreads.filter(onlyWatches),
+      ],
       partition.inboxReturnAt,
       partition.visibleThreads,
     ),
     workingThreads: sortWorkingThreadsBySend([
-      ...workingThreads,
+      ...workingThreads.filter((thread) => !onlyWatches(thread)),
       ...pinnedThreads.filter(isWorking),
       ...activeThreads.filter(isWorking),
     ]),
@@ -71,14 +77,24 @@ function useThreadsInboxLists<T extends SidebarHierarchyThread>(
   const [held, setHeld] = useState<HeldRow | null>(null);
   // Until its asks are read it has no place to keep: they may lift it.
   const asksKnown = useAsksKnown(openThreadKey);
-  const waits = (thread: T) => inbox.waitingKeys.has(sidebarThreadKey(thread));
+  const listed = [...lists.pinnedThreads, ...lists.activeThreads];
+  const waitsOf = (thread: T) => inbox.waits.get(sidebarThreadKey(thread));
   const arranged = threadsInboxLists({
     pinned: lists.pinnedThreads,
     active: lists.activeThreads,
+    waiting: listed
+      .flatMap((thread) => {
+        const found = waitsOf(thread);
+        return found?.past === false && !lists.workingThreads.includes(thread)
+          ? [{ thread, first: found.waits[0] }]
+          : [];
+      })
+      .toSorted((a, b) => byCheckDay(a.first, b.first))
+      .map(({ thread }) => thread),
     working: [
       ...new Set([
         ...lists.workingThreads,
-        ...[...lists.pinnedThreads, ...lists.activeThreads].filter(waits),
+        ...listed.filter((thread) => inbox.waitingKeys.has(sidebarThreadKey(thread))),
       ]),
     ],
     hidden: lanes.filter((thread) => inbox.laneKeys.has(sidebarThreadKey(thread))),
@@ -102,7 +118,11 @@ export function useForkSidebarHierarchy<
 >(
   partition: P & SidebarPartitionLists<T>,
   input: ForkSidebarHierarchyInput<T>,
-): P & { readonly forkHiddenThreads: readonly T[] } {
+): P & {
+  readonly forkHiddenThreads: readonly T[];
+  /** Those that wait for someone else, until the day to check on it. */
+  readonly forkWaitingThreads: readonly T[];
+} {
   const { inbox, lineageThreads, unlistedChildren } = input;
   const isListed = (thread: T) => !isInboxLane(thread, inbox.readByUser);
   const shown = {
@@ -128,6 +148,7 @@ export function useForkSidebarHierarchy<
     pinnedThreads: lists.pinned,
     activeThreads: lists.listed,
     workingThreads: lists.working,
+    forkWaitingThreads: lists.waiting,
     forkHiddenThreads: [
       ...partition.activeThreads,
       ...partition.workingThreads,

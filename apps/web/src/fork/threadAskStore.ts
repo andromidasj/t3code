@@ -37,7 +37,8 @@ const OPEN_THREAD_EVERY_MS = 3_000;
 const OTHER_THREADS_EVERY_MS = 60_000;
 
 // The version drops logs an older build parsed by other rules.
-const SAVED_PREFIX = "t3code:fork:asks:2:";
+const SAVED_LOGS = "t3code:fork:asks:";
+const SAVED_PREFIX = `${SAVED_LOGS}3:`;
 const MAX_SAVED = 500;
 
 const isSavedLog = (value: unknown): value is SavedAskLog => {
@@ -55,9 +56,9 @@ const readSaved = (storage: Storage, key: string): SavedAskLog | null => {
   }
 };
 
-const savedKeys = (storage: Storage) =>
+const savedKeys = (storage: Storage, prefix = SAVED_PREFIX) =>
   Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(
-    (key): key is string => key?.startsWith(SAVED_PREFIX) === true,
+    (key): key is string => key?.startsWith(prefix) === true,
   );
 
 /** Drops what is saved past `max`: logs with no open ask first, the oldest of them first. */
@@ -79,6 +80,9 @@ const localLogs: AskLogStorage = {
   load: () => {
     const logs = new Map<string, SavedAskLog>();
     try {
+      for (const key of savedKeys(localStorage, SAVED_LOGS)) {
+        if (!key.startsWith(SAVED_PREFIX)) localStorage.removeItem(key);
+      }
       trimSavedAskLogs(localStorage, MAX_SAVED);
       for (const key of savedKeys(localStorage)) {
         const saved = readSaved(localStorage, key);

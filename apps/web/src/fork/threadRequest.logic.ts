@@ -2,6 +2,7 @@ import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-ru
 import * as DateTime from "effect/DateTime";
 
 import { isThreadRunning } from "./sidebarHierarchy";
+import { withoutWatches } from "./threadWaits.logic";
 
 /**
  * What a thread waiting on the user asks for: a secret or a machine link (cards only the user can
@@ -80,7 +81,7 @@ export function threadRequest(thread: EnvironmentThreadShell): ThreadRequest | n
   const planReady =
     thread.interactionMode === "plan" &&
     thread.hasActionableProposedPlan &&
-    !isThreadRunning(thread);
+    !isThreadRunning(withoutWatches(thread));
   if (!planReady) return null;
   return {
     kind: "plan",

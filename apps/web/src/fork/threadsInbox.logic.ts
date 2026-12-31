@@ -6,6 +6,7 @@ import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status
 import { threadRequest } from "./threadRequest.logic";
 import { isThreadRunning, sidebarThreadKey, type SidebarHierarchyThread } from "./sidebarHierarchy";
 import type { ThreadAsk } from "./threadAsks.logic";
+import { withoutWatches } from "./threadWaits.logic";
 
 /** Why a thread needs the user, the most urgent first. */
 export type ThreadNeedKind = "approval" | "input" | "ask" | "failed" | "reply";
@@ -63,7 +64,7 @@ export function threadNeed(input: {
   if (request !== null) since.push(known(ms(request.at), created));
   const run = thread.latestRun;
   let ended: "failed" | "reply" | null = null;
-  if (!input.lane && run !== null && !isThreadRunning(thread)) {
+  if (!input.lane && run !== null && !isThreadRunning(withoutWatches(thread))) {
     const endedAt = known(ms(run.completedAt ?? run.startedAt ?? run.requestedAt), created);
     if (run.status === "failed") {
       if (failedAt(thread) !== null) ended = "failed";
@@ -108,10 +109,13 @@ export const LIST_SORTS_BY_NEED: boolean = true;
 /** Since when it waits, or its index among those that don't; null: wherever it belongs now. */
 type HeldPlace = { readonly since: number } | { readonly index: number } | null;
 
+/** The lists a thread that needs nobody can be in instead. */
+type Shelf = "waiting" | "working";
+
 /** Where the open thread's row was when it was opened, which it keeps while it stays open. */
 export interface HeldRow {
   readonly key: string;
-  readonly list: "listed" | "working";
+  readonly list: "listed" | Shelf;
   /** Its place in its group, and its group's in the list; a thread without a group is its own. */
   readonly row: HeldPlace;
   readonly block: HeldPlace;
@@ -123,6 +127,7 @@ export interface ThreadsInboxLists<T> {
   /** Pinned threads and whole groups with a pinned member, in the order of the pins. */
   readonly pinned: readonly T[];
   readonly listed: readonly T[];
+  readonly waiting: readonly T[];
   readonly working: readonly T[];
   readonly held: HeldRow | null;
 }
@@ -150,15 +155,16 @@ function byWait<T>(
 }
 
 /**
- * A Space's one list: first the pins, each with its whole group, then the groups and the ungrouped
- * threads together, the one with the oldest wait on top. Inside a group too, what waits leads. What
- * works is under Working, a group's or a pinned thread's too. The open thread's row, and its group,
- * stay where they were whatever its thread does meanwhile, unless the user pins or regroups it.
+ * A Space's one list: the pins, each with its whole group, then groups and other threads by oldest
+ * wait, as inside a group too. What works, or waits for someone else, has its own list, pinned or
+ * grouped or not. The open thread's row, and its group, stay where they were unless the user pins
+ * or regroups it.
  */
 export function threadsInboxLists<T extends InboxThread>(input: {
   /** In the order of the pins, those at work too. */
   readonly pinned: readonly T[];
   readonly active: readonly T[];
+  readonly waiting: readonly T[];
   readonly working: readonly T[];
   /** Threads the list leaves out unless they need the user. */
   readonly hidden: readonly T[];
@@ -169,7 +175,7 @@ export function threadsInboxLists<T extends InboxThread>(input: {
   const { needs, openKey } = input;
   const blockOf = (thread: T) => thread.group?.id ?? sidebarThreadKey(thread);
   const byKey = new Map<string, T>();
-  for (const thread of [...input.pinned, ...input.active, ...input.working]) {
+  for (const thread of [...input.pinned, ...input.active, ...input.waiting, ...input.working]) {
     byKey.set(sidebarThreadKey(thread), thread);
   }
   for (const thread of input.hidden) {
@@ -182,14 +188,15 @@ export function threadsInboxLists<T extends InboxThread>(input: {
     open === undefined ? "" : `${pinnedBlocks.has(blockOf(open)) ? "pinned" : ""}:${blockOf(open)}`;
   let held = open !== undefined && input.held?.key === openKey ? input.held : null;
   if (held !== null && held.filed !== filed) {
-    held = held.list === "working" ? null : { ...held, row: null, block: null, filed };
+    held = held.list === "listed" ? { ...held, row: null, block: null, filed } : null;
   }
 
-  const workingKeys = new Set(input.working.map(sidebarThreadKey));
+  const shelvedKeys = new Set([...input.waiting, ...input.working].map(sidebarThreadKey));
   const blocks = new Map<string, T[]>();
   for (const [key, thread] of byKey) {
-    const works = key === held?.key ? held.list === "working" : workingKeys.has(key);
-    if (works && (key === held?.key || !needs.has(key))) continue;
+    if (key === held?.key ? held.list !== "listed" : shelvedKeys.has(key) && !needs.has(key)) {
+      continue;
+    }
     const block = blocks.get(blockOf(thread));
     if (block) block.push(thread);
     else blocks.set(blockOf(thread), [thread]);
@@ -210,27 +217,31 @@ export function threadsInboxLists<T extends InboxThread>(input: {
       .map(([key, item]) => ({ key, item, since: blockSince(item) })),
     held === null || open === undefined ? null : { key: blockOf(open), place: held.block },
   );
-  const working = input.working.filter((thread) => {
-    const key = sidebarThreadKey(thread);
-    return key !== held?.key && !needs.has(key);
-  });
-  if (held?.list === "working" && open !== undefined) {
-    const at = held.row !== null && "index" in held.row ? held.row.index : working.length;
-    working.splice(at, 0, open);
-  }
+  const shelf = (name: Shelf) => {
+    const threads = input[name].filter((thread) => {
+      const key = sidebarThreadKey(thread);
+      return key !== held?.key && !needs.has(key);
+    });
+    if (held?.list === name && open !== undefined) {
+      const at = held.row !== null && "index" in held.row ? held.row.index : threads.length;
+      threads.splice(at, 0, open);
+    }
+    return adjacentGroupMembers(threads);
+  };
   const lists = {
     pinned: [...pinnedBlocks].flatMap((key) => rowsOf(blocks.get(key) ?? [])),
     listed: loose.flatMap(rowsOf),
-    working: adjacentGroupMembers(working),
+    waiting: shelf("waiting"),
+    working: shelf("working"),
   };
   if (open === undefined) return { ...lists, held: null };
   if (held?.row != null) return { ...lists, held };
 
   // The place it has now, to hold it there from here on.
-  const at = lists.working.indexOf(open);
-  if (at >= 0) {
-    const row = { index: at };
-    return { ...lists, held: { key: openKey!, list: "working", row, block: row, filed } };
+  for (const list of ["waiting", "working"] as const) {
+    const index = lists[list].indexOf(open);
+    if (index < 0) continue;
+    return { ...lists, held: { key: openKey!, list, row: { index }, block: { index }, filed } };
   }
   const group = rowsOf(blocks.get(blockOf(open))!);
   const placeIn = <I>(items: readonly I[], item: I, since: (item: I) => number | null) => {

@@ -3866,6 +3866,7 @@
   "a23adc330fb9a3a3": "Weniger anzeigen",
   "1c8202dc72ed807c": "Angeheftet",
   "3b9253caa570fffe": "Aktiv",
+  "67beaee3e0d2bddd": "Wartet",
   "abfca5724188e907": "In Arbeit",
   "738ac7479292dfc6": "Zurückgestellt",
   "663f4b255cfd45d7": "Erledigt",
@@ -12210,6 +12211,7 @@
   "e2d530b6975f1016": "Hinweis zum Anbieter-Update schließen",
   "3cef7762c22f5fb1": "Ausblenden, bis sich der Anbieterstatus ändert",
   "0d3c18666db35887": ["Gruppenaktionen für ", ["name"]],
+  "1481a78c2d35ac93": "Überfällig",
   "e63f39d2dec63ede": "Gruppe loslösen",
   "9f574222c0dc9b59": "Gruppe anheften",
   "d13b02f1d40e3334": "Gruppe wieder öffnen",
@@ -13624,6 +13626,11 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " braucht deine Eingabe"], "other": [["count"], " brauchen deine Eingabe"] }]],
   "d950438abd441d19": [["count"], " mit Gastanfrage"],
   "82c284fcc8b3ffcb": [["count"], " fertig"],
+  "1c21e658b9df4290": ["Nachsehen bis ", ["day"]],
+  "727cfdb979ae4b90": [
+    { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },
+    { "t": "span", "i": 3, "c": [", seit ", { "i": 4, "v": "v" }] }
+  ],
   "a13a737776bff47f": "Asking to move this thread",
   "7132046f155d4b75": "Asking to send feedback",
   "3b67fdc361c21a8c": [["count"], " running across ", ["machines"], " machines (", ["breakdown"], ")"],

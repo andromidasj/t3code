@@ -49,7 +49,7 @@ function memoryStorage(): Storage {
 async function load(log: readonly AskLogEntry[], listed = true) {
   vi.resetModules();
   localStorage.setItem(
-    "t3code:fork:asks:2:mac:t1",
+    "t3code:fork:asks:3:mac:t1",
     JSON.stringify({ log, state: "s", progress: 1 }),
   );
   const { useComposerDraftStore } = await import("~/composerDraftStore");

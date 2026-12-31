@@ -47,12 +47,14 @@ import {
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { forkNeedStatus, type ForkRowNeed } from "~/fork/threadsInboxRow";
+import { withoutWatches } from "~/fork/threadWaits.logic";
 import { ThreadGroupIcon } from "../ProjectFavicon";
 import { projectIconTintClassName } from "../../projectIconColors";
 import {
   animateSidebarLayoutChanges,
   resolveThreadLastVisitedAt,
   type SidebarSection,
+  upstreamSection,
 } from "../Sidebar.logic";
 import {
   SIDEBAR_GROUP_DRAG_OFFSET,
@@ -115,7 +117,7 @@ function resolveHeadingStatus(
       thread.lastVisitedAt,
       localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
     );
-    const row = { ...thread, lastVisitedAt };
+    const row = { ...withoutWatches(thread), lastVisitedAt };
     const status = resolveThreadListRowStatus(row);
     const unread = status === "ready" && hasUnseenCompletion(row);
     const rank =
@@ -540,7 +542,7 @@ export function SidebarThreadGroup(props: {
             </MenuItem>
           )}
           <MenuSeparator />
-          {threadGroupPinnable(section) ? (
+          {threadGroupPinnable(upstreamSection(section)) ? (
             <MenuItem disabled={!props.canPin} onClick={() => props.onPin(id)}>
               {section === "pinned" ? <PinOffIcon /> : <PinIcon />}
               {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}

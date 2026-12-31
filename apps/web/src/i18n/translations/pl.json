@@ -4181,6 +4181,7 @@
   "a23adc330fb9a3a3": "Pokaż mniej",
   "1c8202dc72ed807c": "Przypięte",
   "3b9253caa570fffe": "Aktywne",
+  "67beaee3e0d2bddd": "Oczekujące",
   "abfca5724188e907": "Pracujące",
   "738ac7479292dfc6": "Uśpione",
   "663f4b255cfd45d7": "Dokończone",
@@ -12652,6 +12653,7 @@
   "e2d530b6975f1016": "Ukryj powiadomienie o aktualizacji dostawcy",
   "3cef7762c22f5fb1": "Ukryj do zmiany stanu dostawcy",
   "0d3c18666db35887": ["Działania dla grupy ", ["name"]],
+  "1481a78c2d35ac93": "Po terminie",
   "e63f39d2dec63ede": "Odepnij grupę",
   "9f574222c0dc9b59": "Przypnij grupę",
   "d13b02f1d40e3334": "Otwórz grupę ponownie",
@@ -14186,6 +14188,11 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " wymaga Twojej odpowiedzi"], "few": [["count"], " wymagają Twojej odpowiedzi"], "many": [["count"], " wymaga Twojej odpowiedzi"], "other": [["count"], " wymaga Twojej odpowiedzi"] }]],
   "d950438abd441d19": ["Z prośbą gościa: ", ["count"]],
   "82c284fcc8b3ffcb": ["Zakończone: ", ["count"]],
+  "1c21e658b9df4290": ["Sprawdź do ", ["day"]],
+  "727cfdb979ae4b90": [
+    { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },
+    { "t": "span", "i": 3, "c": [", od ", { "i": 4, "v": "v" }] }
+  ],
   "a13a737776bff47f": "Asking to move this thread",
   "7132046f155d4b75": "Asking to send feedback",
   "3b67fdc361c21a8c": [["count"], " running across ", ["machines"], " machines (", ["breakdown"], ")"],

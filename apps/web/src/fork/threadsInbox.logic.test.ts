@@ -116,7 +116,7 @@ describe("the one list", () => {
     const base = makeThreadFixture({ environmentId: env, id: ThreadId.make(id), title: id });
     return group === undefined ? base : { ...base, group: { id: group, name: group } };
   };
-  type Lists = Partial<Record<"pinned" | "active" | "working" | "hidden", string>>;
+  type Lists = Partial<Record<"pinned" | "active" | "waiting" | "working" | "hidden", string>>;
   const order = (
     lists: Lists,
     needs = waits({}),
@@ -126,6 +126,7 @@ describe("the one list", () => {
     const found = threadsInboxLists({
       pinned: of(lists.pinned),
       active: of(lists.active),
+      waiting: of(lists.waiting),
       working: of(lists.working),
       hidden: of(lists.hidden),
       needs,
@@ -137,6 +138,7 @@ describe("the one list", () => {
     return {
       pinned: names(found.pinned),
       listed: names(found.listed),
+      waiting: names(found.waiting),
       working: names(found.working),
       held: found.held,
     };
@@ -193,6 +195,19 @@ describe("the one list", () => {
     expect(order({ ...lists, working: "do/d2" }, waits({ loose: 3 }))).toMatchObject({
       listed: "loose d1 l1 l2",
       working: "d2",
+    });
+
+    // Opened from under Waiting, it stays there while its bot works on what the user wrote.
+    const shelved = order({ active: "a", waiting: "x w y" }, waits({}), { key: "w", held: null });
+    const wrote = { active: "a", waiting: "x y", working: "w" };
+    expect(order(wrote, waits({}), { key: "w", held: shelved.held })).toMatchObject({
+      waiting: "x w y",
+      working: "",
+    });
+    expect(order(wrote, waits({ y: 1 }))).toMatchObject({
+      listed: "y a",
+      waiting: "x",
+      working: "w",
     });
 
     const quiet = order(lists, before, { key: "l2", held: null });

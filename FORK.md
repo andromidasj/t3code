@@ -163,7 +163,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread takes its whole group along. Then groups and ungrouped threads together, the one with the oldest wait on top,
      with what they wait for on the row; then those with nothing waiting. Inside a group what needs you comes first too. A
      folded group shows how many questions wait in it. ⌘1–9 number the rows from the first, and "next" opens a
-     folded group rather than pass one over. Working, Snoozed and Settled stay folded at the bottom, a pinned or
+     folded group rather than pass one over. Waiting, Working, Snoozed and Settled stay folded at the bottom, a pinned or
      grouped thread at work included, whose place waits for it. The open thread's row and its group
      hold their place until you leave it, or pin or regroup it. Nothing is reordered by hand there.
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
@@ -183,6 +183,20 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `thread:<its id>` that goes on by itself (a `helper` run alone doesn't count), or a thread it launched
      that works on its message, in any group, project or Space. It lists again once any of that asks, pauses or ends (a `helper`: stops) without a
      new reply from it, while someone else has one of its lanes at work, and whenever that can't be told, such as while its machine is away (`outsideWork.logic.ts`).
+     A thread you have read, with nothing for you, that waits on someone else sits under Waiting: a folded section with a
+     count, above Working, each row saying what it waits on and since when. A wait is a watched pull request still open (its
+     checks at work or done), a run tagged `waiting` and `thread:<its id>`, whose title says what for, or a mark in a message:
+
+     ```
+     <!-- wait:beaconRules slack:<link> until:2026-01-09 Robin, the beacon rules -->
+     ```
+
+     The words are what the row shows; `until` and the link can be left out. The same id later replaces the wait and
+     `<!-- wait:beaconRules closed -->` ends it; only the thread's own bot counts, fenced code doesn't. The wait to check first shows on the row
+     and all of them in its hover card. A wait holds through its `until` day, or 2 working days (weekends skipped, holidays not)
+     from the run's start, the latest mark, or the later of a watch's start and the thread's last reply. Past it the thread lists
+     again as Overdue, which "next" and the counts pass over. A reply, ask or failed run lists it again too, and its
+     own work at once puts it under Working (`threadWaits.logic.ts`, `threadAsks.logic.ts`).
      A background command that waits on you, such as a sign-in, counts until you write after it was marked
      and a run starts after that; then it reads as plain background work (`spentUserActions.ts`). A thread's row doesn't say which run took which message, so one still
      queued, taken back, or sent into a run at work leaves it counting until your next message starts a run. The server

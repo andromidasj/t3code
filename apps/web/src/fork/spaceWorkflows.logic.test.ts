@@ -201,6 +201,18 @@ describe("workflows by Space", () => {
       false,
       Date.parse(ended),
     ]);
+    // One that only waits for someone else is no work, until it ends.
+    const wait = run("wait", { tags: ["thread:t1", "waiting"], title: "Robin, the launch date" });
+    expect(stand([wait])).toEqual([false, false, 0]);
+    expect(stand([wait, main])).toEqual([true, false, 0]);
+    expect(stand([{ ...wait, status: "completed", endedAt: ended }])).toEqual([
+      false,
+      false,
+      Date.parse(ended),
+    ]);
+    expect(threadRuns(list([wait, main])).get("t1")?.waits).toEqual([
+      { id: "run:wait", what: wait.title, since: Date.parse(wait.startedAt) },
+    ]);
     expect(stand([run("other", { tags: ["thread:t2"] })])).toBeUndefined();
     expect(stand([main], [], { runs: 1, questions: 0 })).toBeUndefined();
     // A blank tag names no thread, and would be no thread id.

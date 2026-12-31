@@ -9,6 +9,7 @@ import {
   compactAskLog,
   joinAskLog,
   openAsks,
+  openWaits,
   parseAskEvents,
   withoutAnswerMarkers,
   type AskMessage,
@@ -133,6 +134,29 @@ describe("asks in a conversation", () => {
       { question: "What should it be called?", reason: "It shows in the sidebar.", choices: [] },
     ]);
     expect(parseAskEvents(`The format is:\n\`\`\`\n${MERGE}\n\`\`\``)).toEqual([]);
+  });
+
+  it("reads what the bot marks its thread as waiting for, until the bot closes it", () => {
+    const link = "https://example.slack.com/archives/C01AB/p1767200000000100?thread_ts=1767.1";
+    const marks = [
+      bot(`Sent. <!-- wait:review slack:${link} until:2027-01-05 Robin, #5073 -->`),
+      bot("<!-- wait:dns the domain\n  transfer --> and <!-- wait:bare until:2027-01-04 -->"),
+      user("<!-- wait:mine nobody --> <!-- wait:review closed -->"),
+      bot("```\n<!-- wait:shown an example -->\n<!-- wait:review closed -->\n```"),
+    ];
+    const [first, second] = marks.map(({ at }) => at);
+    expect(openWaits(marks)).toEqual([
+      { id: "review", what: "Robin, #5073", until: "2027-01-05", since: first, at: first },
+      { id: "dns", what: "the domain transfer", since: second, at: second },
+      { id: "bare", what: "bare", until: "2027-01-04", since: second, at: second },
+    ]);
+    // Marked again, it waits since the first mark and keeps nothing else of it.
+    const again = bot("<!-- wait:review Robin again -->");
+    const closed = bot("<!-- wait:dns closed --><!-- wait:bare  closed -->");
+    const log = compactAskLog([...marks, again, closed]);
+    expect(openWaits(log)).toEqual([
+      { id: "review", what: "Robin again", since: first, at: again.at },
+    ]);
   });
 
   it("joins a later read of the newest messages, dropping what was undone", () => {

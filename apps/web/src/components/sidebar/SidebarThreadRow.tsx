@@ -162,7 +162,9 @@ import {
   showsWorkflowName,
   SidebarWorkflowName,
 } from "~/fork/SidebarWorkflowName";
+import { HoverCardThreadWaits, SidebarThreadWait } from "~/fork/SidebarThreadWait";
 import { forkNeedStatus, type ForkRowNeed } from "~/fork/threadsInboxRow";
+import { withoutWatches, type ThreadWaits } from "~/fork/threadWaits.logic";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -344,6 +346,7 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  forkWaits,
 }: {
   thread: SidebarThreadSummary;
   project: ProjectFaviconProject | null;
@@ -362,6 +365,7 @@ function SidebarThreadTooltip({
   } | null;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
+  forkWaits?: ThreadWaits | undefined;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
@@ -389,6 +393,7 @@ function SidebarThreadTooltip({
         }
       >
         {isThreadWaiting(thread) ? <HoverCardWaitingRequest thread={thread} /> : null}
+        {forkWaits === undefined ? null : <HoverCardThreadWaits waits={forkWaits} />}
         <HoverCardWorkflowStep thread={thread} />
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
@@ -970,6 +975,8 @@ type SidebarThreadRowProps = {
   preview?: boolean | undefined;
   /** Fork: what the thread needs the user for, over its own status. */
   forkNeed?: ForkRowNeed;
+  /** Fork: what it waits for outside the app, with nothing else to do in it. */
+  forkWaits?: ThreadWaits | undefined;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -1148,7 +1155,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isWoke,
     status: ownStatus,
     topStatus: ownTopStatus,
-  } = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
+  } = resolveSidebarThreadStatus(withoutWatches(thread), lastVisitedAt, props.wokeAt, gt);
   const { status, topStatus } = forkNeedStatus(props.forkNeed ?? null, gt) ?? {
     status: ownStatus,
     topStatus: ownTopStatus,
@@ -1199,6 +1206,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      forkWaits={props.forkWaits}
     />
   );
 
@@ -1695,6 +1703,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
+        // Fork: a thread that waits for someone else says whom in the machine's place.
+        if (props.forkWaits !== undefined) {
+          return (
+            <SidebarThreadWait
+              waits={props.forkWaits}
+              className={sidebarRowItemFlexClassName(token, titleStretches)}
+            />
+          );
+        }
         // Fork: a workflow step the user wrote in names its workflow beside its machine.
         const workflow = showsWorkflowName(thread) ? <SidebarWorkflowName thread={thread} /> : null;
         if (props.environmentLabel === null) return workflow;

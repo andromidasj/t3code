@@ -4,11 +4,14 @@ import type { WorkflowRun, WorkflowRunsSnapshot } from "@t3tools/contracts/workf
 
 import type { OutsideWork } from "./outsideWork.logic";
 import type { ResolvedSpaces, SidebarSpace } from "./spaces.logic";
+import type { ThreadWait } from "./threadWaits.logic";
 
 const TAG_PREFIX = "space:";
 const THREAD_PREFIX = "thread:";
 /** A run that only serves another one, such as a check it started. */
 const HELPER_TAG = "helper";
+/** A run that only waits for someone or something outside the app, which its title names. */
+const WAITING_TAG = "waiting";
 
 /** What of a run says whose it is and whether it waits. */
 type ListedRun = Pick<
@@ -144,6 +147,8 @@ export function threadWorkflowQuestions(
 /** A thread's workflow runs. */
 export interface ThreadRuns extends OutsideWork {
   readonly runIds: ReadonlySet<string>;
+  /** Those that only wait for someone else, which don't count as moving. */
+  readonly waits: readonly Omit<ThreadWait, "checkBy">[];
 }
 
 /**
@@ -171,9 +176,12 @@ export function threadRuns(list: WorkflowRunsSnapshot): ReadonlyMap<string, Thre
       const runIds = new Set(runs.map((run) => run.runId));
       // A run that ends under one of the thread's own goes back to that one.
       const top = runs.filter((run) => run.parentRunId === null || !runIds.has(run.parentRunId));
-      const own = top.filter((run) => helps(run.runId).length === 0);
+      const goesOn = (run: WorkflowRun) => run.status === "running" || run.status === "waiting";
+      const waits = top.filter((run) => run.tags?.includes(WAITING_TAG) === true);
+      const own = top.filter((run) => helps(run.runId).length === 0 && !waits.includes(run));
       const ended = top.flatMap((run) =>
-        run.endedAt !== null && (run.status === "stopped" || own.includes(run))
+        run.endedAt !== null &&
+        (run.status === "stopped" || own.includes(run) || waits.includes(run))
           ? [Date.parse(run.endedAt)]
           : [],
       );
@@ -181,7 +189,12 @@ export function threadRuns(list: WorkflowRunsSnapshot): ReadonlyMap<string, Thre
         id,
         {
           runIds,
-          moving: own.some((run) => run.status === "running" || run.status === "waiting"),
+          moving: own.some(goesOn),
+          waits: waits.filter(goesOn).map((run) => ({
+            id: `run:${run.runId}`,
+            what: run.title,
+            since: Date.parse(run.startedAt),
+          })),
           waiting: runs.some(
             (run) =>
               asking.has(run.runId) ||

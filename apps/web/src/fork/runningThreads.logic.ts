@@ -9,12 +9,11 @@ import {
   type SidebarHierarchyThread,
 } from "./sidebarHierarchy";
 import { isForkListedLineage } from "./sidebarLineage";
+import { withoutWatches } from "./threadWaits.logic";
 
 export type RunningThreadInput = SidebarHierarchyThread &
-  Pick<
-    EnvironmentThreadShell,
-    "projectId" | "archivedAt" | "deletedAt" | "runtime" | "updatedAt"
-  > & {
+  Pick<EnvironmentThreadShell, "projectId" | "archivedAt" | "deletedAt" | "runtime" | "updatedAt"> &
+  Partial<Pick<EnvironmentThreadShell, "pullRequests">> & {
     readonly source: Pick<EnvironmentThreadShell["source"], "createdBy" | "creationSource">;
   };
 
@@ -74,7 +73,7 @@ export function buildRunningThreads<T extends RunningThreadInput>(input: {
       thread.archivedAt !== null ||
       thread.deletedAt !== null ||
       !isForkListedLineage(thread) ||
-      !isThreadRunning(thread)
+      !isThreadRunning(withoutWatches(thread))
     ) {
       continue;
     }

@@ -3216,6 +3216,7 @@
   "a23adc330fb9a3a3": "Show less",
   "1c8202dc72ed807c": "Pinned",
   "3b9253caa570fffe": "Active",
+  "67beaee3e0d2bddd": "Waiting",
   "abfca5724188e907": "Working",
   "738ac7479292dfc6": "Snoozed",
   "663f4b255cfd45d7": "Settled",
@@ -11426,6 +11427,7 @@
   "e2d530b6975f1016": "Dismiss provider update notice",
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
   "0d3c18666db35887": ["Group actions for ", ["name"]],
+  "1481a78c2d35ac93": "Overdue",
   "e63f39d2dec63ede": "Unpin group",
   "9f574222c0dc9b59": "Pin group",
   "d13b02f1d40e3334": "Reopen group",
@@ -12836,6 +12838,11 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " needs your input"], "other": [["count"], " need your input"] }]],
   "d950438abd441d19": [["count"], " with a guest request"],
   "82c284fcc8b3ffcb": [["count"], " finished"],
+  "1c21e658b9df4290": ["Check by ", ["day"]],
+  "727cfdb979ae4b90": [
+    { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },
+    { "t": "span", "i": 3, "c": [", since ", { "i": 4, "v": "v" }] }
+  ],
   "a13a737776bff47f": "Asking to move this thread",
   "7132046f155d4b75": "Asking to send feedback",
   "3b67fdc361c21a8c": [["count"], " running across ", ["machines"], " machines (", ["breakdown"], ")"],

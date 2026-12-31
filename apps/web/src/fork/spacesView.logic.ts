@@ -6,7 +6,7 @@ import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
 import { isLiveThread } from "./liveThreads.logic";
-import { mergeWork, waitsForItsWork, type OutsideWork } from "./outsideWork.logic";
+import { leavesNothingToDo, mergeWork, type OutsideWork } from "./outsideWork.logic";
 import { isInboxLane, isThreadRunning, sidebarThreadKey } from "./sidebarHierarchy";
 import {
   indexLineageThreads,
@@ -25,9 +25,18 @@ import {
   type SidebarSpacesState,
 } from "./spaces.logic";
 import type { ThreadRuns } from "./spaceWorkflows.logic";
+import { sharedResult } from "./sharedResult";
 import { threadState, type ThreadReads } from "./threadAskCache";
 import type { ThreadAsk } from "./threadAsks.logic";
 import { threadNeed, type ThreadNeed, type ThreadNeeds } from "./threadsInbox.logic";
+import {
+  defaultCheckBy,
+  markedWaits,
+  pullRequestWaits,
+  threadWaits,
+  withoutWatches,
+  type ThreadWaits,
+} from "./threadWaits.logic";
 
 export type SpacesThread = EnvironmentThreadShell;
 export type SpacesGroup = Pick<
@@ -108,8 +117,10 @@ export interface SpaceThreadsInbox {
   readonly needs: ThreadNeeds;
   /** Lanes this Space's list otherwise leaves out, that need the user or are open. */
   readonly laneKeys: ReadonlySet<string>;
-  /** Threads that wait for work of theirs that goes on by itself (waitsForItsWork). */
+  /** Threads that wait for work of theirs that goes on by itself. */
   readonly waitingKeys: ReadonlySet<string>;
+  /** What the threads with nothing else to do wait for outside the app. */
+  readonly waits: ReadonlyMap<string, ThreadWaits>;
   /** Bots' threads that list as the user's own: no other thread reads them (threadsReadByUser). */
   readonly readByUser: ReadonlySet<string>;
 }
@@ -121,19 +132,23 @@ export interface OutsideWorkSources {
   readonly connected: readonly EnvironmentId[];
 }
 
+// An equal answer is the earlier one, so rows whose wait didn't change stay as they are.
+const sharedWaits = sharedResult((waits: ReadonlyMap<string, ThreadWaits>) => waits);
+
 /**
- * The threads that wait for their work: their workflow runs, and the lanes they launched while
- * those work on a message of theirs. One whose machine is away, or whose asks may have changed
- * since they were read, stays listed.
+ * The threads the user has nothing to do in. `ownWork`: they wait for their workflow runs, or the
+ * lanes they launched while those work on a message of theirs. `waits`: for someone or something
+ * outside the app. One whose asks may have changed since they were read stays listed; so does one
+ * whose machine is away, but for a wait, which goes on all the same.
  */
-function threadsWaitingForWork<T extends SpacesThread>(
+function waitingThreads<T extends SpacesThread>(
   { runs, reads, connected }: OutsideWorkSources,
   lineage: LineageIndex<T>,
   launchers: LauncherEdges | undefined,
   needs: ThreadNeeds,
   lastVisitedAt: (key: string, thread: T) => string | undefined,
   now: string,
-): ReadonlySet<string> {
+): { readonly ownWork: ReadonlySet<string>; readonly waits: ReadonlyMap<string, ThreadWaits> } {
   const asks = (key: string) => {
     const kind = needs.get(key)?.kind;
     return kind === "approval" || kind === "input" || kind === "ask";
@@ -163,21 +178,35 @@ function threadsWaitingForWork<T extends SpacesThread>(
       endedAt: moving ? 0 : Date.parse(lane.latestRun?.completedAt ?? "") || 0,
     });
   }
-  const waiting = new Set<string>();
-  for (const [key, work] of works) {
-    const thread = lineage.get(key);
-    if (
-      thread !== undefined &&
-      !needs.has(key) &&
-      connected.includes(thread.environmentId) &&
-      reads.get(key)?.state === threadState(thread) &&
-      waitsForItsWork(thread, lastVisitedAt(key, thread), mergeWork(work), now)
-    ) {
-      waiting.add(key);
+  const ownWork = new Set<string>();
+  const waits = new Map<string, ThreadWaits>();
+  for (const [key, thread] of lineage) {
+    const read = reads.get(key);
+    if (needs.has(key) || read?.state !== threadState(thread)) continue;
+    const work = mergeWork(works.get(key) ?? []);
+    if (!leavesNothingToDo(thread, lastVisitedAt(key, thread), work, now)) continue;
+    if (work.moving) {
+      if (connected.includes(thread.environmentId)) ownWork.add(key);
+      continue;
     }
+    if (thread.remoteWorking === true || isThreadRunning(withoutWatches(thread))) continue;
+    const found = threadWaits(
+      [
+        ...markedWaits(read.waits),
+        ...pullRequestWaits(thread, Date.parse(thread.latestRun?.completedAt ?? "")),
+        ...(runs.get(key)?.waits ?? []).map((wait) => ({
+          ...wait,
+          checkBy: defaultCheckBy(wait.since),
+        })),
+      ],
+      now,
+    );
+    if (found !== null) waits.set(key, found);
   }
-  return waiting;
+  return { ownWork, waits: sharedWaits(waits) };
 }
+
+const NOTHING_WAITS = { ownWork: new Set<string>(), waits: new Map<string, ThreadWaits>() };
 
 const NO_ASKS: readonly ThreadAsk[] = [];
 
@@ -291,6 +320,17 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     ]),
   );
 
+  const { ownWork, waits } =
+    input.outsideWork === undefined
+      ? NOTHING_WAITS
+      : waitingThreads(
+          input.outsideWork,
+          lineage,
+          input.workLaunchers ?? input.launcherEdges,
+          needs,
+          lastVisitedAt,
+          input.now,
+        );
   return {
     resolved,
     shownSpace,
@@ -308,17 +348,8 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       needs,
       laneKeys,
       readByUser,
-      waitingKeys:
-        input.outsideWork === undefined
-          ? new Set()
-          : threadsWaitingForWork(
-              input.outsideWork,
-              lineage,
-              input.workLaunchers ?? input.launcherEdges,
-              needs,
-              lastVisitedAt,
-              input.now,
-            ),
+      waitingKeys: ownWork,
+      waits,
     },
   };
 }

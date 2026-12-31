@@ -5,8 +5,10 @@ import { sidebarThreadKey } from "./sidebarHierarchy";
 import {
   compactAskLog,
   openAsks,
+  openWaits,
   worksFor,
   type AskLogEntry,
+  type OpenWait,
   type ThreadAsk,
 } from "./threadAsks.logic";
 
@@ -59,7 +61,14 @@ export interface ThreadRead {
   /** The request's `state` it was read at. */
   readonly state: string;
   readonly worksFor: string | null;
+  readonly waits: readonly OpenWait[];
 }
+
+const readOf = (state: string, log: readonly AskLogEntry[]): ThreadRead => ({
+  state,
+  worksFor: worksFor(log),
+  waits: openWaits(log),
+});
 
 export type ThreadReads = ReadonlyMap<string, ThreadRead>;
 
@@ -141,7 +150,7 @@ export function createThreadAskCache(options: {
     );
   let open = openInScope();
   let found: ThreadReads = new Map(
-    [...saved].map(([key, { log, state }]) => [key, { state, worksFor: worksFor(log) }]),
+    [...saved].map(([key, { log, state }]) => [key, readOf(state, log)]),
   );
   const emit = () => {
     for (const listener of listeners) listener();
@@ -214,9 +223,8 @@ export function createThreadAskCache(options: {
         if (!failed) {
           const log = logs.get(key) ?? [];
           options.storage?.save(key, { log, state, progress });
-          const was = found.get(key);
-          const now = { state, worksFor: worksFor(log) };
-          const moved = was?.state !== now.state || was.worksFor !== now.worksFor;
+          const now = readOf(state, log);
+          const moved = JSON.stringify(found.get(key)) !== JSON.stringify(now);
           if (moved) found = new Map(found).set(key, now);
           if (moved || !known.has(key)) {
             known.add(key);

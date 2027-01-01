@@ -14,7 +14,11 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { readLocalApi } from "~/localApi";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
+import {
+  useAllEnvironmentShellsBootstrapped,
+  useProjects,
+  useQuietThreadShells,
+} from "~/state/entities";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
@@ -870,6 +874,50 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(readForkSettings().spaces).toHaveLength(1));
     await vi.waitFor(() => expect(document.querySelector('[data-testid="space-dots"]')).toBeNull());
     expect(shownSpace()).toContain("New Space");
+  });
+
+  it("says inbox zero only while every thread sits in a shelf", async () => {
+    using stack = new DisposableStack();
+    await setup(stack, { spaces: [HOME, EYE, WORK], activeSpaceId: "eye" });
+    const zero = () => document.querySelector('[data-testid="sidebar-inbox-zero"]');
+    // Its own id: the sidebar remembers across tests which threads were at work.
+    const working = { ...shell("Harbour at work", harbour), remoteWorking: true };
+    const settled = (id: string, settledAt: number) => ({
+      ...shell(id, harbour),
+      settledOverride: "settled" as const,
+      settledAt: new Date(settledAt).toISOString(),
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      chiefBrief,
+      working,
+      settled("Harbour just done", Date.now()),
+      settled("Harbour done before", Date.now() - 2 * 86_400_000),
+    ]);
+    vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);
+    stack.defer(() => vi.mocked(useAllEnvironmentShellsBootstrapped).mockRestore());
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(zero()).not.toBeNull());
+    // Only today's settling counts.
+    expect(zero()!.textContent).toContain("1 settled today");
+    // With room, the words sit well down in the sky, not where a short window puts them.
+    const title = zero()!.querySelector(".inbox-zero-title")!;
+    expect(title.getBoundingClientRect().top - zero()!.getBoundingClientRect().top).toBeGreaterThan(
+      100,
+    );
+    // It fills the room above the shelves, which stay at the bottom.
+    const shelf = document.querySelector('[data-testid="sidebar-working-header"]')!;
+    expect(zero()!.getBoundingClientRect().height).toBeGreaterThan(200);
+    expect(shelf.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      zero()!.getBoundingClientRect().bottom,
+    );
+
+    // A Space with a thread listed, and one that never had any, don't say it.
+    dot("home").click();
+    await vi.waitFor(() => expect(row(chiefBrief)).not.toBeNull());
+    expect(zero()).toBeNull();
+    dot("work").click();
+    await vi.waitFor(() => expect(text()).toContain("No threads in Review Repo yet"));
+    expect(zero()).toBeNull();
   });
 
   it("lists every Space's threads whatever an older build saved of its Board and Inbox", async () => {

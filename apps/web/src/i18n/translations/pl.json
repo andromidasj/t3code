@@ -4173,8 +4173,6 @@
   "67869bdb794465ef": "Wyniki wyszukiwania wątków",
   "234faf7d865dd9e7": "Nie udało się przeszukać wiadomości wątków",
   "783b07af89f80cc1": "Nie znaleziono wątków",
-  "ca631f58b4dc43da": "Brak aktywnych wątków w tych projektach",
-  "90ed733a01d81862": ["Brak aktywnych wątków w ", ["project"]],
   "88ebc386a522f422": "Nie ma jeszcze wątków w tych projektach",
   "cbe7b2d6bc34a814": ["Nie ma jeszcze wątków w ", ["project"]],
   "9d9449dceadb1b2c": [["count", "plural", { "few": ["Pokaż ", ["count"], " więcej"], "many": ["Pokaż ", ["count"], " więcej"], "one": ["Pokaż ", ["count"], " więcej"], "other": ["Pokaż ", ["count"], " więcej"] }]],
@@ -14188,6 +14186,8 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " wymaga Twojej odpowiedzi"], "few": [["count"], " wymagają Twojej odpowiedzi"], "many": [["count"], " wymaga Twojej odpowiedzi"], "other": [["count"], " wymaga Twojej odpowiedzi"] }]],
   "d950438abd441d19": ["Z prośbą gościa: ", ["count"]],
   "82c284fcc8b3ffcb": ["Zakończone: ", ["count"]],
+  "45eed647ddf05509": "Inbox zero",
+  "d582831986791c34": [["count"], " settled today"],
   "1c21e658b9df4290": ["Sprawdź do ", ["day"]],
   "727cfdb979ae4b90": [
     { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },

@@ -3965,7 +3965,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 )}
               </div>
             ) : null}
-            {showInboxZero ? <SidebarInboxZero /> : null}
+            {showInboxZero ? <SidebarInboxZero settledThreads={settledThreads} /> : null}
             {showThreadList ? (
               <DndContext
                 sensors={dndSensors}

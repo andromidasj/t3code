@@ -13452,8 +13452,8 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " 件が入力待ち"], "other": [["count"], " 件が入力待ち"] }]],
   "d950438abd441d19": ["ゲストのリクエスト ", ["count"], " 件"],
   "82c284fcc8b3ffcb": ["完了 ", ["count"], " 件"],
-  "f5f4552abe7b7528": "Inbox zero",
-  "b588c973ae6b2e9c": "No threads need you.",
+  "45eed647ddf05509": "Inbox zero",
+  "d582831986791c34": [["count"], " settled today"],
   "1c21e658b9df4290": [["day"], "までに確認"],
   "727cfdb979ae4b90": [
     { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },

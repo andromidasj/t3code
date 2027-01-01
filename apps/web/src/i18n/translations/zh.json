@@ -12397,8 +12397,8 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " 个需要你的输入"], "other": [["count"], " 个需要你的输入"] }]],
   "d950438abd441d19": [["count"], " 个有访客请求"],
   "82c284fcc8b3ffcb": [["count"], " 个已完成"],
-  "f5f4552abe7b7528": "Inbox zero",
-  "b588c973ae6b2e9c": "No threads need you.",
+  "45eed647ddf05509": "Inbox zero",
+  "d582831986791c34": [["count"], " settled today"],
   "1c21e658b9df4290": ["请在 ", ["day"], " 前查看"],
   "727cfdb979ae4b90": [
     { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },

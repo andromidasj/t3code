@@ -166,7 +166,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      folded group rather than pass one over. Waiting, Working, Snoozed and Settled stay folded at the bottom, a pinned or
      grouped thread at work included, whose place waits for it. The open thread's row and its group
      hold their place until you leave it, or pin or regroup it. Nothing is reordered by hand there.
-     With nothing listed and threads only in those sections, the list says "Inbox zero".
+     With nothing listed and threads only in those sections, the list says "Inbox zero" over a
+     mountain scene that follows the time of day, with how many threads settled today.
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
      clears all. A bot's thread hides by who reads it: one that another thread launched, delegated or runs

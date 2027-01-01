@@ -13370,8 +13370,8 @@
   "9c10be58825b841c": [["count", "plural", { "one": [["count"], " necesita tu respuesta"], "other": [["count"], " necesitan tu respuesta"] }]],
   "d950438abd441d19": [["count"], " con una solicitud de invitado"],
   "82c284fcc8b3ffcb": [["count"], " con trabajo terminado"],
-  "f5f4552abe7b7528": "Inbox zero",
-  "b588c973ae6b2e9c": "No threads need you.",
+  "45eed647ddf05509": "Inbox zero",
+  "d582831986791c34": [["count"], " settled today"],
   "1c21e658b9df4290": ["Revisar antes del ", ["day"]],
   "727cfdb979ae4b90": [
     { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } },

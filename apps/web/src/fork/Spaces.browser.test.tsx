@@ -882,11 +882,23 @@ describe("Spaces sidebar", () => {
     const zero = () => document.querySelector('[data-testid="sidebar-inbox-zero"]');
     // Its own id: the sidebar remembers across tests which threads were at work.
     const working = { ...shell("Harbour at work", harbour), remoteWorking: true };
-    vi.mocked(useQuietThreadShells).mockReturnValue([chiefBrief, working]);
+    const settled = (id: string, settledAt: number) => ({
+      ...shell(id, harbour),
+      settledOverride: "settled" as const,
+      settledAt: new Date(settledAt).toISOString(),
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      chiefBrief,
+      working,
+      settled("Harbour just done", Date.now()),
+      settled("Harbour done before", Date.now() - 2 * 86_400_000),
+    ]);
     vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);
     stack.defer(() => vi.mocked(useAllEnvironmentShellsBootstrapped).mockRestore());
     await using _screen = await renderSidebar();
     await vi.waitFor(() => expect(zero()).not.toBeNull());
+    // Only today's settling counts.
+    expect(zero()!.textContent).toContain("1 settled today");
     // It fills the room above the shelves, which stay at the bottom.
     const shelf = document.querySelector('[data-testid="sidebar-working-header"]')!;
     expect(zero()!.getBoundingClientRect().height).toBeGreaterThan(200);

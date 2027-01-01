@@ -899,6 +899,11 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(zero()).not.toBeNull());
     // Only today's settling counts.
     expect(zero()!.textContent).toContain("1 settled today");
+    // With room, the words sit well down in the sky, not where a short window puts them.
+    const title = zero()!.querySelector(".inbox-zero-title")!;
+    expect(title.getBoundingClientRect().top - zero()!.getBoundingClientRect().top).toBeGreaterThan(
+      100,
+    );
     // It fills the room above the shelves, which stay at the bottom.
     const shelf = document.querySelector('[data-testid="sidebar-working-header"]')!;
     expect(zero()!.getBoundingClientRect().height).toBeGreaterThan(200);

@@ -122,17 +122,19 @@ export function SidebarInboxZero(props: {
   return (
     <div
       data-testid="sidebar-inbox-zero"
-      data-variant={variant}
-      className="inbox-zero-art -mx-(--sidebar-content-inset) min-h-60 flex-1"
+      className="relative -mx-(--sidebar-content-inset) min-h-60 flex-1"
     >
-      <Scene key={variant} variant={variant} />
-      <div className="inbox-zero-text">
-        <p className="inbox-zero-title">
-          {gt({ context: "the Inbox with nothing waiting on the user" })`Inbox zero`}
-        </p>
-        {settledToday === 0 ? null : (
-          <p className="inbox-zero-count">{gt`${{ count: settledToday }} settled today`}</p>
-        )}
+      {/* Its own box: Chromium can size a flexed container's queries by its height before it grew. */}
+      <div data-variant={variant} className="inbox-zero-art">
+        <Scene key={variant} variant={variant} />
+        <div className="inbox-zero-text">
+          <p className="inbox-zero-title">
+            {gt({ context: "the Inbox with nothing waiting on the user" })`Inbox zero`}
+          </p>
+          {settledToday === 0 ? null : (
+            <p className="inbox-zero-count">{gt`${{ count: settledToday }} settled today`}</p>
+          )}
+        </div>
       </div>
     </div>
   );
